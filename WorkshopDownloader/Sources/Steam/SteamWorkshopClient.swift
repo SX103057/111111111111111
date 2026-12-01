@@ -23,10 +23,12 @@ struct SteamWorkshopItemDetails: Identifiable {
 
 struct SteamWorkshopClient {
     private let session: URLSession
+    private let maximumResponseBytes: Int
     private let endpoint = URL(string: "https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/")!
 
-    init(session: URLSession = .shared) {
+    init(session: URLSession = .shared, maximumResponseBytes: Int = 2 * 1024 * 1024) {
         self.session = session
+        self.maximumResponseBytes = max(1, maximumResponseBytes)
     }
 
     func fetchDetails(appID: String, publishedFileID: String) async throws -> SteamWorkshopItemDetails {
@@ -57,7 +59,12 @@ struct SteamWorkshopClient {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("WorkshopDownloader-iOS/0.1", forHTTPHeaderField: "User-Agent")
 
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await SteamContentDirectoryClient.boundedResponse(
+            for: request,
+            using: session,
+            maximumBytes: maximumResponseBytes,
+            tooLarge: SteamWorkshopClientError.responseTooLarge
+        )
 
         guard let httpResponse = response as? HTTPURLResponse else {
             throw SteamWorkshopClientError.invalidResponse
@@ -146,6 +153,7 @@ enum SteamWorkshopClientError: LocalizedError {
     case invalidRequest
     case invalidResponse
     case httpStatus(Int)
+    case responseTooLarge(Int)
     case itemUnavailable(Int)
     case itemNotPublic
 
@@ -159,6 +167,8 @@ enum SteamWorkshopClientError: LocalizedError {
             return "Steam 返回的数据格式不符合预期。"
         case .httpStatus(let code):
             return "Steam API 返回 HTTP 状态码：\(code)。"
+        case .responseTooLarge(let size):
+            return "Steam 创意工坊详情响应超过大小限制（至少 \(size) 字节）。"
         case .itemUnavailable(let code):
             return "Steam 未返回可用的创意工坊条目（result=\(code)）。条目可能不存在或暂时无法访问。"
         case .itemNotPublic:

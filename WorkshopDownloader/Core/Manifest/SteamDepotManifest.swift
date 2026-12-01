@@ -1177,6 +1177,83 @@ enum SteamDepotFileAssembler {
 enum SteamDepotFileWriter {
     /// Stages every file before publishing any of them. If a publish move fails,
     /// already-published files are removed so callers do not keep a partial depot.
+    /// Transactionally publishes files assembled from a disk-backed decoded-chunk store.
+    static func writeAll(
+        files: [SteamDepotManifestFile],
+        chunkDirectoryURL: URL,
+        to directoryURL: URL,
+        maximumFileBytes: Int = 256 * 1024 * 1024,
+        fileManager: FileManager = .default,
+        cancellationCheck: (() throws -> Void)? = nil
+    ) throws -> [URL] {
+        let root = directoryURL.standardizedFileURL
+        try ensureDirectory(root, fileManager: fileManager)
+
+        var relativePaths: [String] = []
+        var seenPaths = Set<String>()
+        for file in files {
+            try cancellationCheck?()
+            let path = try file.safeRelativePath()
+            guard seenPaths.insert(path).inserted else {
+                throw SteamDepotManifestError.invalidFile("duplicate output path: \(path)")
+            }
+            let destination = path.split(separator: "/").reduce(root) {
+                $0.appendingPathComponent(String($1), isDirectory: false)
+            }
+            guard !itemExists(at: destination, fileManager: fileManager) else {
+                throw SteamDepotManifestError.invalidFile("destination already exists: \(path)")
+            }
+            relativePaths.append(path)
+        }
+
+        let staging = root.appendingPathComponent(".workshop-staging-\(UUID().uuidString)", isDirectory: true)
+        try fileManager.createDirectory(at: staging, withIntermediateDirectories: false)
+        var published: [URL] = []
+        do {
+            for file in files {
+                try cancellationCheck?()
+                _ = try write(
+                    file: file,
+                    chunkDirectoryURL: chunkDirectoryURL,
+                    to: staging,
+                    maximumFileBytes: maximumFileBytes,
+                    fileManager: fileManager,
+                    cancellationCheck: cancellationCheck
+                )
+            }
+
+            for path in relativePaths {
+                try cancellationCheck?()
+                let components = path.split(separator: "/").map(String.init)
+                guard let filename = components.last else {
+                    throw SteamDepotManifestError.unsafePath(path)
+                }
+                var parent = root
+                for component in components.dropLast() {
+                    parent.appendPathComponent(component, isDirectory: true)
+                    try ensureDirectory(parent, fileManager: fileManager)
+                }
+                let destination = parent.appendingPathComponent(filename, isDirectory: false)
+                guard !itemExists(at: destination, fileManager: fileManager) else {
+                    throw SteamDepotManifestError.invalidFile("destination appeared during commit: \(path)")
+                }
+                let staged = components.reduce(staging) {
+                    $0.appendingPathComponent($1, isDirectory: false)
+                }
+                try fileManager.moveItem(at: staged, to: destination)
+                published.append(destination)
+            }
+            try? fileManager.removeItem(at: staging)
+            return published
+        } catch {
+            for url in published.reversed() {
+                try? fileManager.removeItem(at: url)
+            }
+            try? fileManager.removeItem(at: staging)
+            throw error
+        }
+    }
+
     static func writeAll(
         files: [SteamDepotManifestFile],
         decodedChunks: [Data: Data],
@@ -1251,6 +1328,58 @@ enum SteamDepotFileWriter {
             try? fileManager.removeItem(at: staging)
             throw error
         }
+    }
+
+    private static func write(
+        file: SteamDepotManifestFile,
+        chunkDirectoryURL: URL,
+        to directoryURL: URL,
+        maximumFileBytes: Int,
+        fileManager: FileManager,
+        cancellationCheck: (() throws -> Void)?
+    ) throws -> URL {
+        let relativePath = try file.safeRelativePath()
+        guard file.size <= UInt64(maximumFileBytes) else {
+            throw SteamDepotManifestError.invalidFile("file exceeds assembly size limit: \(relativePath)")
+        }
+        let root = directoryURL.standardizedFileURL
+        try ensureDirectory(root, fileManager: fileManager)
+
+        let components = relativePath.split(separator: "/").map(String.init)
+        guard let filename = components.last else {
+            throw SteamDepotManifestError.unsafePath(file.path)
+        }
+
+        var parent = root
+        for component in components.dropLast() {
+            parent.appendPathComponent(component, isDirectory: true)
+            try ensureDirectory(parent, fileManager: fileManager)
+        }
+
+        let destination = parent.appendingPathComponent(filename, isDirectory: false)
+        try cancellationCheck?()
+        guard !itemExists(at: destination, fileManager: fileManager) else {
+            throw SteamDepotManifestError.invalidFile("destination already exists: \(relativePath)")
+        }
+
+        let temporary = parent.appendingPathComponent(".workshop-\(UUID().uuidString).tmp")
+        do {
+            try cancellationCheck?()
+            try SteamDepotFileAssembler.write(
+                file: file,
+                chunkDirectoryURL: chunkDirectoryURL,
+                to: temporary,
+                maximumFileBytes: maximumFileBytes,
+                fileManager: fileManager,
+                cancellationCheck: cancellationCheck
+            )
+            try cancellationCheck?()
+            try fileManager.moveItem(at: temporary, to: destination)
+        } catch {
+            try? fileManager.removeItem(at: temporary)
+            throw error
+        }
+        return destination
     }
 
     static func write(

@@ -1183,6 +1183,32 @@ enum SteamDepotFileAssembler {
 /// Writes only fully assembled and verified regular files beneath an app-owned directory.
 /// Each existing path component is checked so a symlink cannot redirect output elsewhere.
 enum SteamDepotFileWriter {
+    /// Rejects manifests whose aggregate regular-file output exceeds the caller's disk budget.
+    /// Uses checked arithmetic so hostile manifest sizes cannot wrap the total.
+    static func validateOutputBudget(
+        files: [SteamDepotManifestFile],
+        maximumTotalOutputBytes: UInt64,
+        maximumFileBytes: Int
+    ) throws -> UInt64 {
+        guard maximumFileBytes >= 0 else {
+            throw SteamDepotManifestError.invalidFile("negative per-file assembly limit")
+        }
+        var total: UInt64 = 0
+        for file in files {
+            guard file.size <= UInt64(maximumFileBytes) else {
+                throw SteamDepotManifestError.invalidFile("file exceeds assembly size limit: \\(file.path)")
+            }
+            let (next, overflow) = total.addingReportingOverflow(file.size)
+            guard !overflow, next <= maximumTotalOutputBytes else {
+                throw SteamDepotManifestError.sectionTooLarge(
+                    next > UInt64(Int.max) ? Int.max : Int(next)
+                )
+            }
+            total = next
+        }
+        return total
+    }
+
     /// Stages every file before publishing any of them. If a publish move fails,
     /// already-published files are removed so callers do not keep a partial depot.
     /// Transactionally publishes files assembled from a disk-backed decoded-chunk store.

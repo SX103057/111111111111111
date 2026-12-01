@@ -666,6 +666,7 @@ extension SteamContentDirectoryClient {
         to outputDirectory: URL,
         cmClient: SteamCMAnonymousClient = SteamCMAnonymousClient(),
         maximumTotalDecodedBytes: UInt64 = 512 * 1024 * 1024,
+        maximumTotalOutputBytes: UInt64 = 512 * 1024 * 1024,
         maximumChunkBytes: Int = 64 * 1024 * 1024,
         progress: (@MainActor @Sendable (WorkshopDownloadProgress) -> Void)? = nil
     ) async throws -> [URL] {
@@ -709,6 +710,18 @@ extension SteamContentDirectoryClient {
         try Task.checkCancellation()
         await progress?(.init(phase: .decryptingManifest, completedUnits: 0, totalUnits: 0))
         let manifest = try downloadedManifest.decryptingFilenames(using: depotKey)
+
+        // Apply per-file and aggregate output limits before downloading chunks or
+        // consuming temporary storage. The aggregate budget prevents a manifest
+        // containing many individually valid files from exhausting device storage.
+        let maximumFileBytes = maximumChunkBytes > (256 * 1024 * 1024) / 4
+            ? 256 * 1024 * 1024
+            : maximumChunkBytes * 4
+        _ = try SteamDepotFileWriter.validateOutputBudget(
+            files: manifest.files,
+            maximumTotalOutputBytes: maximumTotalOutputBytes,
+            maximumFileBytes: maximumFileBytes
+        )
 
         var totalDecodedBytes: UInt64 = 0
         for chunk in manifest.uniqueChunks {
@@ -780,11 +793,6 @@ extension SteamContentDirectoryClient {
             completedUnits: 0,
             totalUnits: manifest.files.count
         ))
-        // Cap at 256 MiB without multiplying an arbitrarily large caller-supplied
-        // chunk limit (which could overflow Int before min() is evaluated).
-        let maximumFileBytes = maximumChunkBytes > (256 * 1024 * 1024) / 4
-            ? 256 * 1024 * 1024
-            : maximumChunkBytes * 4
         let savedURLs = try SteamDepotFileWriter.writeAll(
             files: manifest.files,
             chunkDirectoryURL: chunkStoreDirectory,

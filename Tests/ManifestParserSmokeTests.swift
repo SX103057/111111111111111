@@ -565,6 +565,26 @@ enum ManifestParserSmokeTests {
             precondition(remaining.isEmpty, "failed disk-backed assembly left staged output behind")
         }
 
+        // Aggregate output limits are checked with overflow-safe arithmetic.
+        let budgetFileA = SteamDepotManifestFile(
+            path: "a.bin", size: 7, flags: 0, contentSHA1: Data(), linkTarget: nil, chunks: []
+        )
+        let budgetFileB = SteamDepotManifestFile(
+            path: "b.bin", size: 6, flags: 0, contentSHA1: Data(), linkTarget: nil, chunks: []
+        )
+        let acceptedBudget = try SteamDepotFileWriter.validateOutputBudget(
+            files: [budgetFileA, budgetFileB], maximumTotalOutputBytes: 13, maximumFileBytes: 7
+        )
+        precondition(acceptedBudget == 13, "aggregate output budget total is incorrect")
+        do {
+            _ = try SteamDepotFileWriter.validateOutputBudget(
+                files: [budgetFileA, budgetFileB], maximumTotalOutputBytes: 12, maximumFileBytes: 7
+            )
+            preconditionFailure("aggregate output budget accepted an oversized depot")
+        } catch SteamDepotManifestError.sectionTooLarge {
+            // Expected: total output is larger than the configured disk budget.
+        }
+
         // A chunk-store entry must be a regular file, not a symlink to an
         // arbitrary file outside the private temporary chunk directory.
         let symlinkStore = FileManager.default.temporaryDirectory

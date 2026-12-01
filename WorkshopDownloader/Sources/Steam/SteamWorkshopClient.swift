@@ -1,0 +1,143 @@
+import Foundation
+
+struct SteamWorkshopItemDetails: Identifiable {
+    var id: String { publishedFileID }
+
+    let appID: String
+    let publishedFileID: String
+    let title: String
+    let fileName: String
+    let summary: String
+    let fileURL: URL?
+    let previewURL: URL?
+    let fileSize: Int64?
+    let hcontentFile: String?
+}
+
+struct SteamWorkshopClient {
+    private let session: URLSession
+    private let endpoint = URL(string: "https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/")!
+
+    init(session: URLSession = .shared) {
+        self.session = session
+    }
+
+    func fetchDetails(appID: String, publishedFileID: String) async throws -> SteamWorkshopItemDetails {
+        let normalizedAppID = appID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedFileID = publishedFileID.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard UInt32(normalizedAppID) != nil, UInt64(normalizedFileID) != nil else {
+            throw SteamWorkshopClientError.invalidIdentifier
+        }
+
+        var form = URLComponents()
+        form.queryItems = [
+            URLQueryItem(name: "itemcount", value: "1"),
+            URLQueryItem(name: "publishedfileids[0]", value: normalizedFileID),
+            URLQueryItem(name: "includechildren", value: "true"),
+            URLQueryItem(name: "appid", value: normalizedAppID)
+        ]
+
+        guard let body = form.percentEncodedQuery?.data(using: .utf8) else {
+            throw SteamWorkshopClientError.invalidRequest
+        }
+
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.httpBody = body
+        request.timeoutInterval = 25
+        request.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("WorkshopDownloader-iOS/0.1", forHTTPHeaderField: "User-Agent")
+
+        let (data, response) = try await session.data(for: request)
+
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw SteamWorkshopClientError.invalidResponse
+        }
+        guard (200..<300).contains(httpResponse.statusCode) else {
+            throw SteamWorkshopClientError.httpStatus(httpResponse.statusCode)
+        }
+
+        let root = try JSONSerialization.jsonObject(with: data)
+        guard
+            let rootObject = root as? [String: Any],
+            let responseObject = rootObject["response"] as? [String: Any],
+            let details = responseObject["publishedfiledetails"] as? [[String: Any]],
+            let item = details.first
+        else {
+            throw SteamWorkshopClientError.invalidResponse
+        }
+
+        let resultCode = (item["result"] as? NSNumber)?.intValue
+            ?? Int(stringValue(item["result"]) ?? "") ?? 0
+        guard resultCode == 1 else {
+            throw SteamWorkshopClientError.itemUnavailable(resultCode)
+        }
+
+        let rawFileURL = stringValue(item["file_url"])
+        let resolvedFileURL = rawFileURL.flatMap { URL(string: $0) }.flatMap { url -> URL? in
+            guard let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" else {
+                return nil
+            }
+            return url
+        }
+
+        let rawPreviewURL = stringValue(item["preview_url"])
+        let previewURL = rawPreviewURL.flatMap(URL.init(string:))
+
+        let rawFileName = stringValue(item["filename"]) ?? ""
+        let lastPathComponent = URL(fileURLWithPath: rawFileName).lastPathComponent
+        let fileName = lastPathComponent.isEmpty ? "Workshop-\(normalizedFileID).bin" : lastPathComponent
+
+        return SteamWorkshopItemDetails(
+            appID: normalizedAppID,
+            publishedFileID: normalizedFileID,
+            title: stringValue(item["title"]) ?? "Workshop \(normalizedFileID)",
+            fileName: fileName,
+            summary: stringValue(item["description"]) ?? "",
+            fileURL: resolvedFileURL,
+            previewURL: previewURL,
+            fileSize: int64Value(item["file_size"]),
+            hcontentFile: stringValue(item["hcontent_file"])
+        )
+    }
+
+    private func stringValue(_ value: Any?) -> String? {
+        if let string = value as? String {
+            return string
+        }
+        if let number = value as? NSNumber {
+            return number.stringValue
+        }
+        return nil
+    }
+
+    private func int64Value(_ value: Any?) -> Int64? {
+        guard let rawValue = stringValue(value) else { return nil }
+        return Int64(rawValue)
+    }
+}
+
+enum SteamWorkshopClientError: LocalizedError {
+    case invalidIdentifier
+    case invalidRequest
+    case invalidResponse
+    case httpStatus(Int)
+    case itemUnavailable(Int)
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidIdentifier:
+            return "AppID 或 PublishedFileID 不是有效的数字。"
+        case .invalidRequest:
+            return "无法生成 Steam API 请求。"
+        case .invalidResponse:
+            return "Steam 返回的数据格式不符合预期。"
+        case .httpStatus(let code):
+            return "Steam API 返回 HTTP 状态码：\(code)。"
+        case .itemUnavailable(let code):
+            return "Steam 未返回可用的创意工坊条目（result=\(code)）。条目可能不存在、不可见或暂时无法访问。"
+        }
+    }
+}

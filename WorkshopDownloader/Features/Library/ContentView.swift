@@ -1,87 +1,233 @@
 import SwiftUI
 
 struct ContentView: View {
-    @State private var searchText = ""
+    @State private var appID = ""
+    @State private var publishedFileID = ""
+    @State private var itemDetails: SteamWorkshopItemDetails?
+    @State private var statusMessage: String?
+    @State private var downloadedURL: URL?
+    @State private var isLookingUp = false
+    @State private var isDownloading = false
+
+    private let steamClient = SteamWorkshopClient()
+    private let downloadManager = DownloadManager()
 
     var body: some View {
         TabView {
             NavigationStack {
-                VStack(spacing: 18) {
-                    HStack(spacing: 10) {
-                        Image(systemName: "magnifyingglass")
-                            .foregroundStyle(.secondary)
-
-                        TextField("搜索创意工坊内容", text: $searchText)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .submitLabel(.search)
-
-                        if !searchText.isEmpty {
-                            Button {
-                                searchText = ""
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .foregroundStyle(.secondary)
-                            }
-                            .accessibilityLabel("清除搜索内容")
-                        }
-                    }
-                    .padding(12)
-                    .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
-
-                    Spacer()
-
-                    Image(systemName: "shippingbox")
-                        .font(.system(size: 42))
-                        .foregroundStyle(.secondary)
-
-                    Text("数据源尚未接入")
-                        .font(.headline)
-
-                    Text("完成接口核实和接入后，才会在这里显示真实的搜索结果。当前版本不会伪造结果，也不会向未经确认的地址发送请求。")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: 360)
-
-                    Spacer()
-                }
-                .padding()
-                .navigationTitle("工坊下载")
+                discoveryContent
+                    .navigationTitle("工坊下载")
             }
             .tabItem {
                 Label("发现", systemImage: "safari")
             }
 
             NavigationStack {
-                ContentPlaceholder(
-                    symbol: "arrow.down.circle",
-                    title: "暂无下载任务",
-                    message: "后续版本会在这里显示下载进度、状态和本地文件。"
-                )
-                .navigationTitle("下载")
+                downloadsContent
+                    .navigationTitle("下载")
             }
             .tabItem {
                 Label("下载", systemImage: "arrow.down.circle")
             }
 
             NavigationStack {
-                List {
-                    Section("数据源") {
-                        LabeledContent("补给站", value: "待核实接入")
-                        LabeledContent("Steam 公共内容", value: "尚未实现")
-                    }
-
-                    Section("应用") {
-                        LabeledContent("版本", value: "0.1.0")
-                        LabeledContent("最低系统", value: "iOS 16.0")
-                    }
-                }
-                .navigationTitle("设置")
+                settingsContent
+                    .navigationTitle("设置")
             }
             .tabItem {
                 Label("设置", systemImage: "gearshape")
             }
+        }
+    }
+
+    private var discoveryContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("公开条目测试")
+                        .font(.headline)
+
+                    Text("输入游戏 AppID 和创意工坊 PublishedFileID，查询 Steam 返回的公开条目信息。此入口用于先验证单个条目，不代表已经支持关键词搜索。")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+
+                VStack(spacing: 12) {
+                    TextField("游戏 AppID，例如 646570", text: $appID)
+                        .keyboardType(.numberPad)
+                        .textFieldStyle(.roundedBorder)
+
+                    TextField("PublishedFileID", text: $publishedFileID)
+                        .keyboardType(.numberPad)
+                        .textFieldStyle(.roundedBorder)
+
+                    Button {
+                        Task { await lookupItem() }
+                    } label: {
+                        HStack {
+                            if isLookingUp {
+                                ProgressView()
+                                    .tint(.white)
+                            }
+                            Text(isLookingUp ? "正在查询" : "查询条目")
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(isLookingUp || isDownloading || appID.isEmpty || publishedFileID.isEmpty)
+                }
+
+                if let statusMessage {
+                    Text(statusMessage)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
+                }
+
+                if let itemDetails {
+                    itemCard(itemDetails)
+                }
+            }
+            .padding()
+        }
+    }
+
+    private func itemCard(_ item: SteamWorkshopItemDetails) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(item.title)
+                .font(.title3.weight(.semibold))
+
+            Text("AppID \(item.appID) · ID \(item.publishedFileID)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            if !item.summary.isEmpty {
+                Text(item.summary)
+                    .font(.subheadline)
+                    .lineLimit(8)
+                    .textSelection(.enabled)
+            }
+
+            if let fileSize = item.fileSize, fileSize > 0 {
+                LabeledContent("文件大小", value: ByteCountFormatter.string(fromByteCount: fileSize, countStyle: .file))
+            }
+
+            if item.fileURL != nil {
+                Button {
+                    Task { await downloadItem(item) }
+                } label: {
+                    HStack {
+                        if isDownloading {
+                            ProgressView()
+                                .tint(.white)
+                        }
+                        Text(isDownloading ? "正在下载" : "下载文件")
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(isDownloading || isLookingUp)
+            } else if item.hcontentFile != nil {
+                Label("该条目使用 Steam UGC 清单/CDN 路径，当前版本尚未实现这条下载链路。", systemImage: "info.circle")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                Label("Steam 未提供可用的直接下载地址。", systemImage: "exclamationmark.circle")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private var downloadsContent: some View {
+        Group {
+            if let downloadedURL {
+                VStack(spacing: 14) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 40))
+                        .foregroundStyle(.green)
+
+                    Text("文件已保存")
+                        .font(.headline)
+
+                    Text(downloadedURL.lastPathComponent)
+                        .font(.subheadline)
+                        .multilineTextAlignment(.center)
+                        .textSelection(.enabled)
+
+                    Text("可在“文件”App → 我的 iPad → WorkshopDownloader → Downloads 中查看。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                .padding()
+            } else {
+                ContentPlaceholder(
+                    symbol: "arrow.down.circle",
+                    title: "暂无下载记录",
+                    message: "通过“发现”页面下载的文件会保存到应用的 Documents/Downloads 目录。"
+                )
+            }
+        }
+    }
+
+    private var settingsContent: some View {
+        List {
+            Section("数据源") {
+                LabeledContent("Steam 公开条目详情", value: "已接入（手动 ID）")
+                LabeledContent("Steam file_url 直链", value: "已接入")
+                LabeledContent("Steam UGC 清单/CDN", value: "待实现")
+                LabeledContent("补给站", value: "待核实接入")
+            }
+
+            Section("应用") {
+                LabeledContent("版本", value: "0.1.0")
+                LabeledContent("最低系统", value: "iOS 16.0")
+                LabeledContent("登录", value: "无需 Steam 登录（公开条目）")
+            }
+        }
+    }
+
+    @MainActor
+    private func lookupItem() async {
+        isLookingUp = true
+        itemDetails = nil
+        downloadedURL = nil
+        statusMessage = nil
+        defer { isLookingUp = false }
+
+        do {
+            itemDetails = try await steamClient.fetchDetails(
+                appID: appID,
+                publishedFileID: publishedFileID
+            )
+            statusMessage = "查询成功。是否能够直接下载取决于 Steam 是否为该条目返回 file_url。"
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func downloadItem(_ item: SteamWorkshopItemDetails) async {
+        guard let remoteURL = item.fileURL else { return }
+
+        isDownloading = true
+        statusMessage = nil
+        defer { isDownloading = false }
+
+        do {
+            downloadedURL = try await downloadManager.download(
+                from: remoteURL,
+                suggestedFileName: item.fileName
+            )
+            statusMessage = "下载完成，文件已保存到应用 Documents/Downloads。"
+        } catch {
+            statusMessage = "下载失败：\(error.localizedDescription)"
         }
     }
 }

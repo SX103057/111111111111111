@@ -4,9 +4,9 @@
 
 ## 当前状态
 
-本仓库处于工程骨架阶段。本版本建立了可由 Xcode 构建的 iOS App 项目、基础数据模型、数据源抽象、下载文件管理器，以及 GitHub Actions 的未签名 IPA 构建流程。
+当前版本已建立可由 Xcode 构建的 iOS App、SwiftUI 界面、Steam 公开条目详情查询，以及对 Steam 返回 `file_url` 的基本下载支持。
 
-**尚未接入真实数据源，也尚未实现创意工坊搜索和实际下载。** 补给站 API 的请求路径、参数、响应结构和使用限制需要先依据可验证资料确认，不能把 APK 中发现的历史接口地址直接当作稳定的公开 API。
+**当前仍不是完整工坊浏览器。** 需要用户输入 AppID 和 PublishedFileID；仅当 Steam 返回可用的 `file_url` 时才提供直接下载。返回 `hcontent_file` 的 UGC 清单/CDN 下载、关键词搜索、分页、下载队列和补给站接入仍未实现。补给站 API 的请求路径、参数、响应结构和使用限制需要先依据可验证资料确认，不能把 APK 中发现的历史接口地址直接当作稳定的公开 API。
 
 ## 当前设计方向
 
@@ -25,7 +25,8 @@ WorkshopDownloader/
   Core/Models/                  创意工坊条目模型
   Core/Sources/                 数据源协议与仓库
   Core/Downloads/               文件下载与保存
-  Sources/SupplyStation/        补给站数据源适配器
+  Sources/SupplyStation/        补给站数据源适配器占位
+  Sources/Steam/                Steam 公开条目详情与 file_url 客户端
 .github/workflows/ios-build.yml GitHub Actions 构建流程
 ```
 
@@ -52,12 +53,11 @@ xcodebuild \
 
 ## 后续工作顺序
 
-1. 核实补给站接口的公开文档、许可、访问限制及响应结构。
-2. 用真实样本和错误响应实现并测试补给站适配器。
-3. 实现搜索结果、详情与版本选择。
-4. 实现下载队列、断点续传（确认服务端支持后）、校验与 ZIP 解压。
-5. 加入普通 Steam 公共内容的备用路径（仅在协议与访问规则允许时）。
-6. 在真实 iPad 和国内网络环境验证构建、访问与文件导出。
+1. 完成 Steam UGC manifest/chunk/CDN 的匿名下载路径，并用可公开访问的样本验证。
+2. 实现 Steam Community 公开工坊列表、关键词搜索、分页和版本详情。
+3. 核实补给站接口的公开文档、许可、访问限制及响应结构，再决定是否接入。
+4. 实现下载队列、进度、断点续传（确认服务端支持后）、校验与 ZIP 解压。
+5. 在真实 iPad 和国内网络环境验证访问、下载和文件导出。
 
 ## License
 

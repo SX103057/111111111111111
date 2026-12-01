@@ -58,6 +58,10 @@ enum ManifestParserSmokeTests {
            let url = URL(string: value) {
             try await runDirectDownloadHTTPErrorProbe(url)
         }
+        if let value = argumentValue(after: "--direct-download-limit-probe"),
+           let url = URL(string: value) {
+            try await runDirectDownloadLimitProbe(url)
+        }
     }
 
 
@@ -203,6 +207,23 @@ enum ManifestParserSmokeTests {
         print("DIRECT DOWNLOAD cancellation + no-partial-file verification succeeded")
     }
 
+    @MainActor
+    private static func runDirectDownloadLimitProbe(_ baseURL: URL) async throws {
+        let manager = DownloadManager(maximumDirectDownloadBytes: 1024)
+        for path in ["oversized-known.bin", "oversized-chunked.bin"] {
+            let remoteURL = baseURL.appendingPathComponent(path)
+            do {
+                let unexpectedURL = try await manager.download(from: remoteURL)
+                try? FileManager.default.removeItem(at: unexpectedURL)
+                preconditionFailure("oversized direct download unexpectedly succeeded: \(path)")
+            } catch DirectDownloadError.sizeLimitExceeded(let maximumBytes) {
+                precondition(maximumBytes == 1024)
+            } catch let error as URLError where error.code == .cancelled {
+                preconditionFailure("size-limit rejection surfaced only as generic cancellation: \(path)")
+            }
+        }
+        print("DIRECT DOWNLOAD size-limit rejection succeeded: Content-Length and chunked bodies")
+    }
     private static func testSteamAppInfoWorkshopDepotParser() throws {
         let appInfo = """
         // App metadata with nested depot configuration.

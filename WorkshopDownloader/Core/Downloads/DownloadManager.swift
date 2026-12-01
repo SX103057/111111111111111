@@ -67,12 +67,24 @@ struct WorkshopDownloadProgress: Equatable, Sendable {
     }
 }
 
+enum DirectDownloadError: Error, LocalizedError {
+    case sizeLimitExceeded(maximumBytes: Int64)
+
+    var errorDescription: String? {
+        switch self {
+        case .sizeLimitExceeded(let maximumBytes):
+            return "Direct download exceeded the \(maximumBytes)-byte limit"
+        }
+    }
+}
+
 private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     private let handler: @MainActor @Sendable (Int64, Int64?) -> Void
     private let fileManager: FileManager
     private let downloadsDirectory: URL
     private let suggestedFileName: String?
     private let fallbackFileName: String
+    private let maximumBytes: Int64
     private let lock = NSLock()
 
     private var continuation: CheckedContinuation<URL, Error>?
@@ -85,12 +97,14 @@ private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelega
         downloadsDirectory: URL,
         suggestedFileName: String?,
         fallbackFileName: String,
+        maximumBytes: Int64,
         handler: @escaping @MainActor @Sendable (Int64, Int64?) -> Void
     ) {
         self.fileManager = fileManager
         self.downloadsDirectory = downloadsDirectory
         self.suggestedFileName = suggestedFileName
         self.fallbackFileName = fallbackFileName
+        self.maximumBytes = maximumBytes
         self.handler = handler
         super.init()
     }
@@ -120,6 +134,15 @@ private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelega
         totalBytesExpectedToWrite: Int64
     ) {
         let expected = totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite : nil
+        if totalBytesWritten > maximumBytes || (expected.map { $0 > maximumBytes } ?? false) {
+            lock.lock()
+            if storedError == nil {
+                storedError = DirectDownloadError.sizeLimitExceeded(maximumBytes: maximumBytes)
+            }
+            lock.unlock()
+            downloadTask.cancel()
+            return
+        }
         Task { @MainActor [handler] in
             handler(totalBytesWritten, expected)
         }
@@ -136,6 +159,15 @@ private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelega
             }
             guard (200..<300).contains(httpResponse.statusCode) else {
                 throw WorkshopSourceError.httpStatus(httpResponse.statusCode)
+            }
+
+            // Delegate progress callbacks are best-effort; verify the completed temporary file too.
+            let attributes = try fileManager.attributesOfItem(atPath: location.path)
+            guard let fileSize = attributes[.size] as? NSNumber, fileSize.int64Value >= 0 else {
+                throw WorkshopSourceError.invalidResponse
+            }
+            guard fileSize.int64Value <= maximumBytes else {
+                throw DirectDownloadError.sizeLimitExceeded(maximumBytes: maximumBytes)
             }
 
             try fileManager.createDirectory(
@@ -164,7 +196,7 @@ private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelega
         } catch {
             try? fileManager.removeItem(at: location)
             lock.lock()
-            storedError = error
+            if storedError == nil { storedError = error }
             lock.unlock()
         }
     }
@@ -227,10 +259,16 @@ private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelega
 struct DownloadManager {
     private let session: URLSession
     private let fileManager: FileManager
+    private let maximumDirectDownloadBytes: Int64
 
-    init(session: URLSession = .shared, fileManager: FileManager = .default) {
+    init(
+        session: URLSession = .shared,
+        fileManager: FileManager = .default,
+        maximumDirectDownloadBytes: Int64 = 256 * 1024 * 1024
+    ) {
         self.session = session
         self.fileManager = fileManager
+        self.maximumDirectDownloadBytes = max(0, maximumDirectDownloadBytes)
     }
 
     /// Downloads a resolved file URL into the app's Documents/Downloads directory.
@@ -257,7 +295,8 @@ struct DownloadManager {
             fileManager: fileManager,
             downloadsDirectory: downloadsDirectory,
             suggestedFileName: suggestedFileName,
-            fallbackFileName: remoteURL.lastPathComponent
+            fallbackFileName: remoteURL.lastPathComponent,
+            maximumBytes: maximumDirectDownloadBytes
         ) { received, expected in
             progress?(.init(
                 phase: .downloadingDirectFile,

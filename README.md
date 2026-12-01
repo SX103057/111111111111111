@@ -33,7 +33,6 @@ WorkshopDownloader/
   Sources/Steam/                Steam 公开条目详情、CDN 与 manifest 请求客户端
   Core/Manifest/                Depot Manifest 与 ZIP 容器解析
 Vendor/CZlib/                   raw DEFLATE zlib C 包装
-Vendor/Zstd/                    smoke test 使用的 Zstandard module map（App 通过 SPM 引入 libzstd）
 
 Tests/                           Manifest parser / CDN directory / ZIP smoke tests
 PROJECT_CONTEXT.md               长期项目记忆与开发约定

@@ -238,6 +238,15 @@
 - 已修改 CI standalone smoke test：在 `$RUNNER_TEMP` 临时生成 module map，并通过 `-Xcc -fmodule-map-file=...` 指向它；`-I "$ZSTD_PREFIX/include"` 提供头文件搜索路径；不再把 `Vendor/Zstd` 当作模块搜索路径。App 仍通过 SPM package `meta/zstd` 提供 `libzstd` module。
 - 此次修正尚未提交/验证。下一步提交后观察 standalone tests；若继续失败，依据新日志处理。真实 VZstd 在线 probe 仍未执行。
 
+### 10.9 临时 module map 修复已提交（2026-12-01 06:36 UTC）
+
+- 最新 main HEAD：`536f0d00e9931716345fe31b441d9d545de459ae`。
+- `786d945...` 修正 standalone smoke test 的 Zstandard module map：CI 在 `$RUNNER_TEMP` 动态生成 module map，使用 Homebrew zstd include 路径；不再通过仓库 `Vendor/Zstd/module.modulemap` 导入。该旧 module map 已删除。
+- 新 CI run：<https://github.com/SX103057/111111111111111/actions/runs/46591698379>，对应 `536f0d0...`。截至 06:36 UTC 仍在 Xcode generic iOS build，尚未验证 smoke tests、真实在线 VZstd/Adler32 或 IPA。
+- 前一轮 run `46591100757` 已证实 Xcode App target build succeeded；失败只发生在 standalone smoke test 导入 Homebrew zstd header 时。
+- 注意：提交 `786d945...` 和 module map 删除提交 `536f0d0...` 触发了两次 CI；较早 run `46591672127` 已被新 run 自动取消，当前以 `46591698379` 为准。
+- 下一步：观察当前 run；若 standalone tests 通过，再看真实样本 VZstd 解压和 manifest Adler32。不可把 iOS build 成功写成完整 chunk 下载成功。
+
 ## 11. 每次会话结束前必须更新本文件
 
 更新以下内容：

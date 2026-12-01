@@ -412,3 +412,14 @@
 - 修复 commit：`e0e22d5fd21495434171dd88c1a42fc5e9862caa`。
 - 新 CI run `46601939810`：https://github.com/SX103057/111111111111111/actions/runs/46601939810；当前 queued，尚未验证编译或测试。
 - 下一步：检查该 run。若编译通过，验证新增 filename fixture test；再观察 live full-depot probe。不要把 CI compile pass 等同真实文件下载通过。
+
+
+### 10.24 Filename decrypt CI passed synthetic fixture; real sample rejected encrypted filename framing（2026-12-01 07:54 UTC）
+
+- Run `46601939810` 对提交 `e0e22d5` 已成功：Release build、24 smoke tests、Steam content-server directory live probe、anonymous CM/manifest/chunk/depot-key live probe、unsigned IPA packaging/upload 全部成功。
+- 新增 filename synthetic fixture test 通过，证明本地构造的标准 Base64 + AES-256 ECB-IV/CBC-PKCS7 文件名可正确解密；但真实 Workshop 样本完整下载仍失败，原始错误：`encrypted filename has invalid Base64 or AES framing`。这说明合成测试不足以证明真实 manifest path 格式，不能宣称端到端成功。
+- 真实样本依旧：AppID/consumerAppID 646570，PublishedFileID 3677098410，manifest 1 file/1 unique chunk；匿名 CM 授权、manifest 458 bytes 下载/解析、chunk 4048 bytes 下载、depot key 32 bytes 授权、chunk AES+VZstd 解码为 4678 bytes、Adler32 7FAA0C8E 均成功。失败发生在 manifest filename 解密阶段，尚未进入文件组装/SHA-1/写盘。
+- 新 unsigned IPA artifact ID `15463503914`，run `46601939810`，链接 https://github.com/SX103057/111111111111111/actions/runs/46601939810/artifacts/15463503914；artifact archive 485,900 bytes，SHA-256 `0e18a5b38dabb1e935b82cddf8165489ed82c01284e26219aed0d459b851c93d`，有效期 2026-12-08T07:53:52Z。未签名。
+- 新修订：`SteamDepotFilenameCryptor` 仅剔除 Base64 允许的空白并严格校验标准 Base64 字符；区分 Base64 错误与 AES framing 错误。commit `73438e6b1ee5d43f9a5e318e67da3d46223f3712`。
+- 另在 live probe 加入脱敏诊断：只记录首文件名 UTF-8 字节数、Base64 解码后字节数和前 24 bytes hex，不记录完整文件名或 key。commit `6dce395cbed4df373a48fb44c0115d3c5076c154`。
+- 当前诊断 CI run `46602288998`（commit `73438e6`）进行中；diagnostic-only commit 的 run 需从 Actions 列表刷新确认。下一步查看诊断日志，判定真实 manifest path 是 Base64 内容、是否经过其它包装/编码，或 parser 对字段处理错误。不得盲目放宽解密校验。

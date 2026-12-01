@@ -304,3 +304,14 @@ This section is the authoritative current implementation/validation snapshot and
 - Follow-up parser regression tests were added in commit `9a6a89f61a916eaea4b844cbec5d91ad9aa6bbc9`: ignore unrelated `common.workshopdepot` and reject nested-object `depots.workshopdepot`. Their CI run 106 must be checked before treating these new tests as passed.
 - The CI IPA is unsigned and has not been installed/tested on a physical iPad. Target-network/domestic direct-connect testing is also outstanding.
 - Do not describe old statements such as “PICS not implemented”, “VZip not implemented”, or “complete UGC path not verified” as the current integration-branch status. Those statements remain historically true for earlier snapshots, not for this branch.
+
+### Current implementation and live-validation status (2026-12-02)
+
+The historical implementation notes above describe the protocol investigation at the time they were written. The current integration branch now implements PICS ProductInfo and AccessToken retrieval (including bounded multipart response handling, EMsg.Multi expansion and token retry), a bounded KeyValues parser for the nested `depots.workshopdepot` scalar, and UI resolution that keeps consumer AppID separate from the resolved depot ID. A valid AppInfo response with absent/zero `workshopdepot` permits the documented `consumer_app_id` fallback; denied, unknown, malformed or transport-failed responses do not trigger guesses.
+
+Live PICS probe results:
+- Actions run `46739309746` successfully queried AppIDs 570, 730, 440, 4000 and 646570. All five returned `workshopdepot` equal to their AppID.
+- This five-app sample does **not** establish that all Steam games follow that mapping. It only means no counterexample has been observed in this sample.
+- The current diagnostic probe has been expanded to ten public AppIDs (570, 730, 440, 4000, 646570, 252490, 221100, 255710, 294100, 105600); its new CI result is pending.
+
+The same run passed Release build, 27 smoke tests, direct-download progress/cancellation/HTTP 404 checks, live Steam directory and anonymous CM/UGC probes, and unsigned IPA packaging. The IPA is unsigned and has not been installed on a physical device. Live full UGC end-to-end validation still covers only the single known public item documented above.

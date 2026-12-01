@@ -9,8 +9,8 @@
 **主分支与功能分支状态需要区分：**
 
 - `main` 已通过 GitHub Actions Release 构建、25 项 smoke tests、直接下载进度/取消/HTTP 404 集成测试，以及一个公开 Workshop 样本的完整下载、文件组装、SHA-1 校验和暂存写入。
-- Steam PICS `workshopdepot` 自动识别已在草稿 PR #1 的功能分支实现，并通过独立 CI：27 项 smoke tests、直接下载集成测试、Steam 公开 AppInfo 查询、匿名 CM/UGC 下载探测和未签名 IPA 打包均成功。
-- PR #1 尚未合并；功能分支与当前 `main` 已分叉，需要先整合主分支后重新验证，不能把功能分支的结果当作主分支已包含的功能。
+- Steam PICS `workshopdepot` 自动识别已整合到 `feat/pics-workshop-depot-integrated`，并通过完整 CI：27 项 smoke tests、直接下载集成测试、Steam 公开 AppInfo 查询、匿名 CM/UGC 下载探测和未签名 IPA 打包均成功（Actions run 105，attempt 3）。该分支尚未合并到 `main`。
+- 旧 PR #1 尚未合并且分支已分叉；新的整合分支基于当前 `main` 并已通过 CI，后续应从该整合分支建立新 PR。不能把整合分支的结果当作 `main` 已包含的功能。
 - 上述在线端到端验证目前只覆盖一个公开样本（AppID 646570 / PublishedFileID 3677098410），不能据此保证所有 Workshop 项目都可匿名下载。
 - 未签名 IPA 仅用于构建验证，不能直接安装；尚未完成真实 iPad 实机安装和国内网络环境测试。
 
@@ -22,7 +22,7 @@
 - Steam Depot Manifest 解析、加密文件名处理、chunk 解密/解压与 checksum 校验。
 - 对已验证公开样本完成 manifest、chunk、文件组装、SHA-1 和暂存写入。
 - 直接 `file_url` 下载的字节进度、取消清理、HTTP 错误拒绝与本地 HTTP 集成测试。
-- Steam PICS AppInfo 解析及 `depots.workshopdepot` 提取已在 PR #1 功能分支验证；样本 AppID 646570 返回 `workshopdepot=646570`。
+- Steam PICS AppInfo 解析及 `depots.workshopdepot` 提取已在整合分支通过 CI 在线验证；样本 AppID 646570 返回 `workshopdepot=646570`。
 
 ## 重要限制
 
@@ -73,7 +73,7 @@ GitHub Actions 会构建并打包未签名 IPA。安装前需使用用户自己�
 
 ## 下一步
 
-1. 将 PR #1 的 PICS depot 映射改动与最新 `main` 安全整合，重新跑完整 CI 后再合并。
+1. 为已通过 CI 的整合分支建立新 PR，检查差异与分支状态；审查后再合并。
 2. 增加不同游戏、不同 Workshop depot 映射的公开样本验证，尤其覆盖 AppInfo 缺少/为零、需要访问令牌、拒绝访问等边界。
 3. 审核 UI 的搜索、分页、详情、下载状态和错误提示，再实现 Steam Community 公开工坊搜索。
 4. 设计持久化下载队列；直接 URL 下载与 SteamPipe UGC 的暂停/恢复机制必须分开实现。

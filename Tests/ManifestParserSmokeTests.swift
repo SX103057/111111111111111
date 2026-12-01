@@ -1053,20 +1053,31 @@ enum ManifestParserSmokeTests {
     }
 
     private static func runLivePICSAppInfoProbe() async throws {
-        let appID: UInt32 = 646570
-        do {
-            let depotID = try await SteamCMAnonymousClient { message in
-                print("LIVE PICS: \(message)")
-            }.requestWorkshopDepotID(appID: appID)
+        // Probe several public Steam apps to check whether Workshop depot IDs
+        // are always identical to the consumer app ID. Results are diagnostic:
+        // access denial or unavailable AppInfo is reported, never bypassed.
+        let appIDs: [UInt32] = [570, 730, 440, 4000, 646570]
+        var successes = 0
 
-            if let depotID {
-                print("LIVE PICS AppInfo probe succeeded: appID=\(appID), workshopDepotID=\(depotID)")
-            } else {
-                print("LIVE PICS AppInfo probe succeeded: appID=\(appID), workshopdepot is absent/zero; consumer_app_id fallback applies")
+        for appID in appIDs {
+            do {
+                let depotID = try await SteamCMAnonymousClient { message in
+                    print("LIVE PICS appID=\(appID): \(message)")
+                }.requestWorkshopDepotID(appID: appID)
+
+                if let depotID {
+                    let relation = depotID == appID ? "same-as-appID" : "DIFFERENT-from-appID"
+                    print("LIVE PICS AppInfo probe succeeded: appID=\(appID), workshopDepotID=\(depotID), relation=\(relation)")
+                } else {
+                    print("LIVE PICS AppInfo probe succeeded: appID=\(appID), workshopdepot absent/zero; consumer_app_id fallback applies")
+                }
+                successes += 1
+            } catch {
+                print("LIVE PICS AppInfo probe unavailable: appID=\(appID), error=\(error.localizedDescription)")
             }
-        } catch {
-            print("LIVE PICS AppInfo probe failed: \(error.localizedDescription)")
         }
+
+        print("LIVE PICS multi-app probe finished: successfulAppInfoResponses=\(successes), requestedAppIDs=\(appIDs.count)")
     }
 
     private static func runLiveAnonymousCMManifestProbe() async throws {

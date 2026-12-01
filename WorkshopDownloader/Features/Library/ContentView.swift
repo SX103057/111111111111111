@@ -226,7 +226,7 @@ struct ContentView: View {
             Section("数据源") {
                 LabeledContent("Steam 公开条目详情", value: "已接入（手动 ID）")
                 LabeledContent("Steam file_url 直链", value: "已接入")
-                LabeledContent("Steam UGC 清单/CDN", value: "已接入（公开内容测试）")
+                LabeledContent("Steam UGC 清单/CDN", value: "已接入（待完整验证）")
                 LabeledContent("补给站", value: "待核实接入")
             }
 
@@ -252,7 +252,7 @@ struct ContentView: View {
                 appID: appID,
                 publishedFileID: publishedFileID
             )
-            statusMessage = "查询成功。是否能够直接下载取决于 Steam 是否为该条目返回 file_url。"
+            statusMessage = "查询成功。支持 Steam 返回的公开直链，或已确认公开的 UGC manifest 下载路径。"
         } catch {
             statusMessage = error.localizedDescription
         }
@@ -315,10 +315,11 @@ struct ContentView: View {
 
         isDownloading = true
         statusMessage = nil
+        downloadedURL = nil
+        downloadedDepotURLs = []
         defer { isDownloading = false }
 
         do {
-            downloadedDepotURLs = []
             downloadedURL = try await downloadManager.download(
                 from: remoteURL,
                 suggestedFileName: item.fileName

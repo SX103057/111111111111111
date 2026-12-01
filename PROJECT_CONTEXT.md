@@ -620,3 +620,14 @@
 - Run 107 unsigned IPA artifact ID `15538915412`, 539,828 bytes, SHA-256 `f0a9b98a5cd61ba8b90963fb604708a38d577449257f271a4d90b8cb0a59015e`, expires `2026-12-08T20:41:10Z`. Unsigned; no device installation.
 - Extended diagnostic probe to ten AppIDs: [570, 730, 440, 4000, 646570, 252490, 221100, 255710, 294100, 105600]. Code commit `97506ede2ec69399fecbdf66a8100af5e854454c`; waiting for CI run. This is diagnostic only; no access-control bypass or guessed depot IDs.
 - PR #2 remains open Draft, unmerged, mergeable clean before the latest probe-only commit. VZd/VSZd support, physical iPad test and domestic-network test remain outstanding.
+
+
+### 10.46 Run 108 ten-AppID PICS probe and full integration CI succeeded (2026-12-02)
+
+- Actions run `46742813942`: <https://github.com/SX103057/111111111111111/actions/runs/46742813942>; job `142984286321`; overall success. Tested code HEAD `97506ede2ec69399fecbdf66a8100af5e854454c`.
+- Xcode 26.6 generic iOS arm64 Release build succeeded; 27 parser/protocol/chunk/writer/download smoke tests passed; local HTTP direct-download 2 MiB progress/content verification, cancellation/no-partial-file, and HTTP 404 cleanup checks passed.
+- Live Steam content-server directory probe succeeded: appID 570, cellID 0, 7 eligible SteamCache servers, HTTPS mandatory for all.
+- Ten-app live PICS AppInfo probe succeeded for all ten IDs: 570, 730, 440, 4000, 646570, 252490, 221100, 255710, 294100, 105600. Each returned a nonzero `depots.workshopdepot` equal to its AppID. This remains a ten-sample observation, not a universal rule; retain runtime PICS resolution and do not hardcode the mapping.
+- Full live Workshop UGC sample again succeeded through depot download, chunk decode, file assembly, SHA-1 verification and staged write (`files=1`). This still validates only the known public sample AppID 646570 / PublishedFileID 3677098410, not broad item compatibility.
+- Unsigned IPA packaging/upload succeeded. Artifact ID `15538182768`, name `WorkshopDownloader-unsigned-IPA`, 539,838 bytes; artifact ZIP SHA-256 `a3e7e30d33d1dab0864f332e4d799e040dba8d106d3b09a0c3314930d03339f3`; download: <https://github.com/SX103057/111111111111111/actions/runs/46742813942/artifacts/15538182768>; expires `2026-12-08T20:55:29Z`. Unsigned; not installed or tested on physical iPad.
+- PR #2 remains Draft and unmerged. Physical iPad install/runtime, domestic-network direct-connect testing, broader real UGC item coverage, VZd/VSZd support, and bounded streaming of manifest/chunk HTTP responses remain outstanding.

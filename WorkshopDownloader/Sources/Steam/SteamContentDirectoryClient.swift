@@ -145,9 +145,9 @@ struct SteamDepotDownloadProgress: Sendable {
     let totalUnits: Int
 
     var fractionCompleted: Double? {
-        guard totalUnits > 0 else {
-            return phase == .completed ? 1 : nil
-        }
+        if phase == .completed { return 1 }
+        if phase == .assemblingFiles { return nil }
+        guard totalUnits > 0 else { return nil }
         return min(1, max(0, Double(completedUnits) / Double(totalUnits)))
     }
 
@@ -158,7 +158,7 @@ struct SteamDepotDownloadProgress: Sendable {
                 ? "已完成 \(completedUnits) / \(totalUnits) 个数据块"
                 : "清单中没有需要下载的数据块"
         case .assemblingFiles:
-            return "正在安全组装文件，写入前会校验文件完整性"
+            return "正在安全组装并校验 \(totalUnits) 个文件；此阶段显示处理状态而非估算百分比"
         case .completed:
             return "所有文件已完成校验并保存"
         default:
@@ -760,7 +760,8 @@ extension SteamContentDirectoryClient {
             files: manifest.files,
             decodedChunks: decodedChunks,
             to: outputDirectory,
-            maximumFileBytes: min(maximumChunkBytes * 4, 256 * 1024 * 1024)
+            maximumFileBytes: min(maximumChunkBytes * 4, 256 * 1024 * 1024),
+            cancellationCheck: { try Task.checkCancellation() }
         )
         await progress?(.init(
             phase: .completed,

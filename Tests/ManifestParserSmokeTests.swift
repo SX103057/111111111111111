@@ -59,7 +59,7 @@ enum ManifestParserSmokeTests {
             chunks: [chunk]
         )
         let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("WorkshopWriterTest-\\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("WorkshopWriterTest-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
 
         let written = try SteamDepotFileWriter.write(
@@ -109,7 +109,7 @@ enum ManifestParserSmokeTests {
             contentSHA1: Data(), linkTarget: nil, chunks: [secondChunk]
         )
         let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("WorkshopTransactionTest-\\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("WorkshopTransactionTest-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
 
         do {
@@ -819,7 +819,7 @@ enum ManifestParserSmokeTests {
                     }
 
                     let liveOutputDirectory = FileManager.default.temporaryDirectory
-                        .appendingPathComponent("WorkshopLiveDepot-\\(UUID().uuidString)", isDirectory: true)
+                        .appendingPathComponent("WorkshopLiveDepot-\(UUID().uuidString)", isDirectory: true)
                     defer { try? FileManager.default.removeItem(at: liveOutputDirectory) }
                     do {
                         let savedFiles = try await cdnClient.downloadAndSaveDepot(
@@ -829,12 +829,12 @@ enum ManifestParserSmokeTests {
                             to: liveOutputDirectory,
                             cmClient: SteamCMAnonymousClient()
                         )
-                        print("LIVE WORKSHOP full depot download + chunk decode + file assembly + SHA-1 + staged write succeeded: files=\\(savedFiles.count)")
+                        print("LIVE WORKSHOP full depot download + chunk decode + file assembly + SHA-1 + staged write succeeded: files=\(savedFiles.count)")
                     } catch {
-                        print("LIVE WORKSHOP full depot download failed: \\(error.localizedDescription)")
+                        print("LIVE WORKSHOP full depot download failed: \(error.localizedDescription)")
                     }
                 } catch {
-                    print("LIVE MANIFEST authenticated fetch failed: \\(error.localizedDescription)")
+                    print("LIVE MANIFEST authenticated fetch failed: \(error.localizedDescription)")
                 }
             } catch let error as SteamCMProtocolError {
                 switch error {

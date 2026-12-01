@@ -49,6 +49,10 @@ enum ManifestParserSmokeTests {
            let url = URL(string: value) {
             try await runDirectDownloadCancellationProbe(url)
         }
+        if let value = argumentValue(after: "--direct-download-status-probe"),
+           let url = URL(string: value) {
+            try await runDirectDownloadHTTPErrorProbe(url)
+        }
     }
 
 
@@ -284,6 +288,35 @@ enum ManifestParserSmokeTests {
         )
         precondition(denied.token == nil)
         precondition(denied.denied)
+    }
+
+    @MainActor
+    private static func runDirectDownloadHTTPErrorProbe(_ remoteURL: URL) async throws {
+        let fileName = "WorkshopDownloader-http-error-\(UUID().uuidString).bin"
+        do {
+            _ = try await DownloadManager().download(
+                from: remoteURL,
+                suggestedFileName: fileName
+            )
+            preconditionFailure("HTTP 404 response was incorrectly accepted as a successful download")
+        } catch WorkshopSourceError.httpStatus(let statusCode) {
+            precondition(statusCode == 404, "unexpected HTTP error status: \(statusCode)")
+        }
+
+        let documentsDirectory = try FileManager.default.url(
+            for: .documentDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        )
+        let partialURL = documentsDirectory
+            .appendingPathComponent("Downloads", isDirectory: true)
+            .appendingPathComponent(fileName)
+        precondition(
+            !FileManager.default.fileExists(atPath: partialURL.path),
+            "HTTP error response left a file in Downloads"
+        )
+        print("DIRECT DOWNLOAD HTTP 404 rejection + cleanup succeeded")
     }
 
     private static func testVerifiedFileWriterAndCollisionProtection() throws {

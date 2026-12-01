@@ -21,6 +21,14 @@ class Handler(BaseHTTPRequestHandler):
             self._stream_fixture()
         elif self.path == "/slow.bin":
             self._stream_slow()
+        elif self.path == "/not-found.bin":
+            payload = b"not found"
+            self.send_response(404)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(payload)
         else:
             self.send_error(404)
 

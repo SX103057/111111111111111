@@ -95,7 +95,8 @@ jobs:
           curl -fsS --max-time 2 "http://127.0.0.1:$PORT/fixture.bin" -o /dev/null
           "$RUNNER_TEMP/manifest-parser-tests" \
             --direct-download-probe "http://127.0.0.1:$PORT/fixture.bin" \
-            --direct-download-cancel-probe "http://127.0.0.1:$PORT/slow.bin"
+            --direct-download-cancel-probe "http://127.0.0.1:$PORT/slow.bin" \
+            --direct-download-status-probe "http://127.0.0.1:$PORT/not-found.bin"
 
       - name: Probe Steam live content-server directory (non-blocking)
         continue-on-error: true

@@ -464,7 +464,10 @@ enum ManifestParserSmokeTests {
         )
         precondition(urls.count == 1)
         precondition(urls[0].path == "/depot/456/manifest/789/5/999")
-        precondition(urls[0].percentEncodedQuery == "token=sample%2Fvalue&expires=123")
+        precondition(
+            URLComponents(url: urls[0], resolvingAgainstBaseURL: false)?.percentEncodedQuery
+                == "token=sample%2Fvalue&expires=123"
+        )
     }
 
     private static func testSteamCMPacketRoundTripAndAnonymousFields() throws {

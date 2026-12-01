@@ -694,3 +694,94 @@ private struct ProtobufReader {
         offset += count
     }
 }
+
+
+/// Reassembles a regular file from already-decompressed SteamPipe chunks.
+/// Chunk bytes are keyed by their 20-byte SHA identifier. This layer performs
+/// no network access and never creates filesystem paths.
+enum SteamDepotFileAssembler {
+    static func assemble(
+        file: SteamDepotManifestFile,
+        decodedChunks: [Data: Data],
+        maximumFileBytes: Int = 256 * 1024 * 1024
+    ) throws -> Data {
+        guard maximumFileBytes >= 0,
+              file.size <= UInt64(maximumFileBytes),
+              file.size <= UInt64(Int.max) else {
+            throw SteamDepotManifestError.invalidFile("file exceeds assembly size limit: \\(file.path)")
+        }
+        guard file.linkTarget == nil else {
+            throw SteamDepotManifestError.invalidFile("symbolic links are not assembled as regular files: \\(file.path)")
+        }
+
+        let outputSize = Int(file.size)
+        if outputSize == 0 {
+            guard file.chunks.isEmpty else {
+                throw SteamDepotManifestError.invalidFile("empty file unexpectedly contains chunks: \\(file.path)")
+            }
+            let empty = Data()
+            try verifySHA1(empty, expected: file.contentSHA1, path: file.path)
+            return empty
+        }
+
+        let orderedChunks = file.chunks.sorted { left, right in
+            if left.offset == right.offset {
+                return left.id.lexicographicallyPrecedes(right.id)
+            }
+            return left.offset < right.offset
+        }
+        guard !orderedChunks.isEmpty else {
+            throw SteamDepotManifestError.invalidFile("non-empty file has no chunks: \\(file.path)")
+        }
+
+        var output = Data(count: outputSize)
+        var expectedOffset: UInt64 = 0
+
+        for chunk in orderedChunks {
+            guard let bytes = decodedChunks[chunk.id] else {
+                throw SteamDepotManifestError.invalidFile("missing decoded chunk \\(chunk.idHex) for \\(file.path)")
+            }
+            guard bytes.count == Int(chunk.uncompressedLength) else {
+                throw SteamDepotManifestError.invalidFile("decoded chunk length mismatch for \\(file.path)")
+            }
+            guard SteamDepotChunkProcessor.adler32ZeroSeed(bytes) == chunk.checksum else {
+                throw SteamDepotManifestError.invalidFile("chunk Adler32 mismatch for \\(file.path)")
+            }
+            guard chunk.offset == expectedOffset else {
+                throw SteamDepotManifestError.invalidFile("chunk ranges contain a gap or overlap for \\(file.path)")
+            }
+
+            let end = chunk.offset.addingReportingOverflow(UInt64(chunk.uncompressedLength))
+            guard !end.overflow, end.partialValue <= file.size,
+                  chunk.offset <= UInt64(Int.max), end.partialValue <= UInt64(Int.max) else {
+                throw SteamDepotManifestError.invalidFile("chunk range exceeds file bounds for \\(file.path)")
+            }
+
+            let lower = Int(chunk.offset)
+            let upper = Int(end.partialValue)
+            output.replaceSubrange(lower..<upper, with: bytes)
+            expectedOffset = end.partialValue
+        }
+
+        guard expectedOffset == file.size else {
+            throw SteamDepotManifestError.invalidFile("chunks do not cover the complete file: \\(file.path)")
+        }
+        try verifySHA1(output, expected: file.contentSHA1, path: file.path)
+        return output
+    }
+
+    private static func verifySHA1(_ data: Data, expected: Data, path: String) throws {
+        guard expected.isEmpty || expected.count == CC_SHA1_DIGEST_LENGTH else {
+            throw SteamDepotManifestError.invalidFile("invalid SHA-1 length for \\(path)")
+        }
+        guard !expected.isEmpty else { return }
+
+        var digest = [UInt8](repeating: 0, count: Int(CC_SHA1_DIGEST_LENGTH))
+        data.withUnsafeBytes { bytes in
+            _ = CC_SHA1(bytes.baseAddress, CC_LONG(data.count), &digest)
+        }
+        guard Data(digest) == expected else {
+            throw SteamDepotManifestError.invalidFile("file SHA-1 verification failed: \\(path)")
+        }
+    }
+}

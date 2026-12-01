@@ -22,6 +22,7 @@
 		100000000000000000000016 /* libzstd in Frameworks */ = {isa = PBXBuildFile; productRef = 200000000000000000000020 /* libzstd */; };
 		100000000000000000000017 /* LzmaDec.c in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000021 /* LzmaDec.c */; };
 		100000000000000000000018 /* lzma_wrapper.c in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000026 /* lzma_wrapper.c */; };
+		100000000000000000000019 /* SteamAppInfoParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000029 /* SteamAppInfoParser.swift */; };
 		100000000000000000000008 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000010 /* LaunchScreen.storyboard */; };
 
 		200000000000000000000001 /* WorkshopDownloaderApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/WorkshopDownloaderApp.swift; sourceTree = "<group>"; };
@@ -49,6 +50,7 @@
 		200000000000000000000026 /* lzma_wrapper.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = lzma_wrapper.c; sourceTree = "<group>"; };
 		200000000000000000000027 /* lzma_wrapper.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = lzma_wrapper.h; sourceTree = "<group>"; };
 		200000000000000000000028 /* module.modulemap */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.module-map"; path = module.modulemap; sourceTree = "<group>"; };
+		200000000000000000000029 /* SteamAppInfoParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/Steam/SteamAppInfoParser.swift; sourceTree = "<group>"; };
 		200000000000000000000015 /* SteamCMProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/Steam/SteamCMProtocol.swift; sourceTree = "<group>"; };
 		200000000000000000000016 /* SteamCMAnonymousClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/Steam/SteamCMAnonymousClient.swift; sourceTree = "<group>"; };
 
@@ -81,6 +83,7 @@
 				200000000000000000000014 /* SteamDepotManifestArchive.swift */,
 				200000000000000000000015 /* SteamCMProtocol.swift */,
 				200000000000000000000016 /* SteamCMAnonymousClient.swift */,
+				200000000000000000000029 /* SteamAppInfoParser.swift */,
 			);
 			path = WorkshopDownloader;
 			sourceTree = "<group>";
@@ -195,6 +198,7 @@
 				100000000000000000000018 /* lzma_wrapper.c in Sources */,
 				100000000000000000000014 /* SteamCMProtocol.swift in Sources */,
 				100000000000000000000015 /* SteamCMAnonymousClient.swift in Sources */,
+				100000000000000000000019 /* SteamAppInfoParser.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

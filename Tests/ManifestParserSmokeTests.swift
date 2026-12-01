@@ -16,6 +16,8 @@ enum ManifestParserSmokeTests {
         try testVerifiedFileWriterAndCollisionProtection()
         try testTransactionalDepotWriter()
         try testDepotDownloadProgressValues()
+        try testSteamAppInfoWorkshopDepotParser()
+        try testSteamPICSRequestAndResponseParsing()
         try testUnsafePathsAreRejected()
         try testTruncatedManifestIsRejected()
         try testCDNManifestCandidateURLs()
@@ -28,13 +30,16 @@ enum ManifestParserSmokeTests {
         try testManifestZIPStoredAndDeflated()
         try testManifestZIPRejectsCorruptCRC()
         try testManifestZIPRejectsMultipleEntries()
-        print("SteamDepotManifestParser, chunk decode dispatch, VZip/VZstd, cancellable transactional file writer, download progress model, CDN directory/auth query, Steam CM framing/Multi and ZIP archive: 25 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, cancellable writers, download progress, CDN/CM protocol and ZIP: 27 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
         }
         if CommandLine.arguments.contains("--live-anonymous-cm-manifest-probe") {
             try await runLiveAnonymousCMManifestProbe()
+        }
+        if CommandLine.arguments.contains("--live-pics-appinfo-probe") {
+            try await runLivePICSAppInfoProbe()
         }
         if let value = argumentValue(after: "--direct-download-probe"),
            let url = URL(string: value) {
@@ -144,6 +149,156 @@ enum ManifestParserSmokeTests {
             "cancelled direct download left a published partial file"
         )
         print("DIRECT DOWNLOAD cancellation + no-partial-file verification succeeded")
+    }
+
+    private static func testSteamAppInfoWorkshopDepotParser() throws {
+        let appInfo = """
+        // App metadata with nested depot configuration.
+        "appinfo"
+        {
+            "appid" "646570"
+            "common" { "name" "Public Test App" }
+            "depots"
+            {
+                "228980" { "name" "Steamworks Common Redistributables" }
+                "workshopdepot" "646571"
+            }
+        }
+        """
+        let depot = try SteamAppInfoParser.workshopDepotID(from: Data(appInfo.utf8) + Data([0]))
+        precondition(depot == 646571)
+
+        let zeroDepot = """
+        "appinfo" { "depots" { "workshopdepot" "0" } }
+        """
+        let zeroDepotResult = try SteamAppInfoParser.workshopDepotID(from: Data(zeroDepot.utf8))
+        precondition(zeroDepotResult == nil)
+
+        let noDepot = """
+        "appinfo" { "depots" { "228980" { "name" "Other Depot" } } }
+        """
+        let noDepotResult = try SteamAppInfoParser.workshopDepotID(from: Data(noDepot.utf8))
+        precondition(noDepotResult == nil)
+
+        // Braces are tokens too; object-heavy AppInfo must obey the same parser budget.
+        let tokenFlood = "\\"appinfo\\" { \\"depots\\" { "
+            + (0..<100_001).map { "\\"depot-\\($0)\\" { }" }.joined(separator: " ")
+            + " } }"
+        do {
+            _ = try SteamAppInfoParser.workshopDepotID(from: Data(tokenFlood.utf8))
+            preconditionFailure("AppInfo parser must cap brace and value tokens together")
+        } catch SteamAppInfoParserError.malformedKeyValues {
+            // Expected.
+        }
+
+        let duplicateKey = """
+        "appinfo" { "depots" { "workshopdepot" "123" "workshopdepot" "456" } }
+        """
+        do {
+            _ = try SteamAppInfoParser.workshopDepotID(from: Data(duplicateKey.utf8))
+            preconditionFailure("duplicate AppInfo keys must be rejected")
+        } catch SteamAppInfoParserError.malformedKeyValues {
+            // Expected.
+        }
+
+        do {
+            _ = try SteamAppInfoParser.workshopDepotID(from: Data([0xFF, 0xFE]))
+            preconditionFailure("invalid AppInfo UTF-8 must be rejected")
+        } catch SteamAppInfoParserError.invalidUTF8 {
+            // Expected.
+        }
+
+        do {
+            _ = try SteamAppInfoParser.workshopDepotID(from: Data([
+                0x22, 0x61, 0x22, 0x20, 0x22, 0x62, 0x00, 0x63, 0x22
+            ]))
+            preconditionFailure("embedded NUL bytes must be rejected")
+        } catch SteamAppInfoParserError.embeddedNull {
+            // Expected.
+        }
+    }
+
+    private static func testSteamPICSRequestAndResponseParsing() throws {
+        let appID: UInt32 = 646570
+        let requestBody = SteamCMMessageBuilder.picsProductInfoRequestBody(
+            appID: appID,
+            accessToken: 123456
+        )
+        let outerFields = try SteamProtobufMessage.decode(requestBody)
+        guard let appRequestBytes = SteamProtobufMessage.firstBytes(2, in: outerFields) else {
+            preconditionFailure("PICS product-info request omitted its app entry")
+        }
+        let appRequestFields = try SteamProtobufMessage.decode(appRequestBytes)
+        precondition(SteamProtobufMessage.firstVarint(1, in: appRequestFields) == UInt64(appID))
+        precondition(SteamProtobufMessage.firstVarint(2, in: appRequestFields) == 123456)
+        precondition(SteamProtobufMessage.firstVarint(3, in: appRequestFields) == 0)
+
+        let tokenRequest = try SteamProtobufMessage.decode(
+            SteamCMMessageBuilder.picsAccessTokenRequestBody(appID: appID)
+        )
+        let requestedAppIDs = try SteamProtobufMessage.allVarints(2, in: tokenRequest)
+        precondition(requestedAppIDs == [UInt64(appID)])
+
+        let appInfoBuffer = Data(#""appinfo" { "depots" { "workshopdepot" "646571" } }"#.utf8)
+        let firstAppEntry = SteamProtobufMessage.fieldVarint(1, UInt64(appID))
+            + SteamProtobufMessage.fieldVarint(3, 0)
+        let secondAppEntry = SteamProtobufMessage.fieldVarint(1, UInt64(appID))
+            + SteamProtobufMessage.fieldBytes(5, appInfoBuffer)
+        let firstResponse = SteamProtobufMessage.fieldBytes(1, firstAppEntry)
+            + SteamProtobufMessage.fieldVarint(6, 1)
+        let finalResponse = SteamProtobufMessage.fieldBytes(1, secondAppEntry)
+            + SteamProtobufMessage.fieldVarint(6, 0)
+
+        let productInfo = try SteamPICSPayloadParser.productInfo(
+            responseBodies: [firstResponse, finalResponse],
+            requestedAppID: appID
+        )
+        precondition(!productInfo.missingToken)
+        precondition(!productInfo.unknownAppID)
+        precondition(productInfo.appInfoBuffer == appInfoBuffer)
+        let parsedWorkshopDepot = try SteamAppInfoParser.workshopDepotID(from: productInfo.appInfoBuffer!)
+        precondition(parsedWorkshopDepot == 646571)
+
+        let missingTokenEntry = SteamProtobufMessage.fieldVarint(1, UInt64(appID))
+            + SteamProtobufMessage.fieldVarint(3, 1)
+        let missingTokenResponse = SteamProtobufMessage.fieldBytes(1, missingTokenEntry)
+            + SteamProtobufMessage.fieldVarint(6, 0)
+        let missingTokenResult = try SteamPICSPayloadParser.productInfo(
+            responseBodies: [missingTokenResponse],
+            requestedAppID: appID
+        )
+        precondition(missingTokenResult.missingToken)
+
+        let unknownResponse = SteamProtobufMessage.fieldBytes(
+            2,
+            Data(encodeVarint(UInt64(appID)))
+        ) + SteamProtobufMessage.fieldVarint(6, 0)
+        let unknownResult = try SteamPICSPayloadParser.productInfo(
+            responseBodies: [unknownResponse],
+            requestedAppID: appID
+        )
+        precondition(unknownResult.unknownAppID)
+
+        let tokenEntry = SteamProtobufMessage.fieldVarint(1, UInt64(appID))
+            + SteamProtobufMessage.fieldVarint(2, 987654321)
+        let tokenResponse = SteamProtobufMessage.fieldBytes(3, tokenEntry)
+        let token = try SteamPICSPayloadParser.accessToken(
+            responseBody: tokenResponse,
+            requestedAppID: appID
+        )
+        precondition(token.token == 987654321)
+        precondition(!token.denied)
+
+        let deniedResponse = SteamProtobufMessage.fieldBytes(
+            4,
+            Data(encodeVarint(UInt64(appID)))
+        )
+        let denied = try SteamPICSPayloadParser.accessToken(
+            responseBody: deniedResponse,
+            requestedAppID: appID
+        )
+        precondition(denied.token == nil)
+        precondition(denied.denied)
     }
 
     @MainActor
@@ -874,6 +1029,23 @@ enum ManifestParserSmokeTests {
         )
         precondition(limited.count == 1)
         precondition(limited[0].vHost == "cache-b.example.test")
+    }
+
+    private static func runLivePICSAppInfoProbe() async throws {
+        let appID: UInt32 = 646570
+        do {
+            let depotID = try await SteamCMAnonymousClient { message in
+                print("LIVE PICS: \(message)")
+            }.requestWorkshopDepotID(appID: appID)
+
+            if let depotID {
+                print("LIVE PICS AppInfo probe succeeded: appID=\(appID), workshopDepotID=\(depotID)")
+            } else {
+                print("LIVE PICS AppInfo probe succeeded: appID=\(appID), workshopdepot is absent/zero; consumer_app_id fallback applies")
+            }
+        } catch {
+            print("LIVE PICS AppInfo probe failed: \(error.localizedDescription)")
+        }
     }
 
     private static func runLiveAnonymousCMManifestProbe() async throws {

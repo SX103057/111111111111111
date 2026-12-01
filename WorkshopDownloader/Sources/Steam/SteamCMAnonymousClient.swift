@@ -128,6 +128,320 @@ struct SteamCMAnonymousClient: Sendable {
         throw SteamCMProtocolError.noCMServers
     }
 
+    /// Reads only public AppInfo metadata needed to identify the Workshop depot.
+    /// A nil result means a valid AppInfo response omitted workshopdepot or set it to zero.
+    func requestWorkshopDepotID(appID: UInt32) async throws -> UInt32? {
+        try Task.checkCancellation()
+        let servers = try await loadCMServers()
+        guard !servers.isEmpty else {
+            throw SteamCMProtocolError.noCMServers
+        }
+
+        var failures: [String] = []
+        for (index, endpoint) in servers.prefix(maximumCMServers).enumerated() {
+            try Task.checkCancellation()
+            do {
+                let buffer = try await requestPICSAppInfoBuffer(
+                    appID: appID,
+                    endpoint: endpoint,
+                    candidateNumber: index + 1
+                )
+                let depotID = try SteamAppInfoParser.workshopDepotID(from: buffer)
+                diagnosticLog(
+                    depotID.map { "Steam public AppInfo resolved workshopdepot=\($0)." }
+                        ?? "Steam public AppInfo contains no nonzero workshopdepot; use consumer_app_id fallback."
+                )
+                return depotID
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let error as SteamCMProtocolError {
+                if Task.isCancelled { throw CancellationError() }
+                switch error {
+                case .anonymousLogonRejected, .serviceMethodRejected,
+                     .picsAccessDenied, .picsAppInfoUnavailable:
+                    throw error
+                default:
+                    failures.append("candidate \(index + 1): \(error.localizedDescription)")
+                    diagnosticLog("PICS AppInfo candidate \(index + 1) failed: \(error.localizedDescription)")
+                }
+            } catch let error as SteamAppInfoParserError {
+                throw error
+            } catch {
+                if Task.isCancelled { throw CancellationError() }
+                failures.append("candidate \(index + 1): transport or parse error")
+                diagnosticLog("PICS AppInfo candidate \(index + 1) failed with a transport or parse error.")
+            }
+        }
+
+        if !failures.isEmpty {
+            throw SteamCMProtocolError.cmAttemptsFailed(failures)
+        }
+        throw SteamCMProtocolError.noCMServers
+    }
+
+    private func requestPICSAppInfoBuffer(
+        appID: UInt32,
+        endpoint: String,
+        candidateNumber: Int
+    ) async throws -> Data {
+        try Task.checkCancellation()
+        guard let webSocketURL = URL(string: "wss://\(endpoint)/cmsocket/") else {
+            throw SteamCMProtocolError.noCMServers
+        }
+
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = serviceRequestTimeout
+        configuration.timeoutIntervalForResource = serviceRequestTimeout + 10
+        let connectionGate = SteamCMConnectionGate()
+        let delegate = SteamCMWebSocketDelegate(connectionGate: connectionGate)
+        let session = URLSession(
+            configuration: configuration,
+            delegate: delegate,
+            delegateQueue: nil
+        )
+        var request = URLRequest(url: webSocketURL, timeoutInterval: serviceRequestTimeout)
+        request.setValue("WorkshopDownloader-iOS/0.1", forHTTPHeaderField: "User-Agent")
+        let socket = session.webSocketTask(with: request)
+        socket.maximumMessageSize = SteamCMPacketCodec.maximumPacketBytes
+        defer {
+            socket.cancel(with: .goingAway, reason: nil)
+            session.invalidateAndCancel()
+        }
+
+        return try await withTaskCancellationHandler(operation: {
+            socket.resume()
+            try await connectionGate.wait(timeout: serviceRequestTimeout) {
+                socket.cancel(with: .goingAway, reason: nil)
+            }
+            try Task.checkCancellation()
+            try await socket.send(.data(SteamCMMessageBuilder.clientHelloPacket()))
+            try await socket.send(.data(SteamCMMessageBuilder.anonymousLogonPacket()))
+            let sessionContext = try await receiveAnonymousLogon(socket)
+            try Task.checkCancellation()
+            diagnosticLog("PICS AppInfo candidate \(candidateNumber): anonymous CM logon accepted.")
+
+            var nextJobID: UInt64 = 100
+            var bodies = try await sendPICSProductInfoRequest(
+                appID: appID,
+                accessToken: 0,
+                jobID: nextJobID,
+                socket: socket,
+                sessionContext: sessionContext
+            )
+            var result = try SteamPICSPayloadParser.productInfo(
+                responseBodies: bodies,
+                requestedAppID: appID
+            )
+
+            if result.unknownAppID {
+                throw SteamCMProtocolError.picsAppInfoUnavailable(appID)
+            }
+
+            if result.missingToken {
+                nextJobID += 1
+                let tokenBody = SteamCMMessageBuilder.picsAccessTokenRequestBody(appID: appID)
+                let tokenPacket = try SteamCMMessageBuilder.clientRequestPacket(
+                    messageID: SteamCMMessageBuilder.messageClientPICSAccessTokenRequest,
+                    jobID: nextJobID,
+                    steamID: sessionContext.steamID,
+                    sessionID: sessionContext.sessionID,
+                    body: tokenBody
+                )
+                try await socket.send(.data(tokenPacket))
+                let tokenResponse = try await receivePICSResponse(
+                    socket,
+                    requestName: "ClientPICSAccessTokenRequest",
+                    jobID: nextJobID,
+                    expectedResponseMessageID: SteamCMMessageBuilder.messageClientPICSAccessTokenResponse,
+                    sessionContext: sessionContext
+                )
+                let tokenResult = try SteamPICSPayloadParser.accessToken(
+                    responseBody: tokenResponse,
+                    requestedAppID: appID
+                )
+                guard !tokenResult.denied, let accessToken = tokenResult.token else {
+                    throw SteamCMProtocolError.picsAccessDenied(appID)
+                }
+
+                nextJobID += 1
+                bodies = try await sendPICSProductInfoRequest(
+                    appID: appID,
+                    accessToken: accessToken,
+                    jobID: nextJobID,
+                    socket: socket,
+                    sessionContext: sessionContext
+                )
+                result = try SteamPICSPayloadParser.productInfo(
+                    responseBodies: bodies,
+                    requestedAppID: appID
+                )
+                guard !result.missingToken, !result.unknownAppID else {
+                    throw SteamCMProtocolError.picsAccessDenied(appID)
+                }
+            }
+
+            guard let buffer = result.appInfoBuffer, !buffer.isEmpty else {
+                throw SteamCMProtocolError.picsAppInfoUnavailable(appID)
+            }
+            try Task.checkCancellation()
+            return buffer
+        }, onCancel: {
+            socket.cancel(with: .goingAway, reason: nil)
+            session.invalidateAndCancel()
+        })
+    }
+
+    private func sendPICSProductInfoRequest(
+        appID: UInt32,
+        accessToken: UInt64,
+        jobID: UInt64,
+        socket: URLSessionWebSocketTask,
+        sessionContext: SteamCMSessionContext
+    ) async throws -> [Data] {
+        let body = SteamCMMessageBuilder.picsProductInfoRequestBody(
+            appID: appID,
+            accessToken: accessToken
+        )
+        let packet = try SteamCMMessageBuilder.clientRequestPacket(
+            messageID: SteamCMMessageBuilder.messageClientPICSProductInfoRequest,
+            jobID: jobID,
+            steamID: sessionContext.steamID,
+            sessionID: sessionContext.sessionID,
+            body: body
+        )
+        try await socket.send(.data(packet))
+        return try await receivePICSProductInfoResponses(
+            socket,
+            jobID: jobID,
+            sessionContext: sessionContext
+        )
+    }
+
+    private func receivePICSProductInfoResponses(
+        _ socket: URLSessionWebSocketTask,
+        jobID: UInt64,
+        sessionContext: SteamCMSessionContext
+    ) async throws -> [Data] {
+        var responseBodies: [Data] = []
+        var totalBytes = 0
+        var responseComplete = false
+
+        for _ in 0..<32 {
+            let packets: [SteamCMPacket]
+            do {
+                packets = try await receivePackets(socket)
+            } catch SteamCMProtocolError.requestTimedOut {
+                throw SteamCMProtocolError.serviceResponseTimedOut
+            }
+
+            for packet in packets {
+                if packet.messageID == SteamCMMessageBuilder.messageClientHeartBeat {
+                    let fields = try SteamProtobufMessage.decode(packet.body)
+                    if SteamProtobufMessage.firstVarint(1, in: fields) == 1 {
+                        let reply = try SteamCMMessageBuilder.heartbeatReplyPacket(
+                            steamID: sessionContext.steamID,
+                            sessionID: sessionContext.sessionID
+                        )
+                        try await socket.send(.data(reply))
+                    }
+                    continue
+                }
+
+                if packet.messageID == SteamCMMessageBuilder.messageClientPICSProductInfoResponse,
+                   packet.header.jobIDTarget == jobID {
+                    if let resultCode = packet.header.resultCode, resultCode != 1 {
+                        throw SteamCMProtocolError.serviceMethodRejected(
+                            "ClientPICSProductInfoRequest",
+                            resultCode,
+                            packet.header.errorMessage
+                        )
+                    }
+
+                    totalBytes += packet.body.count
+                    guard totalBytes <= 32 * 1024 * 1024,
+                          responseBodies.count < 16 else {
+                        throw SteamCMProtocolError.packetTooLarge
+                    }
+                    responseBodies.append(packet.body)
+                    let fields = try SteamProtobufMessage.decode(packet.body)
+                    responseComplete = SteamProtobufMessage.firstVarint(6, in: fields) != 1
+                } else if packet.messageID == SteamCMMessageBuilder.messageClientLoggedOff {
+                    throw SteamCMProtocolError.serviceMethodRejected(
+                        "ClientPICSProductInfoRequest",
+                        Int32(truncatingIfNeeded: SteamProtobufMessage.firstVarint(
+                            1,
+                            in: try SteamProtobufMessage.decode(packet.body)
+                        ) ?? 0),
+                        packet.header.errorMessage
+                    )
+                }
+            }
+
+            if responseComplete {
+                guard !responseBodies.isEmpty else {
+                    throw SteamCMProtocolError.malformedProtobuf
+                }
+                return responseBodies
+            }
+        }
+        throw SteamCMProtocolError.serviceResponseTimedOut
+    }
+
+    private func receivePICSResponse(
+        _ socket: URLSessionWebSocketTask,
+        requestName: String,
+        jobID: UInt64,
+        expectedResponseMessageID: Int,
+        sessionContext: SteamCMSessionContext
+    ) async throws -> Data {
+        for _ in 0..<32 {
+            let packets: [SteamCMPacket]
+            do {
+                packets = try await receivePackets(socket)
+            } catch SteamCMProtocolError.requestTimedOut {
+                throw SteamCMProtocolError.serviceResponseTimedOut
+            }
+
+            for packet in packets {
+                if packet.messageID == SteamCMMessageBuilder.messageClientHeartBeat {
+                    let fields = try SteamProtobufMessage.decode(packet.body)
+                    if SteamProtobufMessage.firstVarint(1, in: fields) == 1 {
+                        let reply = try SteamCMMessageBuilder.heartbeatReplyPacket(
+                            steamID: sessionContext.steamID,
+                            sessionID: sessionContext.sessionID
+                        )
+                        try await socket.send(.data(reply))
+                    }
+                    continue
+                }
+
+                if packet.messageID == expectedResponseMessageID,
+                   packet.header.jobIDTarget == jobID {
+                    if let resultCode = packet.header.resultCode, resultCode != 1 {
+                        throw SteamCMProtocolError.serviceMethodRejected(
+                            requestName,
+                            resultCode,
+                            packet.header.errorMessage
+                        )
+                    }
+                    return packet.body
+                }
+
+                if packet.messageID == SteamCMMessageBuilder.messageClientLoggedOff {
+                    throw SteamCMProtocolError.serviceMethodRejected(
+                        requestName,
+                        Int32(truncatingIfNeeded: SteamProtobufMessage.firstVarint(
+                            1,
+                            in: try SteamProtobufMessage.decode(packet.body)
+                        ) ?? 0),
+                        packet.header.errorMessage
+                    )
+                }
+            }
+        }
+        throw SteamCMProtocolError.serviceResponseTimedOut
+    }
+
     func requestCDNAuthToken(
         appID: UInt32,
         depotID: UInt32,

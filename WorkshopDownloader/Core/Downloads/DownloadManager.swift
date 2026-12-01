@@ -1,6 +1,7 @@
 import Foundation
 
 enum WorkshopDownloadPhase: Equatable, Sendable {
+    case resolvingWorkshopDepot
     case requestingManifestAuthorization
     case downloadingManifest
     case requestingDepotKey
@@ -12,6 +13,7 @@ enum WorkshopDownloadPhase: Equatable, Sendable {
 
     var title: String {
         switch self {
+        case .resolvingWorkshopDepot: return "正在读取 Steam Workshop depot 配置"
         case .requestingManifestAuthorization: return "正在请求 Steam 下载授权"
         case .downloadingManifest: return "正在获取下载清单"
         case .requestingDepotKey: return "正在请求内容解密密钥"
@@ -104,7 +106,7 @@ private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelega
         lock.unlock()
 
         // The task may finish (including cancellation) before the continuation is installed.
-        // In that case, deliver the already-recorded result now instead of losing the callback.
+        // Deliver a saved result now rather than losing the callback and suspending forever.
         if let result {
             continuation.resume(with: result)
         }

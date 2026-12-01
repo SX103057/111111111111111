@@ -142,15 +142,14 @@
 
 ## 10. 最近一次验证快照（2026-12-01）
 
-- 当前 main HEAD：`55687edcfe9ee79de6099d0456dda90887d49ecf`（新增 Steam CDN 默认端口规范化）。
-- 当前代码待验证的 Actions：<https://github.com/SX103057/111111111111111/actions/runs/46580464524>。最近一次检查时仍为 `in_progress`，不能当成成功构建。
-- 最近一次已确认成功的 Actions 基线：<https://github.com/SX103057/111111111111111/actions/runs/46579989172>，对应提交 `29b9e63d142c858b4c32c0ac7d7bdbb2a7e55c91`。
-- 该基线结果：Xcode 构建成功、3 个 manifest parser smoke tests 通过、未签名 IPA 打包与上传成功。
-- 基线 Artifact：`15454795937`，`WorkshopDownloader-unsigned-IPA`，113,811 bytes（artifact ZIP），到期时间 2026-12-08 05:02:15 UTC。
-- 基线 IPA 的 App Bundle ID：`com.sx103057.workshopdownloader`；最低系统 iOS 16.0；支持 iPhone/iPad；可执行架构 arm64；未签名。
-- 当前目录层版本配置 4 个 smoke tests（manifest parser 3 项 + CDN URL 构造/过滤 1 项）；必须以提交 `55687edc...` 对应 Actions 的最终结果为准。
-- 最近构建日志中的 `AppIntents` metadata skipped 警告是因为 App 未使用 AppIntents.framework，不影响此前成功构建。
-- Parser smoke tests 使用合成的 manifest 容器和模拟 CDN server，不是真实 Steam manifest/CDN 网络样本；不能声称已完成 UGC 网络下载。
+- 当前 main HEAD：`8114cfe55246caea851af8940f2745bd697eeaf9`。最近的代码提交（Steam CDN URL 默认端口规范化）：`55687edcfe9ee79de6099d0456dda90887d49ecf`；之后的提交只更新了 README / PROJECT_CONTEXT / 协议文档。
+- 最新代码验证 Actions：<https://github.com/SX103057/111111111111111/actions/runs/46580464524>，对应代码提交 `55687edcfe9ee79de6099d0456dda90887d49ecf`，结果 `success`。
+- 验证结果：Xcode generic iOS device 构建成功；`SteamDepotManifestParser and CDN URL builder: 4 smoke tests passed`；未签名 IPA 打包和 artifact 上传成功。
+- 最新 Artifact：`15454641597`，名称 `WorkshopDownloader-unsigned-IPA`，artifact ZIP 137,266 bytes，创建于 2026-12-01 05:08:20 UTC，到期时间 2026-12-08 05:08:18 UTC。
+- 已下载并检查该 artifact 的 IPA：文件大小 140,454 bytes；SHA-256 `156b9e49f2d07e37aed722a334a37e2651f57b42405a6973b259cc5fbf0e0d41`；Bundle ID `com.sx103057.workshopdownloader`；MinimumOSVersion `16.0`；UIDeviceFamily `[1,2]`；Mach-O arm64；包含编译后的 LaunchScreen；文件共享与原位打开均开启。IPA 未签名。
+- 构建日志中的 `AppIntents` metadata skipped 警告是因为 App 未使用 AppIntents.framework，不影响本次成功构建。
+- 当前 4 个 smoke tests 使用合成 manifest 容器和模拟 CDN server；没有对真实 Steam 目录/manifest/CDN 完成端到端网络测试。
+- 当前 Steam CDN 客户端暂时跳过 `use_as_proxy` 节点，不实现代理模板；尚无匿名 CM、manifest request code、CDN auth token、ZIP manifest 解包、chunk 下载/解密/解压/校验/组装。
 - 仓库最新元数据显示 visibility 为 `public`；提交前检查是否含凭据或私有数据。
 
 ## 11. 每次会话结束前必须更新本文件

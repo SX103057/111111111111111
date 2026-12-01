@@ -12,6 +12,13 @@ struct SteamWorkshopItemDetails: Identifiable {
     let previewURL: URL?
     let fileSize: Int64?
     let hcontentFile: String?
+    let consumerAppID: UInt32?
+
+    /// Steam's hcontent_file is the manifest identifier, not the depot identifier.
+    var manifestID: UInt64? {
+        guard let hcontentFile, let value = UInt64(hcontentFile), value > 0 else { return nil }
+        return value
+    }
 }
 
 struct SteamWorkshopClient {
@@ -99,7 +106,8 @@ struct SteamWorkshopClient {
             fileURL: resolvedFileURL,
             previewURL: previewURL,
             fileSize: int64Value(item["file_size"]),
-            hcontentFile: stringValue(item["hcontent_file"])
+            hcontentFile: stringValue(item["hcontent_file"]),
+            consumerAppID: uint32Value(item["consumer_app_id"])
         )
     }
 
@@ -111,6 +119,11 @@ struct SteamWorkshopClient {
             return number.stringValue
         }
         return nil
+    }
+
+    private func uint32Value(_ value: Any?) -> UInt32? {
+        guard let rawValue = stringValue(value), let parsed = UInt32(rawValue), parsed > 0 else { return nil }
+        return parsed
     }
 
     private func int64Value(_ value: Any?) -> Int64? {

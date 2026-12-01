@@ -125,6 +125,39 @@ struct SteamDepotChunkPayload {
     let encoding: SteamDepotChunkEncoding
 }
 
+enum SteamDepotFilenameCryptor {
+    private static let maximumEncryptedNameBytes = 24 * 1024
+    private static let maximumDecryptedNameBytes = 16 * 1024
+
+    static func decrypt(_ encryptedName: String, depotKey: Data) throws -> String {
+        guard depotKey.count == kCCKeySizeAES256,
+              !encryptedName.isEmpty,
+              encryptedName.utf8.count <= maximumEncryptedNameBytes,
+              let encryptedBytes = Data(base64Encoded: encryptedName),
+              encryptedBytes.count >= 32,
+              (encryptedBytes.count - kCCBlockSizeAES128).isMultiple(of: kCCBlockSizeAES128) else {
+            throw SteamDepotManifestError.invalidFile("encrypted filename has invalid Base64 or AES framing")
+        }
+
+        let clear = try SteamDepotChunkProcessor.decryptAES256CBCWithEncryptedIV(
+            encryptedBytes,
+            depotKey: depotKey,
+            maximumOutputBytes: maximumDecryptedNameBytes
+        )
+        var bytes = [UInt8](clear)
+        while bytes.last == 0 {
+            bytes.removeLast()
+        }
+        guard !bytes.isEmpty,
+              !bytes.contains(0),
+              let decoded = String(data: Data(bytes), encoding: .utf8),
+              decoded.utf8.count <= maximumDecryptedNameBytes else {
+            throw SteamDepotManifestError.invalidFile("decrypted filename is empty, oversized, or not valid UTF-8")
+        }
+        return decoded
+    }
+}
+
 enum SteamDepotChunkProcessor {
     static func decrypt(
         _ encryptedChunk: Data,

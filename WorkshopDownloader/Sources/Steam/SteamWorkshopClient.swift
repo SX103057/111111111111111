@@ -81,6 +81,10 @@ struct SteamWorkshopClient {
         guard resultCode == 1 else {
             throw SteamWorkshopClientError.itemUnavailable(resultCode)
         }
+        guard integerValue(item["visibility"]) == 0,
+              integerValue(item["banned"]) == 0 else {
+            throw SteamWorkshopClientError.itemNotPublic
+        }
 
         let rawFileURL = stringValue(item["file_url"])
         let resolvedFileURL = rawFileURL.flatMap { URL(string: $0) }.flatMap { url -> URL? in
@@ -121,6 +125,11 @@ struct SteamWorkshopClient {
         return nil
     }
 
+    private func integerValue(_ value: Any?) -> Int? {
+        guard let rawValue = stringValue(value) else { return nil }
+        return Int(rawValue)
+    }
+
     private func uint32Value(_ value: Any?) -> UInt32? {
         guard let rawValue = stringValue(value), let parsed = UInt32(rawValue), parsed > 0 else { return nil }
         return parsed
@@ -138,6 +147,7 @@ enum SteamWorkshopClientError: LocalizedError {
     case invalidResponse
     case httpStatus(Int)
     case itemUnavailable(Int)
+    case itemNotPublic
 
     var errorDescription: String? {
         switch self {
@@ -150,7 +160,9 @@ enum SteamWorkshopClientError: LocalizedError {
         case .httpStatus(let code):
             return "Steam API 返回 HTTP 状态码：\(code)。"
         case .itemUnavailable(let code):
-            return "Steam 未返回可用的创意工坊条目（result=\(code)）。条目可能不存在、不可见或暂时无法访问。"
+            return "Steam 未返回可用的创意工坊条目（result=\(code)）。条目可能不存在或暂时无法访问。"
+        case .itemNotPublic:
+            return "该条目不是已确认的公开且未封禁内容，已停止下载。"
         }
     }
 }

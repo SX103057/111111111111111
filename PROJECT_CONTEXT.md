@@ -198,6 +198,14 @@
 - AES 解密器尚未接入真实 live chunk probe，也未用 Steam 返回的 depot key 对样本 chunk 实际解密。当前阶段只能说代码已写入，不能说解密成功。
 - 下一步：等当前 HEAD CI 结束；若通过，再把真实 probe 的 `rawChunk + depotKey` 送入处理器，只输出解密后的 magic/长度，不输出 key 或明文内容；再依据真实格式选 LZMA/Zstandard 解码方案。
 
+### 10.4 AES options correction and live chunk probe（2026-12-01 06:26 UTC）
+
+- 当前 main HEAD：`75143f0096c47f29ac9e9b8812081081a05c5c2e`。
+- 前一提交 `89f2e857...` 的 CI run `46590136363` 构建失败：CommonCrypto 没有 `kCCOptionNoPadding` 常量。已修正为 ECB 只设置 `kCCOptionECBMode`（默认不填充）；AES-CBC 仍使用 PKCS#7。
+- 已把真实在线样本 probe 接入 AES processor：成功取得 depot key 后，使用内存中的 key 解密刚下载的 raw chunk，只输出格式名、解密长度和前缀 hex，不输出 key 或 chunk 全文。
+- 新提交 CI run：<https://github.com/SX103057/111111111111111/actions/runs/46590342755>，对应 HEAD `75143f0...`；本补记时仍在执行，Xcode build 阶段尚未结束。不得宣称 AES 已编译通过或真实 chunk 已解密。
+- 当前 smoke test 包含 NIST AES-256-ECB 向量和格式识别；真实样本 AES 解密结果尚待在线 probe。若解密成功，再实现 VZip LZMA / VZstd Zstandard 解压；若失败，先核对加密布局与 padding。
+
 ## 11. 每次会话结束前必须更新本文件
 
 更新以下内容：

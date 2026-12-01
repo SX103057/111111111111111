@@ -1,0 +1,488 @@
+import Foundation
+
+struct SteamDepotManifest: Equatable {
+    let depotID: UInt32
+    let manifestID: UInt64
+    let createdAt: Date
+    let encryptedCRC: UInt32
+    let filenamesEncrypted: Bool
+    let files: [SteamDepotManifestFile]
+
+    var uniqueChunks: [SteamDepotChunk] {
+        var seen = Set<Data>()
+        var result: [SteamDepotChunk] = []
+        for file in files {
+            for chunk in file.chunks where seen.insert(chunk.id).inserted {
+                result.append(chunk)
+            }
+        }
+        return result
+    }
+}
+
+struct SteamDepotManifestFile: Equatable {
+    let path: String
+    let size: UInt64
+    let flags: UInt32
+    let contentSHA1: Data
+    let linkTarget: String?
+    let chunks: [SteamDepotChunk]
+
+    /// Call only after encrypted manifest filenames have been decrypted.
+    /// The returned path is relative and cannot escape the chosen output directory.
+    func safeRelativePath() throws -> String {
+        let normalized = path.replacingOccurrences(of: "\\", with: "/")
+        guard
+            !normalized.isEmpty,
+            !normalized.hasPrefix("/"),
+            !normalized.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+        else {
+            throw SteamDepotManifestError.unsafePath(path)
+        }
+
+        let withoutTrailingSlash = normalized.hasSuffix("/")
+            ? String(normalized.dropLast())
+            : normalized
+        let components = withoutTrailingSlash.split(separator: "/", omittingEmptySubsequences: false)
+
+        guard
+            !components.isEmpty,
+            components.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }),
+            !(components.first?.contains(":") ?? true)
+        else {
+            throw SteamDepotManifestError.unsafePath(path)
+        }
+
+        return withoutTrailingSlash
+    }
+}
+
+struct SteamDepotChunk: Equatable, Hashable {
+    let id: Data
+    let checksum: UInt32
+    let offset: UInt64
+    let compressedLength: UInt32
+    let uncompressedLength: UInt32
+
+    var idHex: String {
+        id.map { String(format: "%02X", $0) }.joined()
+    }
+}
+
+enum SteamDepotManifestError: Error, LocalizedError, Equatable {
+    case truncatedData
+    case invalidSection(String)
+    case sectionTooLarge(Int)
+    case missingPayload
+    case missingMetadata
+    case invalidProtobuf(String)
+    case invalidChunk(String)
+    case invalidFile(String)
+    case unsafePath(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .truncatedData:
+            return "Steam manifest 数据不完整。"
+        case .invalidSection(let detail):
+            return "Steam manifest 分段无效：\(detail)"
+        case .sectionTooLarge(let size):
+            return "Steam manifest 分段过大：\(size) bytes。"
+        case .missingPayload:
+            return "Steam manifest 缺少文件列表。"
+        case .missingMetadata:
+            return "Steam manifest 缺少元数据。"
+        case .invalidProtobuf(let detail):
+            return "Steam manifest Protobuf 数据无效：\(detail)"
+        case .invalidChunk(let detail):
+            return "Steam manifest chunk 描述无效：\(detail)"
+        case .invalidFile(let detail):
+            return "Steam manifest 文件描述无效：\(detail)"
+        case .unsafePath(let path):
+            return "Steam manifest 包含不安全的文件路径：\(path)"
+        }
+    }
+}
+
+/// Parses the Valve SteamPipe depot manifest container and the subset of its
+/// Protobuf schema needed to enumerate files and content chunks.
+///
+/// This parser does not download manifests, obtain Steam authorization, decrypt
+/// encrypted filenames, decompress chunks, or assemble files.
+enum SteamDepotManifestParser {
+    private static let payloadMagic: UInt32 = 0x71F617D0
+    private static let metadataMagic: UInt32 = 0x1F4812BE
+    private static let signatureMagic: UInt32 = 0x1B81B817
+    private static let endMagic: UInt32 = 0x32C415AB
+
+    static func parse(_ data: Data, maximumSectionSize: Int = 64 * 1024 * 1024) throws -> SteamDepotManifest {
+        guard maximumSectionSize > 0 else {
+            throw SteamDepotManifestError.invalidSection("maximumSectionSize must be positive")
+        }
+
+        var binary = LittleEndianReader(bytes: Array(data))
+        var payload: [UInt8]?
+        var metadata: [UInt8]?
+        var foundEnd = false
+
+        while !binary.isAtEnd {
+            let magic = try binary.readUInt32()
+            switch magic {
+            case payloadMagic:
+                guard payload == nil else {
+                    throw SteamDepotManifestError.invalidSection("duplicate payload section")
+                }
+                payload = try binary.readSection(maximumSize: maximumSectionSize)
+
+            case metadataMagic:
+                guard metadata == nil else {
+                    throw SteamDepotManifestError.invalidSection("duplicate metadata section")
+                }
+                metadata = try binary.readSection(maximumSize: maximumSectionSize)
+
+            case signatureMagic:
+                _ = try binary.readSection(maximumSize: maximumSectionSize)
+
+            case endMagic:
+                foundEnd = true
+                guard binary.isAtEnd else {
+                    throw SteamDepotManifestError.invalidSection("unexpected bytes after end marker")
+                }
+
+            default:
+                throw SteamDepotManifestError.invalidSection(
+                    "unknown section magic 0x\(String(magic, radix: 16))"
+                )
+            }
+
+            if foundEnd { break }
+        }
+
+        guard foundEnd else {
+            throw SteamDepotManifestError.invalidSection("missing end marker")
+        }
+        guard let payload else {
+            throw SteamDepotManifestError.missingPayload
+        }
+        guard let metadata else {
+            throw SteamDepotManifestError.missingMetadata
+        }
+
+        let parsedMetadata = try parseMetadata(metadata)
+        let parsedFiles = try parsePayload(payload)
+
+        return SteamDepotManifest(
+            depotID: parsedMetadata.depotID,
+            manifestID: parsedMetadata.manifestID,
+            createdAt: Date(timeIntervalSince1970: TimeInterval(parsedMetadata.creationTime)),
+            encryptedCRC: parsedMetadata.encryptedCRC,
+            filenamesEncrypted: parsedMetadata.filenamesEncrypted,
+            files: parsedFiles
+        )
+    }
+
+    private static func parsePayload(_ bytes: [UInt8]) throws -> [SteamDepotManifestFile] {
+        var reader = ProtobufReader(bytes: bytes)
+        var files: [SteamDepotManifestFile] = []
+
+        while let field = try reader.nextField() {
+            if field.number == 1 && field.wireType == 2 {
+                let fileBytes = try reader.readLengthDelimited()
+                files.append(try parseFile(fileBytes))
+            } else {
+                try reader.skip(wireType: field.wireType)
+            }
+        }
+        return files
+    }
+
+    private static func parseFile(_ bytes: [UInt8]) throws -> SteamDepotManifestFile {
+        var reader = ProtobufReader(bytes: bytes)
+        var path: String?
+        var size: UInt64?
+        var flags: UInt32 = 0
+        var contentSHA1 = Data()
+        var linkTarget: String?
+        var chunks: [SteamDepotChunk] = []
+
+        while let field = try reader.nextField() {
+            switch (field.number, field.wireType) {
+            case (1, 2):
+                path = try reader.readUTF8String()
+            case (2, 0):
+                size = try reader.readVarint()
+            case (3, 0):
+                flags = try checkedUInt32(reader.readVarint(), field: "file flags")
+            case (5, 2):
+                contentSHA1 = Data(try reader.readLengthDelimited())
+            case (6, 2):
+                chunks.append(try parseChunk(reader.readLengthDelimited()))
+            case (7, 2):
+                linkTarget = try reader.readUTF8String()
+            default:
+                try reader.skip(wireType: field.wireType)
+            }
+        }
+
+        guard let path, !path.isEmpty else {
+            throw SteamDepotManifestError.invalidFile("filename is missing")
+        }
+        guard let size else {
+            throw SteamDepotManifestError.invalidFile("file size is missing for \(path)")
+        }
+        guard contentSHA1.isEmpty || contentSHA1.count == 20 else {
+            throw SteamDepotManifestError.invalidFile("SHA-1 must be 20 bytes for \(path)")
+        }
+
+        for chunk in chunks {
+            let end = chunk.offset.addingReportingOverflow(UInt64(chunk.uncompressedLength))
+            guard !end.overflow && end.partialValue <= size else {
+                throw SteamDepotManifestError.invalidFile("chunk exceeds file bounds for \(path)")
+            }
+        }
+
+        return SteamDepotManifestFile(
+            path: path,
+            size: size,
+            flags: flags,
+            contentSHA1: contentSHA1,
+            linkTarget: linkTarget,
+            chunks: chunks
+        )
+    }
+
+    private static func parseChunk(_ bytes: [UInt8]) throws -> SteamDepotChunk {
+        var reader = ProtobufReader(bytes: bytes)
+        var identifier: Data?
+        var checksum: UInt32?
+        var offset: UInt64?
+        var originalLength: UInt32?
+        var compressedLength: UInt32?
+
+        while let field = try reader.nextField() {
+            switch (field.number, field.wireType) {
+            case (1, 2):
+                identifier = Data(try reader.readLengthDelimited())
+            case (2, 5):
+                checksum = try reader.readFixed32()
+            case (3, 0):
+                offset = try reader.readVarint()
+            case (4, 0):
+                originalLength = try checkedUInt32(reader.readVarint(), field: "chunk original length")
+            case (5, 0):
+                compressedLength = try checkedUInt32(reader.readVarint(), field: "chunk compressed length")
+            default:
+                try reader.skip(wireType: field.wireType)
+            }
+        }
+
+        guard let identifier, identifier.count == 20 else {
+            throw SteamDepotManifestError.invalidChunk("chunk SHA identifier must be 20 bytes")
+        }
+        guard let checksum else {
+            throw SteamDepotManifestError.invalidChunk("chunk checksum is missing")
+        }
+        guard let offset else {
+            throw SteamDepotManifestError.invalidChunk("chunk offset is missing")
+        }
+        guard let originalLength, originalLength > 0 else {
+            throw SteamDepotManifestError.invalidChunk("chunk original length is missing or zero")
+        }
+        guard let compressedLength, compressedLength > 0 else {
+            throw SteamDepotManifestError.invalidChunk("chunk compressed length is missing or zero")
+        }
+
+        return SteamDepotChunk(
+            id: identifier,
+            checksum: checksum,
+            offset: offset,
+            compressedLength: compressedLength,
+            uncompressedLength: originalLength
+        )
+    }
+
+    private static func parseMetadata(_ bytes: [UInt8]) throws -> (
+        depotID: UInt32,
+        manifestID: UInt64,
+        creationTime: UInt32,
+        filenamesEncrypted: Bool,
+        encryptedCRC: UInt32
+    ) {
+        var reader = ProtobufReader(bytes: bytes)
+        var depotID: UInt32?
+        var manifestID: UInt64?
+        var creationTime: UInt32 = 0
+        var filenamesEncrypted = false
+        var encryptedCRC: UInt32 = 0
+
+        while let field = try reader.nextField() {
+            switch (field.number, field.wireType) {
+            case (1, 0):
+                depotID = try checkedUInt32(reader.readVarint(), field: "depot ID")
+            case (2, 0):
+                manifestID = try reader.readVarint()
+            case (3, 0):
+                creationTime = try checkedUInt32(reader.readVarint(), field: "creation time")
+            case (4, 0):
+                filenamesEncrypted = try reader.readVarint() != 0
+            case (8, 0):
+                encryptedCRC = try checkedUInt32(reader.readVarint(), field: "encrypted CRC")
+            default:
+                try reader.skip(wireType: field.wireType)
+            }
+        }
+
+        guard let depotID, depotID > 0 else {
+            throw SteamDepotManifestError.missingMetadata
+        }
+        guard let manifestID, manifestID > 0 else {
+            throw SteamDepotManifestError.missingMetadata
+        }
+
+        return (depotID, manifestID, creationTime, filenamesEncrypted, encryptedCRC)
+    }
+
+    private static func checkedUInt32(_ value: UInt64, field: String) throws -> UInt32 {
+        guard value <= UInt64(UInt32.max) else {
+            throw SteamDepotManifestError.invalidProtobuf("\(field) exceeds uint32")
+        }
+        return UInt32(value)
+    }
+}
+
+private struct LittleEndianReader {
+    let bytes: [UInt8]
+    private(set) var offset = 0
+
+    var isAtEnd: Bool { offset == bytes.count }
+
+    mutating func readUInt32() throws -> UInt32 {
+        guard bytes.count - offset >= 4 else {
+            throw SteamDepotManifestError.truncatedData
+        }
+        let value =
+            UInt32(bytes[offset]) |
+            (UInt32(bytes[offset + 1]) << 8) |
+            (UInt32(bytes[offset + 2]) << 16) |
+            (UInt32(bytes[offset + 3]) << 24)
+        offset += 4
+        return value
+    }
+
+    mutating func readSection(maximumSize: Int) throws -> [UInt8] {
+        let rawLength = try readUInt32()
+        guard rawLength <= UInt32(Int.max) else {
+            throw SteamDepotManifestError.sectionTooLarge(Int.max)
+        }
+        let length = Int(rawLength)
+        guard length <= maximumSize else {
+            throw SteamDepotManifestError.sectionTooLarge(length)
+        }
+        guard length <= bytes.count - offset else {
+            throw SteamDepotManifestError.truncatedData
+        }
+        let result = Array(bytes[offset..<(offset + length)])
+        offset += length
+        return result
+    }
+}
+
+private struct ProtobufReader {
+    struct Field {
+        let number: Int
+        let wireType: Int
+    }
+
+    let bytes: [UInt8]
+    private(set) var offset = 0
+
+    mutating func nextField() throws -> Field? {
+        guard offset < bytes.count else { return nil }
+        let key = try readVarint()
+        let number = Int(key >> 3)
+        let wireType = Int(key & 0x07)
+        guard number > 0 else {
+            throw SteamDepotManifestError.invalidProtobuf("field number zero")
+        }
+        guard [0, 1, 2, 5].contains(wireType) else {
+            throw SteamDepotManifestError.invalidProtobuf("unsupported wire type \(wireType)")
+        }
+        return Field(number: number, wireType: wireType)
+    }
+
+    mutating func readVarint() throws -> UInt64 {
+        var value: UInt64 = 0
+        for index in 0..<10 {
+            guard offset < bytes.count else {
+                throw SteamDepotManifestError.truncatedData
+            }
+            let byte = bytes[offset]
+            offset += 1
+            if index == 9 && byte > 1 {
+                throw SteamDepotManifestError.invalidProtobuf("varint overflow")
+            }
+            value |= UInt64(byte & 0x7F) << (index * 7)
+            if byte & 0x80 == 0 {
+                return value
+            }
+        }
+        throw SteamDepotManifestError.invalidProtobuf("unterminated varint")
+    }
+
+    mutating func readFixed32() throws -> UInt32 {
+        guard bytes.count - offset >= 4 else {
+            throw SteamDepotManifestError.truncatedData
+        }
+        let value =
+            UInt32(bytes[offset]) |
+            (UInt32(bytes[offset + 1]) << 8) |
+            (UInt32(bytes[offset + 2]) << 16) |
+            (UInt32(bytes[offset + 3]) << 24)
+        offset += 4
+        return value
+    }
+
+    mutating func readLengthDelimited() throws -> [UInt8] {
+        let rawLength = try readVarint()
+        guard rawLength <= UInt64(Int.max) else {
+            throw SteamDepotManifestError.invalidProtobuf("length exceeds platform limit")
+        }
+        let length = Int(rawLength)
+        guard length <= bytes.count - offset else {
+            throw SteamDepotManifestError.truncatedData
+        }
+        let result = Array(bytes[offset..<(offset + length)])
+        offset += length
+        return result
+    }
+
+    mutating func readUTF8String() throws -> String {
+        let raw = try readLengthDelimited()
+        guard let value = String(bytes: raw, encoding: .utf8) else {
+            throw SteamDepotManifestError.invalidProtobuf("invalid UTF-8 string")
+        }
+        return value
+    }
+
+    mutating func skip(wireType: Int) throws {
+        switch wireType {
+        case 0:
+            _ = try readVarint()
+        case 1:
+            try skipBytes(8)
+        case 2:
+            _ = try readLengthDelimited()
+        case 5:
+            try skipBytes(4)
+        default:
+            throw SteamDepotManifestError.invalidProtobuf("unsupported wire type \(wireType)")
+        }
+    }
+
+    private mutating func skipBytes(_ count: Int) throws {
+        guard count >= 0 && count <= bytes.count - offset else {
+            throw SteamDepotManifestError.truncatedData
+        }
+        offset += count
+    }
+}

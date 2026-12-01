@@ -6,7 +6,7 @@
 
 当前版本已建立可由 Xcode 构建的 iOS App、SwiftUI 界面、Steam 公开条目详情查询，以及对 Steam 返回 `file_url` 的基本下载支持。
 
-**当前仍不是完整工坊浏览器。** 需要用户输入 AppID 和 PublishedFileID；仅当 Steam 返回可用的 `file_url` 时才提供直接下载。返回 `hcontent_file` 的 UGC 清单/CDN 下载、关键词搜索、分页、下载队列和补给站接入仍未实现。补给站 API 的请求路径、参数、响应结构和使用限制需要先依据可验证资料确认，不能把 APK 中发现的历史接口地址直接当作稳定的公开 API。
+**当前仍不是完整工坊浏览器。** 需要用户输入 AppID 和 PublishedFileID；仅当 Steam 返回可用的 `file_url` 时才提供直接下载。返回 `hcontent_file` 的 UGC 清单/CDN 下载、匿名 CM 会话、chunk 解压/校验、关键词搜索、分页、下载队列和补给站接入仍未完成。Depot manifest 二进制解析器已加入，但只解析结构，不能单独完成下载。补给站 API 的请求路径、参数、响应结构和使用限制需要先依据可验证资料确认，不能把 APK 中发现的历史接口地址直接当作稳定的公开 API。
 
 ## 当前设计方向
 
@@ -27,6 +27,10 @@ WorkshopDownloader/
   Core/Downloads/               文件下载与保存
   Sources/SupplyStation/        补给站数据源适配器占位
   Sources/Steam/                Steam 公开条目详情与 file_url 客户端
+Tests/                           Manifest parser smoke tests
+docs/PROJECT_CONTEXT.md            长期项目记忆与开发约定
+docs/STEAM_UGC_PROTOCOL.md         UGC/SteamPipe 协议与实现路线
+THIRD_PARTY_NOTICES.md             上游许可与第三方说明
 .github/workflows/ios-build.yml GitHub Actions 构建流程
 ```
 
@@ -53,12 +57,19 @@ xcodebuild \
 
 ## 后续工作顺序
 
-1. 完成 Steam UGC manifest/chunk/CDN 的匿名下载路径，并用可公开访问的样本验证。
-2. 实现 Steam Community 公开工坊列表、关键词搜索、分页和版本详情。
-3. 核实补给站接口的公开文档、许可、访问限制及响应结构，再决定是否接入。
-4. 实现下载队列、进度、断点续传（确认服务端支持后）、校验与 ZIP 解压。
-5. 在真实 iPad 和国内网络环境验证访问、下载和文件导出。
+1. 完成 Steam 内容服务器目录查询与 CDN manifest 下载。
+2. 实现匿名 Steam CM WebSocket、Protobuf framing 和授权码/token 获取。
+3. 实现 VZip / VZstd / ZIP chunk 处理、校验和安全文件组装。
+4. 用公开样本完成真实 UGC 端到端验证。
+5. 实现 Steam Community 公开工坊列表、关键词搜索、分页和版本详情。
+6. 核实补给站接口的公开文档、许可、访问限制及响应结构，再决定是否接入。
+7. 实现下载队列、进度、断点续传（确认服务端支持后）、校验与 ZIP 解压。
+8. 在真实 iPad 和国内网络环境验证访问、下载和文件导出。
+
+## 项目长期说明
+
+开始新的开发会话前先阅读根目录的 `PROJECT_CONTEXT.md`，以及 `docs/STEAM_UGC_PROTOCOL.md`。两份文件记录项目目标、约束、实际实现状态、协议流程和下一步任务；每次重要提交后都应同步更新。
 
 ## License
 
-项目许可证尚未指定。引入第三方代码前，应先核对其许可证并保留要求的版权声明与 NOTICE。
+项目许可证尚未指定。引入第三方代码前，应先核对其许可证并保留要求的版权声明与 NOTICE。第三方参考说明见 `THIRD_PARTY_NOTICES.md`。

@@ -1,0 +1,180 @@
+# Steam UGC / SteamPipe 技术路线
+
+本文件记录当前实现范围、协议流程和待解决问题。它不是 Steam 的官方规范，也不能代替实际网络响应。Steam 官方 API 参考见文末链接。
+
+## 1. 两条公开条目下载路径
+
+### 1.1 直接文件 URL
+
+\`ISteamRemoteStorage/GetPublishedFileDetails/v1/\` 响应中的 \`file_url\` 非空时：
+- 用普通 HTTPS/HTTP GET 下载；
+- 校验 HTTP 状态码；
+- 有返回大小时校验文件大小；
+- 保存到应用内部下载目录；
+- 使用服务端文件名时必须清理路径分隔符和特殊字符。
+
+当前 iOS App 已实现基础查询和这个路径的 GET 保存，但还没有下载任务列表、重试策略、断点续传或内容 SHA-1 校验。
+
+### 1.2 SteamPipe / UGC Manifest
+
+当 \`file_url\` 为空而 \`hcontent_file\` 非空时，响应提供的是内容清单标识，不是直接文件 URL。参考上游的公开实现，将 \`consumer_app_id\` 作为相关 depot 标识后，继续走 SteamPipe。
+
+流程图：
+
+\`\`\`mermaid
+flowchart TD
+    A[GetPublishedFileDetails] --> B{file_url 有值?}
+    B -->|是| C[HTTP 直链下载]
+    B -->|否| D{hcontent_file 有值?}
+    D -->|否| E[返回不支持或无下载内容]
+    D -->|是| F[获取 Steam 内容服务器列表]
+    F --> G[尝试匿名 CM WebSocket]
+    G --> H[请求 Manifest Request Code]
+    G --> I[公开 CDN fallback]
+    H --> J[请求 Manifest]
+    I --> J
+    J --> K[解析 Depot Manifest]
+    K --> L[读取 Chunk 列表]
+    L --> M[下载每个 Chunk]
+    M --> N[解密/解压（按实际标记）]
+    N --> O[校验 Adler32 / 长度]
+    O --> P[按 offset 组装文件]
+    P --> Q[校验文件 SHA-1]
+    Q --> R[安全写入 Documents/Downloads]
+\`\`\`
+
+## 2. 内容目录与 CDN
+
+上游公开实现使用：
+- Steam CM 列表：\`ISteamDirectory/GetCMListForConnect/v1/\`
+- SteamPipe 内容服务器目录：\`IContentServerDirectoryService/GetServersForSteamPipe/v1/\`
+- Steam CM WebSocket：\`wss://{endpoint}/cmsocket/\`
+
+内容服务器响应包含类型、host/vhost、https_support、load、weighted_load、allowed_app_ids、是否代理等字段。客户端需要：
+- 过滤不支持当前 AppID 的服务器；
+- 优先使用官方返回且适用于该 app 的 CDN/SteamCache；
+- 按 \`https_support\` 选择 HTTPS/HTTP endpoint；
+- 控制候选服务器数量、并发和超时；
+- 处理 403：如已建立有效匿名会话，按协议请求对应 host 的 CDN auth token，然后有限次数重试；
+- 不要硬编码 CDN 域名作为永久唯一来源，也不要伪造 CDN token。
+
+公开目录 HTTP 查询可先独立实现和测试，但它并不等于 CM 授权已经成功。
+
+## 3. Steam CM 匿名会话
+
+匿名会话不是 Steam 用户登录：
+- 拉取官方 CM websocket endpoint；
+- 连接 \`/cmsocket/\`；
+- 发送 Protobuf EMsg ClientHello；
+- 发送不包含账号名、密码、refresh token 的匿名 ClientLogon；
+- 等待 LogOnResponse；
+- 维持 heartbeat；
+- 按请求 Job ID 匹配 service-method response；
+- 收到 EResult 拒绝、超时、关闭时返回明确错误。
+
+第一阶段只实现匿名模式。不得加入密码登录、Steam Guard、refresh token 存储或 Cookie 导入。
+
+## 4. Protobuf / Steam Packet framing
+
+当前参考上游 \`steam_messages.proto\` 的必要消息：
+- \`CMsgProtoBufHeader\`
+- \`CMsgClientHello\`
+- \`CMsgClientLogon\`
+- \`CMsgClientLogonResponse\`
+- \`CMsgClientHeartBeat\`
+- \`CContentServerDirectory_GetManifestRequestCode_Request/Response\`
+- \`CContentServerDirectory_GetCDNAuthToken_Request/Response\`
+- \`CContentServerDirectory_GetServersForSteamPipe_Request/Response\`
+- \`CMsgClientGetDepotDecryptionKey/Response\`
+- \`CMsgMulti\`
+
+Steam Protobuf packet 基本 framing（必须按抓取/测试样本确认）：
+- little-endian message ID，最高位标示 protobuf message；
+- little-endian header byte length；
+- Protobuf header；
+- Protobuf message body。
+
+Service method 请求需携带 \`target_job_name\`、源 Job ID、正确 EMsg 和会话字段。响应按 \`jobid_target\` 对应请求。不能只因 WebSocket 建立成功就认为登录成功。
+
+## 5. Depot Manifest 容器与本次 Swift parser
+
+Depot Manifest 由带 magic 与长度前缀的 section 组成：
+- payload magic：\`0x71F617D0\`
+- metadata magic：\`0x1F4812BE\`
+- signature magic：\`0x1B81B817\`
+- end magic：\`0x32C415AB\`
+
+本次新增的 \`SteamDepotManifestParser.swift\`：
+- 解析 section 容器；
+- 对 section size 设置上限；
+- 解码所需 Protobuf wire types（varint、fixed32、length-delimited）；
+- 提取 depot ID、manifest ID、时间、是否加密文件名、文件路径/size/flags/SHA-1、chunk ID/checksum/offset/compressed length/original length；
+- 对 chunk ID 的 20-byte 长度、边界和数值溢出做检查；
+- 忽略未知 Protobuf 字段时按 wire type 安全跳过；
+- 提供安全相对路径校验函数。
+
+**它没有实现：**
+- manifest HTTP 下载；
+- CM 握手或授权；
+- CDN auth token；
+- depot key；
+- AES 文件名解密；
+- AES chunk 解密；
+- VZip / VZstd / ZIP 解压；
+- chunk HTTP 下载、断点续传；
+- 文件组装和 SHA-1 最终校验。
+
+不能将“manifest parser smoke tests 通过”写成“Steam UGC 已可下载”。
+
+## 6. Chunk 处理要求
+
+参考上游实现和 SteamPipe 格式，可能遇到：
+- 已解压原始数据；
+- VZip（LZMA）；
+- VZstd（Zstandard）；
+- ZIP 包装；
+- 由 depot key 加密后的压缩内容。
+
+必须先识别 magic，再选择处理流程；不能按文件扩展名猜。
+每个 chunk 需核对：
+- 下载响应长度与合理上限；
+- 解压后的 original length；
+- manifest 中的 Adler32 checksum；
+- 组装后文件 SHA-1（manifest 提供时）。
+遇到未支持压缩或加密格式应停止并显示具体错误，不能保存一个“看似成功”的坏文件。
+
+## 7. 文件安全
+
+- Manifest path 不可信。
+- 解密后先做路径规范化和安全校验，拒绝绝对路径、\`..\`、空路径段、NUL/control characters、Windows drive prefix。
+- 不跟随可能逃逸目标目录的符号链接。
+- 需要为文件总大小、单 chunk 大小、总 chunks 数、并发数、响应超时和重试次数设上限。
+- 每个任务固定 \`appID\`、\`publishedFileID\`、\`manifestID\`、来源；不要在失败后悄悄换另一个 MOD 版本继续。
+
+## 8. 错误分类
+
+至少区分：
+- 目录 API 失败；
+- CM websocket 无法连接；
+- 匿名 Logon 被 Steam 拒绝；
+- manifest request code 请求失败或为 0；
+- CDN 403/404/5xx；
+- CDN token 请求失败；
+- manifest section/protobuf 格式错误；
+- depot key 不可用；
+- 不支持的压缩/解密格式；
+- chunk 长度/checksum 错误；
+- 文件 SHA-1 不匹配；
+- 磁盘空间不足/写入失败；
+- unsafe path。
+
+只针对可恢复的网络错误做有限重试；权限拒绝、无效 manifest 和校验失败不应无限重试。
+
+## 9. 参考来源
+
+- Steam 官方 ISteamRemoteStorage：<https://partner.steamgames.com/doc/webapi/ISteamRemoteStorage>
+- Steam 官方 ISteamRemoteStorage API：<https://partner.steamgames.com/doc/api/ISteamRemoteStorage>
+- 上游实现（Apache-2.0）：<https://github.com/Apricityx/WorkshopAndroidDownloader>
+- 上游关键路径：\`PublishedFileResolver\`、\`UgcWorkshopDownloader\`、\`SteamContentClient\`、\`SteamDirectoryClient\`、\`SteamPacketCodec\`、\`OkHttpSteamCmSession\`、\`DepotManifestParser\`、\`WorkshopChunkProcessor\`。
+
+上游的实现细节是研究参考，不是 Valve 对匿名访问成功率或协议稳定性的保证。

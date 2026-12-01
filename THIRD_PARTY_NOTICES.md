@@ -1,0 +1,20 @@
+# Third-party notices and implementation references
+
+## Apricityx/WorkshopAndroidDownloader
+
+- Repository: <https://github.com/Apricityx/WorkshopAndroidDownloader>
+- License declared by that upstream repository: Apache License 2.0 (see its root \`LICENSE\` file).
+- Use in this repository as of this revision: protocol research and architecture reference only. The current Swift files were independently authored; the upstream Kotlin implementation has not been copied into the iOS target.
+
+If a future change copies, ports, or adapts source code from that repository, do not rely on this note alone. Before merging:
+1. Include a copy of the Apache-2.0 license in the relevant distribution/source package.
+2. Preserve applicable copyright, patent, trademark, and attribution notices.
+3. Mark modified source files with prominent notices that they were changed.
+4. Include any upstream \`NOTICE\` content if one is present in the upstream distribution.
+5. Record the exact upstream revision and identify which files were adapted.
+
+The iOS app does not include Steam account credentials or any third-party service secrets.
+
+## Project license
+
+This repository's own license has not yet been selected. No license is implied by the existence of this notice.

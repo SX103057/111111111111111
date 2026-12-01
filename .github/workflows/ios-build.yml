@@ -35,6 +35,15 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             build
 
+      - name: Run Steam depot manifest parser smoke tests
+        run: |
+          set -euo pipefail
+          swiftc -parse-as-library \
+            WorkshopDownloader/Core/Manifest/SteamDepotManifest.swift \
+            Tests/ManifestParserSmokeTests.swift \
+            -o "$RUNNER_TEMP/manifest-parser-tests"
+          "$RUNNER_TEMP/manifest-parser-tests"
+
       - name: Package unsigned IPA
         run: |
           set -euo pipefail

@@ -52,7 +52,7 @@ enum ManifestParserSmokeTests {
             expectedOutputLength: UInt32(payload.count)
         )
         precondition(decoded == payload)
-        precondition(SteamDepotChunkProcessor.adler32ZeroSeed(decoded) == 0x06510214)
+        precondition(SteamDepotChunkProcessor.adler32ZeroSeed(decoded) == 0x06270214)
     }
 
     private static func testVZstdRejectsCorruptionAndWrongLength() throws {

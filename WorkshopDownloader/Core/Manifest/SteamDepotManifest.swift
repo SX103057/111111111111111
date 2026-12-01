@@ -913,3 +913,82 @@ enum SteamDepotFileAssembler {
         }
     }
 }
+
+
+/// Writes only fully assembled and verified regular files beneath an app-owned directory.
+/// Each existing path component is checked so a symlink cannot redirect output elsewhere.
+enum SteamDepotFileWriter {
+    static func write(
+        file: SteamDepotManifestFile,
+        decodedChunks: [Data: Data],
+        to directoryURL: URL,
+        maximumFileBytes: Int = 256 * 1024 * 1024,
+        fileManager: FileManager = .default
+    ) throws -> URL {
+        let contents = try SteamDepotFileAssembler.assemble(
+            file: file,
+            decodedChunks: decodedChunks,
+            maximumFileBytes: maximumFileBytes
+        )
+        let relativePath = try file.safeRelativePath()
+        let root = directoryURL.standardizedFileURL
+        try ensureDirectory(root, fileManager: fileManager)
+
+        let components = relativePath.split(separator: "/").map(String.init)
+        guard let filename = components.last else {
+            throw SteamDepotManifestError.unsafePath(file.path)
+        }
+
+        var parent = root
+        for component in components.dropLast() {
+            parent.appendPathComponent(component, isDirectory: true)
+            try ensureDirectory(parent, fileManager: fileManager)
+        }
+
+        let destination = parent.appendingPathComponent(filename, isDirectory: false)
+        guard !itemExists(at: destination, fileManager: fileManager) else {
+            throw SteamDepotManifestError.invalidFile("destination already exists: \\(relativePath)")
+        }
+
+        let temporary = parent.appendingPathComponent(".workshop-\\(UUID().uuidString).tmp")
+        do {
+            try contents.write(to: temporary, options: .atomic)
+            try fileManager.moveItem(at: temporary, to: destination)
+        } catch {
+            try? fileManager.removeItem(at: temporary)
+            throw error
+        }
+        return destination
+    }
+
+    private static func ensureDirectory(_ url: URL, fileManager: FileManager) throws {
+        if itemExists(at: url, fileManager: fileManager) {
+            let attributes = try fileManager.attributesOfItem(atPath: url.path)
+            guard attributes[.type] as? FileAttributeType == .typeDirectory else {
+                throw SteamDepotManifestError.invalidFile("output path component is not a real directory")
+            }
+            return
+        }
+
+        do {
+            try fileManager.createDirectory(at: url, withIntermediateDirectories: false)
+        } catch {
+            // Another operation may have created the directory between the check and mkdir.
+            guard itemExists(at: url, fileManager: fileManager) else { throw error }
+        }
+
+        let attributes = try fileManager.attributesOfItem(atPath: url.path)
+        guard attributes[.type] as? FileAttributeType == .typeDirectory else {
+            throw SteamDepotManifestError.invalidFile("output path component is not a real directory")
+        }
+    }
+
+    private static func itemExists(at url: URL, fileManager: FileManager) -> Bool {
+        do {
+            _ = try fileManager.attributesOfItem(atPath: url.path)
+            return true
+        } catch {
+            return false
+        }
+    }
+}

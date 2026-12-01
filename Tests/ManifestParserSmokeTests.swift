@@ -92,8 +92,32 @@ enum ManifestParserSmokeTests {
             } catch SteamContentDirectoryError.responseTooLarge(let observedBytes) {
                 precondition(observedBytes > 1024, "oversized response did not cross the configured limit")
             }
+
+            do {
+                _ = try await SteamContentDirectoryClient.boundedResponse(
+                    for: request,
+                    using: session,
+                    maximumBytes: 1024,
+                    tooLarge: SteamCMProtocolError.directoryResponseTooLarge
+                )
+                preconditionFailure("oversized CM directory response was accepted: \(path)")
+            } catch SteamCMProtocolError.directoryResponseTooLarge(let observedBytes) {
+                precondition(observedBytes > 1024, "CM directory response limit was not enforced")
+            }
+
+            do {
+                _ = try await SteamContentDirectoryClient.boundedResponse(
+                    for: request,
+                    using: session,
+                    maximumBytes: 1024,
+                    tooLarge: SteamWorkshopClientError.responseTooLarge
+                )
+                preconditionFailure("oversized Workshop details response was accepted: \(path)")
+            } catch SteamWorkshopClientError.responseTooLarge(let observedBytes) {
+                precondition(observedBytes > 1024, "Workshop details response limit was not enforced")
+            }
         }
-        print("BOUNDED HTTP response checks succeeded: Content-Length and chunked bodies stopped above 1024 bytes")
+        print("BOUNDED HTTP response checks succeeded for CDN, CM directory and Workshop details: Content-Length and chunked bodies stopped above 1024 bytes")
     }
 
     @MainActor

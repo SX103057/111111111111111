@@ -145,7 +145,16 @@ struct SteamCMAnonymousClient {
             .compactMap { server -> String? in
                 let value = server.endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !value.isEmpty,
-                      URL(string: "wss://\(value)/cmsocket/") != nil,
+                      let components = URLComponents(string: "wss://\(value)/cmsocket/"),
+                      components.scheme == "wss",
+                      let host = components.host,
+                      !host.isEmpty,
+                      components.user == nil,
+                      components.password == nil,
+                      components.query == nil,
+                      components.fragment == nil,
+                      components.path == "/cmsocket/",
+                      components.port.map({ (1...65_535).contains($0) }) ?? true,
                       seen.insert(value.lowercased()).inserted else {
                     return nil
                 }
@@ -165,16 +174,25 @@ struct SteamCMAnonymousClient {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = serviceRequestTimeout
         configuration.timeoutIntervalForResource = serviceRequestTimeout + 10
-        let session = URLSession(configuration: configuration)
+        let connectionGate = SteamCMConnectionGate()
+        let delegate = SteamCMWebSocketDelegate(connectionGate: connectionGate)
+        let session = URLSession(
+            configuration: configuration,
+            delegate: delegate,
+            delegateQueue: nil
+        )
         var request = URLRequest(url: webSocketURL, timeoutInterval: serviceRequestTimeout)
         request.setValue("WorkshopDownloader-iOS/0.1", forHTTPHeaderField: "User-Agent")
         let socket = session.webSocketTask(with: request)
         socket.maximumMessageSize = SteamCMPacketCodec.maximumPacketBytes
-        socket.resume()
-
         defer {
             socket.cancel(with: .goingAway, reason: nil)
             session.invalidateAndCancel()
+        }
+
+        socket.resume()
+        try await connectionGate.wait(timeout: serviceRequestTimeout) {
+            socket.cancel(with: .goingAway, reason: nil)
         }
 
         do {
@@ -217,9 +235,13 @@ struct SteamCMAnonymousClient {
                         packet.header.errorMessage
                     )
                 }
+                let sessionID = packet.header.clientSessionID ?? 0
+                guard sessionID != 0 else {
+                    throw SteamCMProtocolError.malformedPacket
+                }
                 return SteamCMSessionContext(
                     steamID: packet.header.steamID ?? SteamCMMessageBuilder.anonymousSteamID,
-                    sessionID: packet.header.clientSessionID ?? 0,
+                    sessionID: sessionID,
                     cellID: UInt32(truncatingIfNeeded: SteamProtobufMessage.firstVarint(7, in: fields) ?? 0)
                 )
             }
@@ -348,4 +370,76 @@ private struct SteamCMSessionContext {
     let steamID: UInt64
     let sessionID: UInt32
     let cellID: UInt32
+}
+
+private final class SteamCMConnectionGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var result: Result<Void, Error>?
+    private var continuation: CheckedContinuation<Void, Error>?
+
+    func wait(timeout: TimeInterval, onTimeout: @escaping () -> Void) async throws {
+        let nanoseconds = UInt64(max(0.1, timeout) * 1_000_000_000)
+        let timeoutTask = Task {
+            do {
+                try await Task.sleep(nanoseconds: nanoseconds)
+            } catch {
+                return
+            }
+            if self.resolve(.failure(SteamCMProtocolError.requestTimedOut)) {
+                onTimeout()
+            }
+        }
+        defer { timeoutTask.cancel() }
+
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            lock.lock()
+            if let result {
+                lock.unlock()
+                continuation.resume(with: result)
+            } else {
+                self.continuation = continuation
+                lock.unlock()
+            }
+        }
+    }
+
+    @discardableResult
+    func resolve(_ next: Result<Void, Error>) -> Bool {
+        lock.lock()
+        guard result == nil else {
+            lock.unlock()
+            return false
+        }
+        result = next
+        let pending = continuation
+        continuation = nil
+        lock.unlock()
+        pending?.resume(with: next)
+        return true
+    }
+}
+
+private final class SteamCMWebSocketDelegate: NSObject, URLSessionWebSocketDelegate {
+    private let connectionGate: SteamCMConnectionGate
+
+    init(connectionGate: SteamCMConnectionGate) {
+        self.connectionGate = connectionGate
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        webSocketTask: URLSessionWebSocketTask,
+        didOpenWithProtocol protocolName: String?
+    ) {
+        connectionGate.resolve(.success(()))
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        didCompleteWithError error: Error?
+    ) {
+        guard let error else { return }
+        connectionGate.resolve(.failure(error))
+    }
 }

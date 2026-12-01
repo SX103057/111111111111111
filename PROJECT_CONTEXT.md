@@ -301,3 +301,16 @@
 - 仍未实现：VZip/LZMA；chunk下载队列/并发与重试；将 assembler 接入真实 chunk 下载；完整文件落盘；目录创建与文件安全策略；大文件流式处理；真实完整 Workshop 文件端到端验证；UI入口集成。当前不能宣称已完成完整 Workshop 下载。
 - 下一步：检查 run `46595153981` 的 Xcode build 与 18 smoke tests；通过后，再实现可控内存/临时文件策略的文件写入层和真实单文件端到端下载验证。VZip/LZMA 需要独立格式研究与测试，不能假定所有项目只使用 VZstd。
 - 已知警告：GitHub Actions `actions/checkout@v4` 和 `actions/upload-artifact@v4` 使用的 Node.js 20 将被强制升级到 Node.js 24，属于 CI action runtime deprecation warning，不是本次编译/测试失败原因。
+
+
+### 10.14 File assembler CI verification and VZip format research（2026-12-01 07:14 UTC）
+
+- 最新 main 在本次补记前的代码 HEAD：`fb7cb7f911e6ea16461626c6da11fc3c3ef29916`；本次文档提交之后的 main HEAD 需以 GitHub branch ref 为准。
+- 最新代码 CI run：<https://github.com/SX103057/111111111111111/actions/runs/46595153981>，对应 HEAD `fb7cb7f...`，结果 `success`。Xcode Release generic iOS build 成功；18 项 smoke tests 全部通过；在线目录/匿名 CM 探测步骤完成（均为 non-blocking，单凭 workflow success 不代表在线探测成功）；unsigned IPA 打包与上传成功。
+- 本次 unsigned IPA artifact：ID `15461805562`，名称 `WorkshopDownloader-unsigned-IPA`，artifact ZIP 大小 427,243 bytes，SHA-256 `b82dc4a173af1265739259c84364080212c2bf4a0b675bda9d9c0c8179770a54`，有效期至 `2026-12-08T07:08:53Z`。这是未签名 IPA 的 artifact ZIP，不是已签名可直接安装的 App。
+- 单独实现组装器的 run `46595150224` 被 workflow concurrency 自动取消；随后包含测试的 HEAD run `46595153981` 成功，因此以 HEAD run 的构建和 18 项测试结果为准。
+- `SteamDepotFileAssembler.assemble` 现在已通过 CI 编译和两项新增 smoke tests：乱序 chunk 正确重组并通过 SHA-1；错误 Adler32 与 gap 被拒绝。仍然只是内存组装纯函数，未接入网络 chunk 下载，也未做磁盘写入、原子落盘或真实完整 Workshop 文件验证。
+- VZip 格式研究已记录在 `docs/STEAM_UGC_PROTOCOL.md`：普通 VZip 帧为 7-byte header + 5-byte LZMA properties + raw LZMA1 stream + 10-byte footer（CRC32、输出长度、`zv`）；必须检查版本、长度、CRC32，并继续核对 manifest Adler32。
+- Apple `COMPRESSION_LZMA` 只支持 XZ 容器中的 LZMA2，不兼容 Steam VZip 的 raw LZMA1。SteamKit 的 VZip/LZMA 参考实现声明为 LGPL-2.1-only；当前仓库没有复制或移植该代码。不能未经许可证评估就直接采用。
+- `VZd` 与 `VSZd` 属于 delta 格式，需要前序源 chunk，不能当作普通独立 VZip/VZstd chunk 解码；两者均未实现。
+- 下一项最小任务：确定一个许可证兼容、可在 iOS 静态链接且支持 raw LZMA1 的实现；先加入 VZip fixture 与解码边界测试，再考虑接入 chunk processor。此之前不要声称 VZip 或完整 Workshop 下载已支持。

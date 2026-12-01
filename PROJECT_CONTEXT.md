@@ -670,3 +670,14 @@
 - Added tests for rejecting a symlinked chunk-store entry without modifying its external target, and for cancellation cleanup in the disk-backed writer. Test path interpolation was corrected in `bb2ce3f9f7d59ba387346fab394f12e66450fca2`.
 - Latest validation run 126 is `46753330071`, testing head `5b2b269b08c605176ed13074fb8df52e99e1a2c1`; as of this note it is queued. Do not treat the follow-up fixes/tests as CI-validated until run 126 completes.
 - PR #2 remains Draft and unmerged. Physical iPad install/runtime, domestic-network direct-connect testing, broader live UGC coverage, VZd/VSZd delta formats, and real-device memory/disk-space profiling remain outstanding.
+
+
+### 10.51 Run 126 success; aggregate output budget hardening queued (2026-12-02)
+
+- Actions run 46753330071 / run number 126: <https://github.com/SX103057/111111111111111/actions/runs/46753330071>; job 143022060875; completed success on code SHA `5b2b269b08c605176ed13074fb8df52e99e1a2c1`.
+- Xcode generic iOS arm64 Release build passed; all 28 smoke tests passed, including disk-backed symlink rejection and cancellation cleanup; local HTTP progress/cancel/404/bounded response tests passed.
+- Live probes: Steam content directory; PICS AppInfo 10/10 successful (each returned workshopdepot equal to AppID, sample-only); anonymous CM login and manifest request code; manifest parse (one file/one chunk); 32-byte depot key; VZstd decode 4,678 bytes with Adler32 `7FAA0C8E`; full one-file UGC depot download, SHA-1 verification and staged write succeeded.
+- Unsigned IPA artifact ID `15545296303`, 550,423 bytes; uploaded archive SHA-256 `eb60c089034be8d7183f66e863342b59968f9ce73d4eb2dff9ae6825df351555`; expires `2026-12-08T21:57:35Z`. Artifact: <https://github.com/SX103057/111111111111111/actions/runs/46753330071/artifacts/15545296303>. Unsigned, not installed/tested on a physical iPad.
+- Further review found that each file had a 256 MiB cap and unique decoded chunks had a 512 MiB cap, but a manifest with many individually valid files could still request a much larger aggregate output. Added checked aggregate output-size accounting with a default 512 MiB cap, performed before chunk downloads, plus acceptance/rejection smoke tests. Commit `90b7cf2ff8ba66e12c103ddab4fc55045137cb09`.
+- Actions run 127 / ID `46755053346` is queued to validate this aggregate output budget change. Do not claim it is validated until it completes.
+- PR #2 remains Draft and unmerged. Physical-device install/runtime, domestic-network direct-connect, broader UGC samples, VZd/VSZd delta support and device disk/memory profiling remain open.

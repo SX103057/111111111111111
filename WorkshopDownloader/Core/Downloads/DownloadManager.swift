@@ -223,24 +223,6 @@ struct DownloadManager {
         progress: (@MainActor @Sendable (WorkshopDownloadProgress) -> Void)? = nil
     ) async throws -> URL {
         try Task.checkCancellation()
-        let request = URLRequest(url: remoteURL)
-        let progressDelegate = DownloadProgressDelegate { received, expected in
-            progress?(.init(
-                phase: .downloadingDirectFile,
-                bytesReceived: received,
-                expectedBytes: expected
-            ))
-        }
-        let (temporaryURL, response) = try await session.download(for: request, delegate: progressDelegate)
-
-        do {
-            try Task.checkCancellation()
-            guard let httpResponse = response as? HTTPURLResponse else {
-                throw WorkshopSourceError.invalidResponse
-            }
-            guard (200..<300).contains(httpResponse.statusCode) else {
-                throw WorkshopSourceError.httpStatus(httpResponse.statusCode)
-            }
 
         let documentsDirectory = try fileManager.url(
             for: .documentDirectory,
@@ -248,33 +230,38 @@ struct DownloadManager {
             appropriateFor: nil,
             create: true
         )
-        let downloadsDirectory = documentsDirectory.appendingPathComponent("Downloads", isDirectory: true)
-
-        try fileManager.createDirectory(
-            at: downloadsDirectory,
-            withIntermediateDirectories: true
+        let downloadsDirectory = documentsDirectory.appendingPathComponent(
+            "Downloads",
+            isDirectory: true
         )
 
-        let candidateName = suggestedFileName
-            ?? response.suggestedFilename
-            ?? remoteURL.lastPathComponent
-        let safeName = URL(fileURLWithPath: candidateName)
-            .lastPathComponent
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let finalName = safeName.isEmpty ? UUID().uuidString : safeName
-
-        var destinationURL = downloadsDirectory.appendingPathComponent(finalName)
-        if fileManager.fileExists(atPath: destinationURL.path) {
-            let name = destinationURL.deletingPathExtension().lastPathComponent
-            let ext = destinationURL.pathExtension
-            let uniqueName = ext.isEmpty
-                ? "\(name)-\(UUID().uuidString)"
-                : "\(name)-\(UUID().uuidString).\(ext)"
-            destinationURL = downloadsDirectory.appendingPathComponent(uniqueName)
+        let progressDelegate = DownloadProgressDelegate(
+            fileManager: fileManager,
+            downloadsDirectory: downloadsDirectory,
+            suggestedFileName: suggestedFileName,
+            fallbackFileName: remoteURL.lastPathComponent
+        ) { received, expected in
+            progress?(.init(
+                phase: .downloadingDirectFile,
+                bytesReceived: received,
+                expectedBytes: expected
+            ))
         }
 
+        let task = session.downloadTask(with: URLRequest(url: remoteURL))
+        task.delegate = progressDelegate
+
+        let destinationURL = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                progressDelegate.install(continuation)
+                task.resume()
+            }
+        } onCancel: {
+            task.cancel()
+        }
+
+        do {
             try Task.checkCancellation()
-            try fileManager.moveItem(at: temporaryURL, to: destinationURL)
             await progress?(.init(
                 phase: .completed,
                 completedUnits: 1,
@@ -282,7 +269,7 @@ struct DownloadManager {
             ))
             return destinationURL
         } catch {
-            try? fileManager.removeItem(at: temporaryURL)
+            try? fileManager.removeItem(at: destinationURL)
             throw error
         }
     }

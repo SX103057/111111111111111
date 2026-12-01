@@ -346,3 +346,14 @@
 - 新增 raw chunk + checksum 测试；总 smoke test 数预期 21。当前 VZip synthetic fixture 测试仍直接调用 decompressVZip，待后续再补充统一入口的 VZip dispatch 测试。
 - Actions run 46597622198 对应代码 HEAD 553ef1f...；记录时 Xcode generic iOS build 正在执行，smoke tests、live probes 和 IPA 尚未开始。
 - 下一步：检查 run 46597622198。若通过，确认在线样本通过统一 decode 路径，并将 VZip synthetic fixture 改为经统一入口测试；仍需真实 VZip chunk 验证。
+
+
+### 10.18 Verified file writer implementation（2026-12-01 07:27 UTC）
+
+- 在提交 `483adcbe8a2ab64ea241131bebeb2c4ce9a30793` 新增 `SteamDepotFileWriter.write`：先调用已校验的内存组装器，之后才写入 app-owned 输出目录；使用 manifest 路径安全检查；逐级检查目录节点必须是真实目录而非符号链接；拒绝覆盖已有目标；先写同目录唯一临时文件，再 move 到最终路径。
+- 新增 writer smoke test：写入嵌套路径并核对文件内容；重复写入同一目标必须拒绝覆盖。
+- 测试代码随后在提交 `3b2ccba6f0987ba1a618e230c5d330e2db6e1475` 修正 throwing file-read assertion 的写法。当前 main HEAD 为该 SHA。
+- 最新 CI run：<https://github.com/SX103057/111111111111111/actions/runs/46598394227>，对应 HEAD `3b2ccba...`，状态 pending，尚无构建、测试或 IPA 结果。中间提交 `219ae4d...` 对应 run `46598376979` 被 concurrency 自动取消，应以 HEAD run 为准。
+- 当前 smoke tests 预期由 21 增至 22；必须等 CI 结果确认。
+- 重要限制：writer 目前是独立安全落盘原语，尚未接入真实 Steam chunk 下载调度；assembler 仍然一次性在内存中组装单文件，默认 256 MiB 上限。尚无完整 Workshop 文件端到端下载。
+- 下一步：检查 run `46598394227` 的 Xcode build、22 smoke tests、live probes 和 unsigned IPA；若通过，再将真实 chunk 下载与 decode → assemble → write 串联。处理 manifest encrypted filenames、VZd/VSZd delta、ZIP chunk、HTTP streaming size limits 与大文件内存策略时必须分别验证，不得把未支持格式误报为成功。

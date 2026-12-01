@@ -142,7 +142,8 @@ struct SteamContentDirectoryClient {
         var components = URLComponents(url: directoryURL, resolvingAgainstBaseURL: false)
         components?.queryItems = [
             URLQueryItem(name: "cell_id", value: String(cellID)),
-            URLQueryItem(name: "max_servers", value: String(maximumServers))
+            URLQueryItem(name: "max_servers", value: String(maximumServers)),
+            URLQueryItem(name: "format", value: "json")
         ]
         guard let url = components?.url else {
             throw SteamContentDirectoryError.invalidRequest
@@ -160,6 +161,20 @@ struct SteamContentDirectoryClient {
             throw SteamContentDirectoryError.httpStatus(httpResponse.statusCode)
         }
 
+        return try Self.decodeServers(
+            from: data,
+            appID: appID,
+            maximumServers: maximumServers
+        )
+    }
+
+    /// Decodes and selects only direct CDN/SteamCache servers eligible for this app.
+    /// Kept separate from networking so real response fixtures can exercise the exact selection logic.
+    static func decodeServers(
+        from data: Data,
+        appID: UInt32,
+        maximumServers: UInt32 = 20
+    ) throws -> [SteamCDNServer] {
         let decoded: SteamContentServerDirectoryEnvelope
         do {
             decoded = try JSONDecoder().decode(SteamContentServerDirectoryEnvelope.self, from: data)
@@ -170,9 +185,11 @@ struct SteamContentDirectoryClient {
         let filtered = decoded.response.servers
             .filter { server in
                 let supportedType = server.type == "CDN" || server.type == "SteamCache"
+                let normalizedHost = server.vHost.trimmingCharacters(in: .whitespacesAndNewlines)
                 return supportedType
                     && !server.useAsProxy
-                    && !server.vHost.isEmpty
+                    && !normalizedHost.isEmpty
+                    && normalizedHost == server.vHost
                     && server.supports(appID: appID)
             }
             .sorted { left, right in

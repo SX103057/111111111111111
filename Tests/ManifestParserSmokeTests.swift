@@ -2,15 +2,20 @@ import Foundation
 
 @main
 enum ManifestParserSmokeTests {
-    static func main() throws {
+    static func main() async throws {
         try testValidManifestAndUnknownFields()
         try testUnsafePathsAreRejected()
         try testTruncatedManifestIsRejected()
         try testCDNManifestCandidateURLs()
+        try testCDNDirectoryResponseDecoding()
         try testManifestZIPStoredAndDeflated()
         try testManifestZIPRejectsCorruptCRC()
         try testManifestZIPRejectsMultipleEntries()
-        print("SteamDepotManifestParser, CDN URL builder and ZIP archive: 7 smoke tests passed")
+        print("SteamDepotManifestParser, CDN directory selection, URL builder and ZIP archive: 8 smoke tests passed")
+
+        if CommandLine.arguments.contains("--live-directory-probe") {
+            try await runLiveDirectoryProbe()
+        }
     }
 
     private static func testValidManifestAndUnknownFields() throws {
@@ -164,6 +169,119 @@ enum ManifestParserSmokeTests {
         } catch SteamDepotManifestArchiveError.entryCount(2) {
             // Expected.
         }
+    }
+
+    private static func testCDNDirectoryResponseDecoding() throws {
+        let json = #"""
+        {
+          "response": {
+            "servers": [
+              {
+                "type": "CDN",
+                "source_id": 1,
+                "cell_id": 10,
+                "host": "cache-a.example.test",
+                "vhost": "cache-a.example.test",
+                "weighted_load": 0.20,
+                "https_support": "mandatory",
+                "allowed_app_ids": [570],
+                "use_as_proxy": false
+              },
+              {
+                "type": "SteamCache",
+                "source_id": 2,
+                "cell_id": 10,
+                "host": "cache-b.example.test",
+                "vhost": "cache-b.example.test",
+                "weighted_load": 0.10,
+                "https_support": "optional",
+                "allowed_app_ids": [],
+                "use_as_proxy": false
+              },
+              {
+                "type": "CDN",
+                "source_id": 3,
+                "cell_id": 10,
+                "host": "proxy.example.test",
+                "vhost": "proxy.example.test",
+                "weighted_load": 0.01,
+                "https_support": "mandatory",
+                "allowed_app_ids": [570],
+                "use_as_proxy": true
+              },
+              {
+                "type": "CDN",
+                "source_id": 4,
+                "cell_id": 10,
+                "host": "restricted.example.test",
+                "vhost": "restricted.example.test",
+                "weighted_load": 0.02,
+                "https_support": "mandatory",
+                "allowed_app_ids": [730],
+                "use_as_proxy": false
+              },
+              {
+                "type": "Media",
+                "source_id": 5,
+                "cell_id": 10,
+                "host": "media.example.test",
+                "vhost": "media.example.test",
+                "weighted_load": 0.03,
+                "https_support": "mandatory",
+                "allowed_app_ids": [570],
+                "use_as_proxy": false
+              },
+              {
+                "type": "CDN",
+                "source_id": 6,
+                "cell_id": 10,
+                "host": "invalid.example.test",
+                "vhost": "   ",
+                "weighted_load": 0.04,
+                "https_support": "mandatory",
+                "allowed_app_ids": [570],
+                "use_as_proxy": false
+              }
+            ]
+          }
+        }
+        """#
+        let selected = try SteamContentDirectoryClient.decodeServers(
+            from: Data(json.utf8),
+            appID: 570,
+            maximumServers: 20
+        )
+        precondition(selected.count == 2)
+        precondition(selected.map(\.vHost) == ["cache-b.example.test", "cache-a.example.test"])
+        precondition(selected[0].directRequestEndpoints.map(\.scheme) == ["https", "http"])
+        precondition(selected[1].directRequestEndpoints.map(\.scheme) == ["https"])
+
+        let limited = try SteamContentDirectoryClient.decodeServers(
+            from: Data(json.utf8),
+            appID: 570,
+            maximumServers: 1
+        )
+        precondition(limited.count == 1)
+        precondition(limited[0].vHost == "cache-b.example.test")
+    }
+
+    private static func runLiveDirectoryProbe() async throws {
+        let servers = try await SteamContentDirectoryClient().loadServers(
+            for: 570,
+            cellID: 0,
+            maximumServers: 20
+        )
+        let typeSummary = Dictionary(grouping: servers, by: \.type)
+            .map { "\($0.key)=\($0.value.count)" }
+            .sorted()
+            .joined(separator: ",")
+        let httpsSummary = Dictionary(grouping: servers) { server in
+            server.httpsSupport.lowercased()
+        }
+        .map { "\($0.key.isEmpty ? "unspecified" : $0.key)=\($0.value.count)" }
+        .sorted()
+        .joined(separator: ",")
+        print("LIVE Steam directory probe succeeded: appID=570, cellID=0, eligibleServers=\(servers.count), types=[\(typeSummary)], httpsSupport=[\(httpsSummary)]")
     }
 
     private static func testCDNManifestCandidateURLs() throws {

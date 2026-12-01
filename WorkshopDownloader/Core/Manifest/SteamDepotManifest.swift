@@ -1127,10 +1127,18 @@ enum SteamDepotFileAssembler {
                 }
 
                 try handle.write(contentsOf: bytes)
+                var hashUpdateSucceeded = true
                 bytes.withUnsafeBytes { rawBuffer in
                     if let baseAddress = rawBuffer.baseAddress, rawBuffer.count > 0 {
-                        _ = CC_SHA1_Update(&shaContext, baseAddress, CC_LONG(rawBuffer.count))
+                        hashUpdateSucceeded = CC_SHA1_Update(
+                            &shaContext,
+                            baseAddress,
+                            CC_LONG(rawBuffer.count)
+                        ) == 1
                     }
+                }
+                guard hashUpdateSucceeded else {
+                    throw SteamDepotManifestError.invalidFile("SHA-1 update failed for \(file.path)")
                 }
                 expectedOffset = end.partialValue
             }
@@ -1339,7 +1347,7 @@ enum SteamDepotFileWriter {
         cancellationCheck: (() throws -> Void)?
     ) throws -> URL {
         let relativePath = try file.safeRelativePath()
-        guard file.size <= UInt64(maximumFileBytes) else {
+        guard maximumFileBytes >= 0, file.size <= UInt64(maximumFileBytes) else {
             throw SteamDepotManifestError.invalidFile("file exceeds assembly size limit: \(relativePath)")
         }
         let root = directoryURL.standardizedFileURL

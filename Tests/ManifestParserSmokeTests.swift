@@ -67,7 +67,8 @@ enum ManifestParserSmokeTests {
             to: root
         )
         precondition(written.lastPathComponent == "hello.txt")
-        precondition(try Data(contentsOf: written) == payload)
+        let writtenBytes = try Data(contentsOf: written)
+        precondition(writtenBytes == payload)
 
         do {
             _ = try SteamDepotFileWriter.write(

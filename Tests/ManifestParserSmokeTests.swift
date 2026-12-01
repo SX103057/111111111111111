@@ -36,12 +36,103 @@ enum ManifestParserSmokeTests {
         if CommandLine.arguments.contains("--live-anonymous-cm-manifest-probe") {
             try await runLiveAnonymousCMManifestProbe()
         }
+        if let value = argumentValue(after: "--direct-download-probe"),
+           let url = URL(string: value) {
+            try await runDirectDownloadProbe(url)
+        }
+        if let value = argumentValue(after: "--direct-download-cancel-probe"),
+           let url = URL(string: value) {
+            try await runDirectDownloadCancellationProbe(url)
+        }
     }
 
 
 
 
 
+
+    private static func argumentValue(after flag: String) -> String? {
+        guard let index = CommandLine.arguments.firstIndex(of: flag),
+              CommandLine.arguments.indices.contains(index + 1) else {
+            return nil
+        }
+        return CommandLine.arguments[index + 1]
+    }
+
+    @MainActor
+    private static func runDirectDownloadProbe(_ remoteURL: URL) async throws {
+        let payloadSize = 2 * 1024 * 1024
+        let fileName = "../WorkshopDownloader-progress-\(UUID().uuidString).bin"
+        var updates: [WorkshopDownloadProgress] = []
+
+        let savedURL = try await DownloadManager().download(
+            from: remoteURL,
+            suggestedFileName: fileName,
+            progress: { value in
+                updates.append(value)
+            }
+        )
+        defer { try? FileManager.default.removeItem(at: savedURL) }
+
+        let received = try Data(contentsOf: savedURL)
+        let expected = Data((0..<payloadSize).map { UInt8(($0 * 31) & 0xFF) })
+        precondition(received == expected, "direct download did not preserve the complete response body")
+        precondition(savedURL.deletingLastPathComponent().lastPathComponent == "Downloads")
+        precondition(savedURL.lastPathComponent.hasPrefix("WorkshopDownloader-progress-"))
+
+        try await Task.sleep(nanoseconds: 250_000_000)
+        let byteUpdates = updates.filter {
+            $0.phase == .downloadingDirectFile && $0.bytesReceived > 0
+        }
+        precondition(!byteUpdates.isEmpty, "URLSession download delegate emitted no byte progress")
+        precondition(
+            byteUpdates.contains { $0.expectedBytes == Int64(payloadSize) },
+            "download progress did not report the HTTP Content-Length"
+        )
+        precondition(
+            byteUpdates.map(\.bytesReceived).max() == Int64(payloadSize),
+            "download progress did not reach the complete response size"
+        )
+        precondition(updates.contains { $0.phase == .completed })
+        print("DIRECT DOWNLOAD progress + payload verification succeeded: bytes=\(received.count)")
+    }
+
+    @MainActor
+    private static func runDirectDownloadCancellationProbe(_ remoteURL: URL) async throws {
+        let fileName = "WorkshopDownloader-cancelled-\(UUID().uuidString).bin"
+        let manager = DownloadManager()
+        let downloadTask = Task {
+            try await manager.download(from: remoteURL, suggestedFileName: fileName)
+        }
+
+        try await Task.sleep(nanoseconds: 300_000_000)
+        downloadTask.cancel()
+
+        do {
+            let unexpectedURL = try await downloadTask.value
+            try? FileManager.default.removeItem(at: unexpectedURL)
+            preconditionFailure("cancelled direct download unexpectedly completed")
+        } catch is CancellationError {
+            // Expected cancellation.
+        } catch let error as URLError where error.code == .cancelled {
+            // URLSession reports task cancellation as URLError.cancelled.
+        }
+
+        let documentsDirectory = try FileManager.default.url(
+            for: .documentDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        )
+        let partialURL = documentsDirectory
+            .appendingPathComponent("Downloads", isDirectory: true)
+            .appendingPathComponent(fileName)
+        precondition(
+            !FileManager.default.fileExists(atPath: partialURL.path),
+            "cancelled direct download left a published partial file"
+        )
+        print("DIRECT DOWNLOAD cancellation + no-partial-file verification succeeded")
+    }
 
     private static func testVerifiedFileWriterAndCollisionProtection() throws {
         let payload = Data("hello".utf8)

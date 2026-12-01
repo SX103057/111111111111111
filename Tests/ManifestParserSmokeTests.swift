@@ -568,11 +568,11 @@ enum ManifestParserSmokeTests {
         // A chunk-store entry must be a regular file, not a symlink to an
         // arbitrary file outside the private temporary chunk directory.
         let symlinkStore = FileManager.default.temporaryDirectory
-            .appendingPathComponent("WorkshopChunkSymlink-\\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("WorkshopChunkSymlink-\(UUID().uuidString)", isDirectory: true)
         let outsideChunk = FileManager.default.temporaryDirectory
-            .appendingPathComponent("WorkshopOutsideChunk-\\(UUID().uuidString).bin")
+            .appendingPathComponent("WorkshopOutsideChunk-\(UUID().uuidString).bin")
         let symlinkRoot = FileManager.default.temporaryDirectory
-            .appendingPathComponent("WorkshopSymlinkWriter-\\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("WorkshopSymlinkWriter-\(UUID().uuidString)", isDirectory: true)
         defer {
             try? FileManager.default.removeItem(at: symlinkStore)
             try? FileManager.default.removeItem(at: outsideChunk)
@@ -608,7 +608,7 @@ enum ManifestParserSmokeTests {
 
         // Cancellation during disk-backed assembly must remove staging output.
         let cancelledRoot = FileManager.default.temporaryDirectory
-            .appendingPathComponent("WorkshopDiskCancelled-\\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("WorkshopDiskCancelled-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: cancelledRoot) }
         var diskCancellationChecks = 0
         do {

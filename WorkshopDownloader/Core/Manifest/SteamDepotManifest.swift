@@ -11,6 +11,45 @@ struct SteamDepotManifest: Equatable {
     let filenamesEncrypted: Bool
     let files: [SteamDepotManifestFile]
 
+    func decryptingFilenames(using depotKey: Data) throws -> SteamDepotManifest {
+        guard filenamesEncrypted else { return self }
+        guard depotKey.count == kCCKeySizeAES256 else {
+            throw SteamDepotManifestError.invalidFile("depot key must contain 32 bytes for filename decryption")
+        }
+
+        let decryptedFiles = try files.map { file -> SteamDepotManifestFile in
+            let path = try SteamDepotFilenameCryptor.decrypt(file.path, depotKey: depotKey)
+                .replacingOccurrences(of: "\\", with: "/")
+            let linkTarget: String?
+            if let encryptedTarget = file.linkTarget, !encryptedTarget.isEmpty {
+                linkTarget = try SteamDepotFilenameCryptor.decrypt(encryptedTarget, depotKey: depotKey)
+                    .replacingOccurrences(of: "\\", with: "/")
+            } else {
+                linkTarget = nil
+            }
+
+            let decryptedFile = SteamDepotManifestFile(
+                path: path,
+                size: file.size,
+                flags: file.flags,
+                contentSHA1: file.contentSHA1,
+                linkTarget: linkTarget,
+                chunks: file.chunks
+            )
+            _ = try decryptedFile.safeRelativePath()
+            return decryptedFile
+        }
+
+        return SteamDepotManifest(
+            depotID: depotID,
+            manifestID: manifestID,
+            createdAt: createdAt,
+            encryptedCRC: encryptedCRC,
+            filenamesEncrypted: false,
+            files: decryptedFiles
+        )
+    }
+
     var uniqueChunks: [SteamDepotChunk] {
         var seen = Set<Data>()
         var result: [SteamDepotChunk] = []
@@ -107,28 +146,11 @@ enum SteamDepotChunkProcessor {
             return SteamDepotChunkPayload(data: encryptedChunk, encoding: detectedBeforeDecrypt)
         }
 
-        let encryptedIV = encryptedChunk.prefix(kCCBlockSizeAES128)
-        let encryptedPayload = encryptedChunk.dropFirst(kCCBlockSizeAES128)
-        // ECB has no padding by default; the first 16-byte block is an encrypted IV.
-        let iv = try aesCrypt(
-            Data(encryptedIV),
-            key: depotKey,
-            iv: nil,
-            options: CCOptions(kCCOptionECBMode)
+        let clear = try decryptAES256CBCWithEncryptedIV(
+            encryptedChunk,
+            depotKey: depotKey,
+            maximumOutputBytes: maximumOutputBytes
         )
-        guard iv.count == kCCBlockSizeAES128 else {
-            throw SteamDepotManifestError.invalidChunk("AES IV derivation returned an invalid size")
-        }
-
-        let clear = try aesCrypt(
-            Data(encryptedPayload),
-            key: depotKey,
-            iv: iv,
-            options: CCOptions(kCCOptionPKCS7Padding)
-        )
-        guard clear.count <= maximumOutputBytes else {
-            throw SteamDepotManifestError.sectionTooLarge(clear.count)
-        }
         return SteamDepotChunkPayload(data: clear, encoding: detectEncoding(clear, expectedLength: expectedUncompressedLength))
     }
 
@@ -313,6 +335,79 @@ enum SteamDepotChunkProcessor {
             throw SteamDepotManifestError.invalidChunk("decoded chunk Adler32 does not match the manifest")
         }
         return SteamDepotChunkPayload(data: decoded, encoding: payload.encoding)
+    }
+
+enum SteamDepotFilenameCryptor {
+    private static let maximumEncryptedNameBytes = 24 * 1024
+    private static let maximumDecryptedNameBytes = 16 * 1024
+
+    /// Steam stores encrypted manifest paths as Base64(AES-256-CBC payload).
+    /// The first block is an AES-ECB-encrypted IV; the remaining blocks use
+    /// CBC with PKCS#7 padding. The depot key must come from an authorized CM response.
+    static func decrypt(_ encryptedName: String, depotKey: Data) throws -> String {
+        guard depotKey.count == kCCKeySizeAES256,
+              !encryptedName.isEmpty,
+              encryptedName.utf8.count <= maximumEncryptedNameBytes,
+              let encryptedBytes = Data(base64Encoded: encryptedName),
+              encryptedBytes.count >= 32,
+              (encryptedBytes.count - kCCBlockSizeAES128).isMultiple(of: kCCBlockSizeAES128) else {
+            throw SteamDepotManifestError.invalidFile("encrypted filename has invalid Base64 or AES framing")
+        }
+
+        let clear = try SteamDepotChunkProcessor.decryptAES256CBCWithEncryptedIV(
+            encryptedBytes,
+            depotKey: depotKey,
+            maximumOutputBytes: maximumDecryptedNameBytes
+        )
+        var bytes = [UInt8](clear)
+        if bytes.last == 0 {
+            bytes.removeLast()
+        }
+        guard !bytes.isEmpty,
+              !bytes.contains(0),
+              let decoded = String(data: Data(bytes), encoding: .utf8),
+              decoded.utf8.count <= maximumDecryptedNameBytes else {
+            throw SteamDepotManifestError.invalidFile("decrypted filename is empty, oversized, or not valid UTF-8")
+        }
+        return decoded
+    }
+}
+
+
+    static func decryptAES256CBCWithEncryptedIV(
+        _ encrypted: Data,
+        depotKey: Data,
+        maximumOutputBytes: Int
+    ) throws -> Data {
+        guard depotKey.count == kCCKeySizeAES256,
+              encrypted.count >= 32,
+              (encrypted.count - kCCBlockSizeAES128).isMultiple(of: kCCBlockSizeAES128),
+              maximumOutputBytes > 0 else {
+            throw SteamDepotManifestError.invalidFile("invalid encrypted AES payload, key, or output limit")
+        }
+
+        let encryptedIV = encrypted.prefix(kCCBlockSizeAES128)
+        let encryptedPayload = encrypted.dropFirst(kCCBlockSizeAES128)
+        let iv = try aesCrypt(
+            Data(encryptedIV),
+            key: depotKey,
+            iv: nil,
+            options: CCOptions(kCCOptionECBMode)
+        )
+        guard iv.count == kCCBlockSizeAES128 else {
+            throw SteamDepotManifestError.invalidFile("AES IV derivation returned an invalid size")
+        }
+
+        let clear = try aesCrypt(
+            Data(encryptedPayload),
+            key: depotKey,
+            iv: iv,
+            options: CCOptions(kCCOptionPKCS7Padding)
+        )
+        guard clear.count <= maximumOutputBytes else {
+            throw SteamDepotManifestError.sectionTooLarge(clear.count)
+        }
+        return clear
     }
 
     static func adler32ZeroSeed(_ data: Data) -> UInt32 {

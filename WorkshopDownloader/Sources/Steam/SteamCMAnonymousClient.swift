@@ -82,8 +82,8 @@ struct SteamCMAnonymousClient {
             throw SteamCMProtocolError.noCMServers
         }
 
-        var lastTransportError: Error?
-        for endpoint in servers.prefix(maximumCMServers) {
+        var attemptFailures: [String] = []
+        for (index, endpoint) in servers.prefix(maximumCMServers).enumerated() {
             do {
                 return try await performServiceMethod(
                     methodName: methodName,
@@ -96,15 +96,15 @@ struct SteamCMAnonymousClient {
                      .manifestRequestCodeUnavailable, .invalidAuthToken:
                     throw error
                 default:
-                    lastTransportError = error
+                    attemptFailures.append("attempt \(index + 1): \(error.localizedDescription)")
                 }
             } catch {
-                lastTransportError = error
+                attemptFailures.append("attempt \(index + 1): transport error")
             }
         }
 
-        if let lastTransportError {
-            throw lastTransportError
+        if !attemptFailures.isEmpty {
+            throw SteamCMProtocolError.cmAttemptsFailed(attemptFailures)
         }
         throw SteamCMProtocolError.noCMServers
     }
@@ -225,7 +225,12 @@ struct SteamCMAnonymousClient {
 
     private func receiveAnonymousLogon(_ socket: URLSessionWebSocketTask) async throws -> SteamCMSessionContext {
         for _ in 0..<24 {
-            let packet = try await receivePacket(socket)
+            let packet: SteamCMPacket
+            do {
+                packet = try await receivePacket(socket)
+            } catch SteamCMProtocolError.requestTimedOut {
+                throw SteamCMProtocolError.logonResponseTimedOut
+            }
             if packet.messageID == SteamCMMessageBuilder.messageClientLogOnResponse {
                 let fields = try SteamProtobufMessage.decode(packet.body)
                 let resultCode = Int32(truncatingIfNeeded: SteamProtobufMessage.firstVarint(1, in: fields) ?? 2)
@@ -255,7 +260,7 @@ struct SteamCMAnonymousClient {
                 )
             }
         }
-        throw SteamCMProtocolError.requestTimedOut
+        throw SteamCMProtocolError.logonResponseTimedOut
     }
 
     private func receiveServiceResponse(
@@ -265,7 +270,12 @@ struct SteamCMAnonymousClient {
         sessionContext: SteamCMSessionContext
     ) async throws -> Data {
         for _ in 0..<32 {
-            let packet = try await receivePacket(socket)
+            let packet: SteamCMPacket
+            do {
+                packet = try await receivePacket(socket)
+            } catch SteamCMProtocolError.requestTimedOut {
+                throw SteamCMProtocolError.serviceResponseTimedOut
+            }
             if packet.messageID == SteamCMMessageBuilder.messageClientHeartBeat {
                 let heartbeatFields = try SteamProtobufMessage.decode(packet.body)
                 let shouldReply = SteamProtobufMessage.firstVarint(1, in: heartbeatFields) == 1
@@ -300,7 +310,7 @@ struct SteamCMAnonymousClient {
                 )
             }
         }
-        throw SteamCMProtocolError.requestTimedOut
+        throw SteamCMProtocolError.serviceResponseTimedOut
     }
 
     private func receivePacket(_ socket: URLSessionWebSocketTask) async throws -> SteamCMPacket {
@@ -385,7 +395,7 @@ private final class SteamCMConnectionGate: @unchecked Sendable {
             } catch {
                 return
             }
-            if self.resolve(.failure(SteamCMProtocolError.requestTimedOut)) {
+            if self.resolve(.failure(SteamCMProtocolError.webSocketOpenTimedOut)) {
                 onTimeout()
             }
         }

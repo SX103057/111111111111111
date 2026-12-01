@@ -11,6 +11,10 @@ enum SteamCMProtocolError: LocalizedError {
     case anonymousLogonRejected(Int32, String?)
     case serviceMethodRejected(String, Int32, String?)
     case requestTimedOut
+    case webSocketOpenTimedOut
+    case logonResponseTimedOut
+    case serviceResponseTimedOut
+    case cmAttemptsFailed([String])
     case manifestRequestCodeUnavailable
     case invalidAuthToken
 
@@ -36,6 +40,14 @@ enum SteamCMProtocolError: LocalizedError {
             return Self.failureMessage("Steam service method \(method) was rejected", result, message)
         case .requestTimedOut:
             return "Steam CM did not return a response before the request timed out."
+        case .webSocketOpenTimedOut:
+            return "Steam CM WebSocket did not finish opening before the connection timeout."
+        case .logonResponseTimedOut:
+            return "Steam CM opened, but no anonymous LogonResponse arrived before the timeout."
+        case .serviceResponseTimedOut:
+            return "Anonymous CM logon completed, but the service-method response did not arrive before the timeout."
+        case .cmAttemptsFailed(let failures):
+            return "All Steam CM attempts failed: " + failures.joined(separator: "; ")
         case .manifestRequestCodeUnavailable:
             return "Steam did not grant a manifest request code for this public item."
         case .invalidAuthToken:

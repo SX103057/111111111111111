@@ -10,6 +10,7 @@ enum ManifestParserSmokeTests {
         try testVZipDecompressionAndAdler32()
         try testVZipRejectsCorruptionAndWrongLength()
         try testRawChunkDecodeAndChecksum()
+        try testEncryptedManifestFilenameDecryption()
         try testFileAssemblyAndSHA1()
         try testFileAssemblyRejectsInvalidChunks()
         try testVerifiedFileWriterAndCollisionProtection()
@@ -26,7 +27,7 @@ enum ManifestParserSmokeTests {
         try testManifestZIPStoredAndDeflated()
         try testManifestZIPRejectsCorruptCRC()
         try testManifestZIPRejectsMultipleEntries()
-        print("SteamDepotManifestParser, chunk decode dispatch, VZip/VZstd, verified transactional file writer, CDN directory/auth query, Steam CM framing/Multi and ZIP archive: 23 smoke tests passed")
+        print("SteamDepotManifestParser, chunk decode dispatch, VZip/VZstd, verified transactional file writer, CDN directory/auth query, Steam CM framing/Multi and ZIP archive: 24 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -221,6 +222,40 @@ enum ManifestParserSmokeTests {
             _ = try SteamDepotChunkProcessor.decode(raw, depotKey: nil, chunk: invalidChunk)
             preconditionFailure("raw chunk with an invalid manifest Adler32 was accepted")
         } catch SteamDepotManifestError.invalidChunk {
+            // Expected.
+        }
+    }
+
+    private static func testEncryptedManifestFilenameDecryption() throws {
+        let key = Data((0...31).map(UInt8.init))
+        let encryptedPath = "YaaTbk6PEBwcwfmTtUKg1EfNtDJznsXlrBjdvqGAGN/YcNMW3SP1uPi1qhCDgoD4"
+        let decodedPath = try SteamDepotFilenameCryptor.decrypt(encryptedPath, depotKey: key)
+        precondition(decodedPath == "mods/example.txt")
+
+        let encryptedFile = SteamDepotManifestFile(
+            path: encryptedPath,
+            size: 0,
+            flags: 0,
+            contentSHA1: Data(),
+            linkTarget: nil,
+            chunks: []
+        )
+        let encryptedManifest = SteamDepotManifest(
+            depotID: 123,
+            manifestID: 456,
+            createdAt: Date(timeIntervalSince1970: 0),
+            encryptedCRC: 0,
+            filenamesEncrypted: true,
+            files: [encryptedFile]
+        )
+        let decryptedManifest = try encryptedManifest.decryptingFilenames(using: key)
+        precondition(!decryptedManifest.filenamesEncrypted)
+        precondition(decryptedManifest.files.first?.path == "mods/example.txt")
+
+        do {
+            _ = try SteamDepotFilenameCryptor.decrypt("not-base64!", depotKey: key)
+            preconditionFailure("malformed encrypted filename was accepted")
+        } catch SteamDepotManifestError.invalidFile {
             // Expected.
         }
     }

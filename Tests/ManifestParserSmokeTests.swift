@@ -101,11 +101,19 @@ enum ManifestParserSmokeTests {
     private static func runDirectDownloadCancellationProbe(_ remoteURL: URL) async throws {
         let fileName = "WorkshopDownloader-cancelled-\(UUID().uuidString).bin"
         let manager = DownloadManager()
+        var receivedBytes: Int64 = 0
         let downloadTask = Task {
-            try await manager.download(from: remoteURL, suggestedFileName: fileName)
+            try await manager.download(
+                from: remoteURL,
+                suggestedFileName: fileName,
+                progress: { value in
+                    receivedBytes = max(receivedBytes, value.bytesReceived)
+                }
+            )
         }
 
-        try await Task.sleep(nanoseconds: 300_000_000)
+        try await Task.sleep(nanoseconds: 750_000_000)
+        precondition(receivedBytes > 0, "cancellation probe received no data before cancellation")
         downloadTask.cancel()
 
         do {

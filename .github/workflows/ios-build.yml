@@ -105,7 +105,7 @@ jobs:
 
       - name: Probe public Steam PICS AppInfo for Workshop depot mapping (non-blocking)
         continue-on-error: true
-        timeout-minutes: 3
+        timeout-minutes: 8
         run: |
           "$RUNNER_TEMP/manifest-parser-tests" --live-pics-appinfo-probe
 

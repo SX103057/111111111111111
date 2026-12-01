@@ -143,6 +143,9 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (500000000000000000000001 /* WorkshopDownloader */,);
+			packageReferences = (
+				300000000000000000000002 /* XCRemoteSwiftPackageReference "zstd" */,
+			);
 		};
 
 		700000000000000000000001 /* Sources */ = {

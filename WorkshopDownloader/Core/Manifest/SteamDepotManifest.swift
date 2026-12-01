@@ -249,6 +249,72 @@ enum SteamDepotChunkProcessor {
         return output
     }
 
+
+
+    static func decode(
+        _ encryptedChunk: Data,
+        depotKey: Data?,
+        chunk: SteamDepotChunk,
+        maximumOutputBytes: Int = 64 * 1024 * 1024
+    ) throws -> SteamDepotChunkPayload {
+        guard chunk.uncompressedLength > 0,
+              maximumOutputBytes > 0,
+              UInt64(chunk.uncompressedLength) <= UInt64(maximumOutputBytes) else {
+            throw SteamDepotManifestError.invalidChunk("chunk output length is zero or exceeds the configured limit")
+        }
+
+        let payload: SteamDepotChunkPayload
+        if let depotKey {
+            payload = try decrypt(
+                encryptedChunk,
+                depotKey: depotKey,
+                expectedUncompressedLength: chunk.uncompressedLength,
+                maximumOutputBytes: maximumOutputBytes
+            )
+        } else {
+            let encoding = detectEncoding(encryptedChunk, expectedLength: chunk.uncompressedLength)
+            guard encoding != .unknown else {
+                throw SteamDepotManifestError.invalidChunk("chunk is encrypted or has an unsupported format, but no depot key was provided")
+            }
+            payload = SteamDepotChunkPayload(data: encryptedChunk, encoding: encoding)
+        }
+
+        let decoded: Data
+        switch payload.encoding {
+        case .raw:
+            decoded = payload.data
+        case .vzip:
+            decoded = try decompressVZip(
+                payload.data,
+                expectedOutputLength: chunk.uncompressedLength,
+                maximumOutputBytes: maximumOutputBytes,
+                maximumDictionaryBytes: maximumOutputBytes
+            )
+        case .vzstd:
+            decoded = try decompressVZstd(
+                payload.data,
+                expectedOutputLength: chunk.uncompressedLength,
+                maximumOutputBytes: maximumOutputBytes
+            )
+        case .zip:
+            decoded = try SteamDepotManifestArchive.extractSinglePayload(
+                payload.data,
+                maximumUncompressedBytes: maximumOutputBytes
+            )
+        case .unknown:
+            throw SteamDepotManifestError.invalidChunk("unsupported Steam chunk encoding")
+        }
+
+        guard decoded.count == Int(chunk.uncompressedLength) else {
+            throw SteamDepotManifestError.invalidChunk("decoded chunk length does not match the manifest")
+        }
+        let checksum = adler32ZeroSeed(decoded)
+        guard checksum == chunk.checksum else {
+            throw SteamDepotManifestError.invalidChunk("decoded chunk Adler32 does not match the manifest")
+        }
+        return SteamDepotChunkPayload(data: decoded, encoding: payload.encoding)
+    }
+
     static func adler32ZeroSeed(_ data: Data) -> UInt32 {
         let modulus: UInt32 = 65_521
         var a: UInt32 = 0

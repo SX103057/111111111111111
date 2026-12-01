@@ -9,6 +9,7 @@ enum ManifestParserSmokeTests {
         try testVZstdRejectsCorruptionAndWrongLength()
         try testVZipDecompressionAndAdler32()
         try testVZipRejectsCorruptionAndWrongLength()
+        try testRawChunkDecodeAndChecksum()
         try testFileAssemblyAndSHA1()
         try testFileAssemblyRejectsInvalidChunks()
         try testUnsafePathsAreRejected()
@@ -23,7 +24,7 @@ enum ManifestParserSmokeTests {
         try testManifestZIPStoredAndDeflated()
         try testManifestZIPRejectsCorruptCRC()
         try testManifestZIPRejectsMultipleEntries()
-        print("SteamDepotManifestParser, VZip/VZstd, CDN directory/auth query, Steam CM framing/Multi and ZIP archive: 20 smoke tests passed")
+        print("SteamDepotManifestParser, chunk decode dispatch, VZip/VZstd, CDN directory/auth query, Steam CM framing/Multi and ZIP archive: 21 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -97,17 +98,51 @@ enum ManifestParserSmokeTests {
     }
 
 
+
+    private static func testRawChunkDecodeAndChecksum() throws {
+        let raw = Data("raw chunk bytes".utf8)
+        let chunk = SteamDepotChunk(
+            id: Data(repeating: 0xC3, count: 20),
+            checksum: SteamDepotChunkProcessor.adler32ZeroSeed(raw),
+            offset: 0,
+            compressedLength: UInt32(raw.count),
+            uncompressedLength: UInt32(raw.count)
+        )
+        let decoded = try SteamDepotChunkProcessor.decode(raw, depotKey: nil, chunk: chunk)
+        precondition(decoded.encoding == .raw)
+        precondition(decoded.data == raw)
+
+        let invalidChunk = SteamDepotChunk(
+            id: chunk.id,
+            checksum: chunk.checksum ^ 1,
+            offset: chunk.offset,
+            compressedLength: chunk.compressedLength,
+            uncompressedLength: chunk.uncompressedLength
+        )
+        do {
+            _ = try SteamDepotChunkProcessor.decode(raw, depotKey: nil, chunk: invalidChunk)
+            preconditionFailure("raw chunk with an invalid manifest Adler32 was accepted")
+        } catch SteamDepotManifestError.invalidChunk {
+            // Expected.
+        }
+    }
+
     private static func testVZipDecompressionAndAdler32() throws {
         let fixture = "VlphAAAAAF0AABAAACmdCKYkudxWcXZaCOMBzpIqWtfZhqpvIq3N9H7ypt87yPuTXVr9Cfcj7oDREzInFowEuRrq+t+N/+S+MAAWcTC1NAAAAHp2"
         guard let container = Data(base64Encoded: fixture) else {
             preconditionFailure("VZip fixture is invalid base64")
         }
-        let decoded = try SteamDepotChunkProcessor.decompressVZip(
-            container,
-            expectedOutputLength: 52
+        let expected = Data("Steam VZip raw LZMA1 fixture for Workshop Downloader".utf8)
+        let chunk = SteamDepotChunk(
+            id: Data(repeating: 0xA1, count: 20),
+            checksum: 0xE0D012CC,
+            offset: 0,
+            compressedLength: UInt32(container.count),
+            uncompressedLength: UInt32(expected.count)
         )
-        precondition(decoded == Data("Steam VZip raw LZMA1 fixture for Workshop Downloader".utf8))
-        precondition(SteamDepotChunkProcessor.adler32ZeroSeed(decoded) == 0xE0D012CC)
+        let decoded = try SteamDepotChunkProcessor.decode(container, depotKey: nil, chunk: chunk)
+        precondition(decoded.encoding == .vzip)
+        precondition(decoded.data == expected)
     }
 
     private static func testVZipRejectsCorruptionAndWrongLength() throws {
@@ -158,12 +193,16 @@ enum ManifestParserSmokeTests {
         appendUInt32LE(0, to: &container)
         container.append(contentsOf: Array("zsv".utf8))
 
-        let decoded = try SteamDepotChunkProcessor.decompressVZstd(
-            Data(container),
-            expectedOutputLength: UInt32(payload.count)
+        let chunk = SteamDepotChunk(
+            id: Data(repeating: 0xB2, count: 20),
+            checksum: 0x06270214,
+            offset: 0,
+            compressedLength: UInt32(container.count),
+            uncompressedLength: UInt32(payload.count)
         )
-        precondition(decoded == payload)
-        precondition(SteamDepotChunkProcessor.adler32ZeroSeed(decoded) == 0x06270214)
+        let decoded = try SteamDepotChunkProcessor.decode(Data(container), depotKey: nil, chunk: chunk)
+        precondition(decoded.encoding == .vzstd)
+        precondition(decoded.data == payload)
     }
 
     private static func testVZstdRejectsCorruptionAndWrongLength() throws {
@@ -658,24 +697,14 @@ enum ManifestParserSmokeTests {
                                 )
                                 print("LIVE DEPOT KEY request succeeded: authorized=true, keyLength=\(depotKey.count); key value omitted")
                                 do {
-                                    let processed = try SteamDepotChunkProcessor.decrypt(
+                                    let decoded = try SteamDepotChunkProcessor.decode(
                                         rawChunk,
                                         depotKey: depotKey,
-                                        expectedUncompressedLength: firstChunk.uncompressedLength
+                                        chunk: firstChunk
                                     )
-                                    let clearPrefix = processed.data.prefix(8).map { String(format: "%02X", $0) }.joined()
-                                    print("LIVE CHUNK AES decrypt succeeded: encoding=\(processed.encoding.rawValue), bytes=\(processed.data.count), prefixHex=\(clearPrefix)")
-                                    if processed.encoding == .vzstd {
-                                        let decoded = try SteamDepotChunkProcessor.decompressVZstd(
-                                            processed.data,
-                                            expectedOutputLength: firstChunk.uncompressedLength
-                                        )
-                                        let adler = SteamDepotChunkProcessor.adler32ZeroSeed(decoded)
-                                        guard adler == firstChunk.checksum else {
-                                            throw SteamDepotManifestError.invalidChunk("Steam manifest Adler32 mismatch")
-                                        }
-                                        print("LIVE CHUNK VZstd decompress + size + CRC32 + manifest Adler32 succeeded: bytes=\(decoded.count), checksum=\(String(format: "%08X", adler))")
-                                    }
+                                    let clearPrefix = decoded.data.prefix(8).map { String(format: "%02X", $0) }.joined()
+                                    let adler = SteamDepotChunkProcessor.adler32ZeroSeed(decoded.data)
+                                    print("LIVE CHUNK unified decode + size + format CRC32 + manifest Adler32 succeeded: encoding=\(decoded.encoding.rawValue), bytes=\(decoded.data.count), checksum=\(String(format: "%08X", adler)), prefixHex=\(clearPrefix)")
                                 } catch {
                                     print("LIVE CHUNK AES decrypt/format detection failed: \(error.localizedDescription)")
                                 }

@@ -161,7 +161,7 @@ enum ManifestParserSmokeTests {
     }
 
     private static func testDepotDownloadProgressValues() throws {
-        let half = SteamDepotDownloadProgress(
+        let half = WorkshopDownloadProgress(
             phase: .downloadingChunks,
             completedUnits: 2,
             totalUnits: 4
@@ -181,6 +181,20 @@ enum ManifestParserSmokeTests {
             totalUnits: 3
         )
         precondition(completed.fractionCompleted == 1)
+
+        let directHalf = WorkshopDownloadProgress(
+            phase: .downloadingDirectFile,
+            bytesReceived: 512,
+            expectedBytes: 1_024
+        )
+        precondition(directHalf.fractionCompleted == 0.5)
+
+        let directUnknownSize = WorkshopDownloadProgress(
+            phase: .downloadingDirectFile,
+            bytesReceived: 512
+        )
+        precondition(directUnknownSize.fractionCompleted == nil)
+        precondition(directUnknownSize.detail.contains("未提供总大小"))
     }
 
     private static func testFileAssemblyAndSHA1() throws {

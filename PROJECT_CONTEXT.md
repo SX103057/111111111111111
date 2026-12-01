@@ -564,3 +564,15 @@
 - PR is intentionally draft and not merged. GitHub currently reports `mergeable=false` / `mergeable_state=dirty`; branch compare is diverged (feature ahead 15, behind 7), so the merge tree must be reconciled with current main before merging. Do not force-push or merge blindly.
 - Feature CI run `46664466518` (run 101) for the integrated head remains queued as of 2026-12-01 14:19 UTC; no compile/test outcome exists yet. Wait for that result before any further feature-branch code edits or a merge-tree reconciliation.
 
+
+### 10.40 PR #1 integrated PICS path CI passed; documentation corrected（2026-12-02）
+
+- 最新仓库状态已重新读取：`main` HEAD 为 `8819bb0732907e322c2f269e87ea2d0d8743b6c6`（该 HEAD 含 8 个仅在共同祖先之后的主分支提交）；`feat/pics-workshop-depot` HEAD 为 `e93d501ef0443fe91d60138d6e69607ce5c5097c`。
+- PR #1 仍为 open draft，标题 `Resolve Workshop depot IDs through Steam PICS AppInfo`。当前 compare：feature ahead 15、behind 8、status diverged；GitHub 仍报告 dirty/不可直接合并。**不得 force-push 或直接合并。**
+- 纠正此前 10.39 记录：PR feature CI run `46664466518`（run 101）现已完成并成功，测试 HEAD `e93d501ef0443fe91d60138d6e69607ce5c5097c`。Xcode Release build 成功；27 项 smoke tests 通过；direct-download 本地 HTTP 进度/取消/404 清理测试通过；Steam directory、公开 PICS AppInfo、匿名 CM/manifest/depot-key/chunk probe 通过；公开样本完整 depot 下载、chunk decode、文件组装、SHA-1 与 staged write 成功（files=1）；未签名 IPA 上传成功。
+- PICS live probe 日志：AppID 646570 的 CM ProductInfo 响应成功解析，`workshopdepot=646570`。仅验证一个 AppID，不能证明所有游戏映射相同。
+- PR feature unsigned IPA artifact ID `15496154967`，run URL https://github.com/SX103057/111111111111111/actions/runs/46664466518/artifacts/15496154967；artifact ZIP 539,833 bytes；SHA-256 `8ce316543e9776a7c50165d0cd4b0bd89d55e2238b0ea8bc91f6a8836196c0ec`；expires 2026-12-08T14:26:03Z。未签名，未在 iPad 实机安装。
+- Main branch direct-download integration run `46663053637`（run 97）成功：25 smoke tests、2 MiB 下载进度/内容核对、取消不发布半成品、HTTP 404 拒绝及清理、公开 Steam 样本 full depot download/write、IPA packaging 均通过。Main artifact `15495078371` SHA-256 `86adace7c26ca809cf48daf67511a5e8f1f2f3e0851c985685c21651cf998a21`。
+- 当前分叉的 8 个主分支提交包括直接下载 continuation race 修复、HTTP 404 fixture/test、workflow 变更以及上下文文档更新；feature branch 已独立带入部分同类变更，但还没有吸收 main 的全部提交。不能只凭两边 CI 各自通过就认为合并后的树通过。
+- 已修订 README：此前 README 状态落后，错误地把 VZstd、完整文件组装和 PICS 实现描述为未完成或未验证。新 README 明确区分 main 与 PR feature 状态、单样本验证范围、unsigned IPA 和实机测试缺口。
+- 下一步首要工作：建立基于当前 main 的整合分支，采用三方合并方式保留 main 的 direct-download continuation/HTTP 404 改动及 feature 的 PICS parser/UI wiring；重新跑 Release、27+ smoke、direct HTTP probes、PICS probe 和 full UGC probe。合并后 CI 成功才可合并 PR。随后再扩展不同 AppID 的 PICS 映射覆盖，不急于开始下载队列。

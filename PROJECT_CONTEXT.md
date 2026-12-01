@@ -403,3 +403,12 @@
 - 最近一次完整真实探测 run `46601100847` 通过 build、23 smoke tests 和 IPA packaging，但 full depot API 明确失败于 `manifest filenames are encrypted`。这是新增实现的直接修复目标。
 - 当前代码 HEAD：`d59617de0959936da2376ce84e0128bc19d99dfa`。对应 CI run `46601445973`：https://github.com/SX103057/111111111111111/actions/runs/46601445973；本记录时 queued，尚未构建/测试/在线验证。
 - 下一步：检查 run `46601445973` 的编译、24 smoke tests、真实 UGC 完整下载探测。如果 live full-depot probe 成功，确认真实样本完成 manifest filename decrypt → chunk fetch/decrypt/decompress/checksum → file assembly/SHA-1 → staged disk write；若失败，根据具体错误继续修正。随后把 SteamWorkshopClient 的字段映射加入独立 smoke test，而不只依赖 app target 编译。
+
+
+### 10.23 CI compile failure diagnosed and corrected（2026-12-01 07:52 UTC）
+
+- Run `46601445973` 对提交 `d59617d` 失败，原因明确：`SteamDepotManifest.decryptingFilenames` 调用了 `SteamDepotFilenameCryptor.decrypt`，但上一次代码编辑只插入了调用点，没有把 `enum SteamDepotFilenameCryptor` 类型定义成功插入文件。Xcode 报 `cannot find 'SteamDepotFilenameCryptor' in scope`，不是 AES/CommonCrypto 或 UI 逻辑错误。
+- 已在 `SteamDepotManifest.swift` 的 `SteamDepotChunkProcessor` 前新增实际 `SteamDepotFilenameCryptor` 类型，复用同一文件内 AES-256-CBC-with-encrypted-IV helper；输入 Base64/长度/AES block framing 与输出 UTF-8/长度均受限，去除末尾 NUL。
+- 修复 commit：`e0e22d5fd21495434171dd88c1a42fc5e9862caa`。
+- 新 CI run `46601939810`：https://github.com/SX103057/111111111111111/actions/runs/46601939810；当前 queued，尚未验证编译或测试。
+- 下一步：检查该 run。若编译通过，验证新增 filename fixture test；再观察 live full-depot probe。不要把 CI compile pass 等同真实文件下载通过。

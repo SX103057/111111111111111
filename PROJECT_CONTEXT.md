@@ -558,3 +558,9 @@
 - PICS branch integration commit `e93d501ef0443fe91d60138d6e69607ce5c5097c` (`feat/pics-workshop-depot`) now resolves `workshopdepot` through `SteamCMAnonymousClient.requestWorkshopDepotID(appID:)` before creating the output directory and passes the resolved `depotID` separately into `downloadAndSaveDepot`. It only falls back to `consumer_app_id` when AppInfo is valid but omits/zeros `workshopdepot`; PICS denial, unknown app, parse failure or transport failure aborts instead of guessing.
 - The same branch commit also ports the race-safe continuation completion state, explicit delegate lifetime retention, and the local HTTP 404 rejection/no-file test into the feature branch workflow. Feature branch run `46664466518` (run 101) targets this commit and was pending at 2026-12-01 14:11 UTC; do not claim it passed until it completes.
 
+### 10.39 Draft PR opened for PICS depot-resolution integration（2026-12-01 14:19 UTC）
+
+- Opened draft PR #1: https://github.com/SX103057/111111111111111/pull/1, title `Resolve Workshop depot IDs through Steam PICS AppInfo`; base `main`, head `feat/pics-workshop-depot` at `e93d501ef0443fe91d60138d6e69607ce5c5097c`.
+- PR is intentionally draft and not merged. GitHub currently reports `mergeable=false` / `mergeable_state=dirty`; branch compare is diverged (feature ahead 15, behind 7), so the merge tree must be reconciled with current main before merging. Do not force-push or merge blindly.
+- Feature CI run `46664466518` (run 101) for the integrated head remains queued as of 2026-12-01 14:19 UTC; no compile/test outcome exists yet. Wait for that result before any further feature-branch code edits or a merge-tree reconciliation.
+

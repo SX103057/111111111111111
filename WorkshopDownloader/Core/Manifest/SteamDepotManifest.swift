@@ -100,13 +100,19 @@ enum SteamDepotChunkProcessor {
             throw SteamDepotManifestError.invalidChunk("invalid AES chunk/key size or output limit")
         }
 
+        let detectedBeforeDecrypt = detectEncoding(encryptedChunk, expectedLength: expectedUncompressedLength)
+        if detectedBeforeDecrypt != .unknown {
+            return SteamDepotChunkPayload(data: encryptedChunk, encoding: detectedBeforeDecrypt)
+        }
+
         let encryptedIV = encryptedChunk.prefix(kCCBlockSizeAES128)
         let encryptedPayload = encryptedChunk.dropFirst(kCCBlockSizeAES128)
+        // ECB has no padding by default; the first 16-byte block is an encrypted IV.
         let iv = try aesCrypt(
             Data(encryptedIV),
             key: depotKey,
             iv: nil,
-            options: CCOptions(kCCOptionECBMode | kCCOptionPKCS7Padding)
+            options: CCOptions(kCCOptionECBMode)
         )
         guard iv.count == kCCBlockSizeAES128 else {
             throw SteamDepotManifestError.invalidChunk("AES IV derivation returned an invalid size")
@@ -128,7 +134,7 @@ enum SteamDepotChunkProcessor {
         guard block.count == kCCBlockSizeAES128, key.count == kCCKeySizeAES256 else {
             throw SteamDepotManifestError.invalidChunk("AES-256 test block/key size is invalid")
         }
-        return try aesCrypt(block, key: key, iv: nil, options: CCOptions(kCCOptionECBMode | kCCOptionNoPadding))
+        return try aesCrypt(block, key: key, iv: nil, options: CCOptions(kCCOptionECBMode))
     }
 
     private static func aesCrypt(_ input: Data, key: Data, iv: Data?, options: CCOptions) throws -> Data {

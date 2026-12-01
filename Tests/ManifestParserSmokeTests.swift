@@ -487,6 +487,17 @@ enum ManifestParserSmokeTests {
                                     depotID: consumerAppID
                                 )
                                 print("LIVE DEPOT KEY request succeeded: authorized=true, keyLength=\(depotKey.count); key value omitted")
+                                do {
+                                    let processed = try SteamDepotChunkProcessor.decrypt(
+                                        rawChunk,
+                                        depotKey: depotKey,
+                                        expectedUncompressedLength: firstChunk.uncompressedLength
+                                    )
+                                    let clearPrefix = processed.data.prefix(8).map { String(format: "%02X", $0) }.joined()
+                                    print("LIVE CHUNK AES decrypt succeeded: encoding=\(processed.encoding.rawValue), bytes=\(processed.data.count), prefixHex=\(clearPrefix)")
+                                } catch {
+                                    print("LIVE CHUNK AES decrypt/format detection failed: \(error.localizedDescription)")
+                                }
                             } catch SteamCMProtocolError.depotKeyRejected(let resultCode) {
                                 print("LIVE DEPOT KEY request denied by Steam: EResult=\(resultCode); chunk remains encrypted")
                             } catch {

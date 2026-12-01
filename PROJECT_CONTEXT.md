@@ -596,3 +596,13 @@
 - PR #2 head SHA：`9c4b7a62c5ad19889da959c37b74555cf7bdad35`；base SHA：`d86cbe7c192041e4ed411e3bf51e6da179427cbb`；10 files changed。PR 未合并，保持 draft，等待进一步审查/确认。
 - 旧 PR #1 保持未关闭状态，不影响 PR #2；不要误将旧 PR #1 当作当前可合并分支。
 - CI run 105 验证的是代码 HEAD `02037ef...`，之后只更新了 README / PROJECT_CONTEXT 文档；因此功能代码与 CI 验证完全一致，PR head 的后续提交不改变已验证的应用代码。
+
+
+### 10.43 PICS parser key-scope regression tests added; CI pending（2026-12-02）
+
+- 在 `Tests/ManifestParserSmokeTests.swift` 的 AppInfo parser 测试中新增两项边界断言：`common.workshopdepot` 不得被误识别为 `depots.workshopdepot`；`depots.workshopdepot` 若为嵌套对象而非 UInt32 scalar 必须拒绝。
+- 代码提交：`9a6a89f61a916eaea4b844cbec5d91ad9aa6bbc9`，分支 `feat/pics-workshop-depot-integrated`。
+- Actions run 106：<https://github.com/SX103057/111111111111111/actions/runs/46733318684>，Job ID `142950318275`，已创建并排队；尚无编译/测试结果。
+- 新测试通过前不得更新为已验证；run 106 完成后检查完整步骤、日志、artifact。
+- PR #2 随分支更新自动包含该提交；仍保持 draft、未合并。
+

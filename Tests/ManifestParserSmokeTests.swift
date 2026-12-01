@@ -180,6 +180,17 @@ enum ManifestParserSmokeTests {
         let noDepotResult = try SteamAppInfoParser.workshopDepotID(from: Data(noDepot.utf8))
         precondition(noDepotResult == nil)
 
+        // Braces are tokens too; object-heavy AppInfo must obey the same parser budget.
+        let tokenFlood = "\\"appinfo\\" { \\"depots\\" { "
+            + (0..<100_001).map { "\\"depot-\\($0)\\" { }" }.joined(separator: " ")
+            + " } }"
+        do {
+            _ = try SteamAppInfoParser.workshopDepotID(from: Data(tokenFlood.utf8))
+            preconditionFailure("AppInfo parser must cap brace and value tokens together")
+        } catch SteamAppInfoParserError.malformedKeyValues {
+            // Expected.
+        }
+
         let duplicateKey = """
         "appinfo" { "depots" { "workshopdepot" "123" "workshopdepot" "456" } }
         """

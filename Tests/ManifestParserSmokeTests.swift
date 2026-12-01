@@ -7,6 +7,8 @@ enum ManifestParserSmokeTests {
         try testSteamAES256ECBVector()
         try testVZstdDecompressionAndAdler32()
         try testVZstdRejectsCorruptionAndWrongLength()
+        try testVZipDecompressionAndAdler32()
+        try testVZipRejectsCorruptionAndWrongLength()
         try testFileAssemblyAndSHA1()
         try testFileAssemblyRejectsInvalidChunks()
         try testUnsafePathsAreRejected()
@@ -21,7 +23,7 @@ enum ManifestParserSmokeTests {
         try testManifestZIPStoredAndDeflated()
         try testManifestZIPRejectsCorruptCRC()
         try testManifestZIPRejectsMultipleEntries()
-        print("SteamDepotManifestParser, CDN directory/auth query, Steam CM framing/Multi and ZIP archive: 18 smoke tests passed")
+        print("SteamDepotManifestParser, VZip/VZstd, CDN directory/auth query, Steam CM framing/Multi and ZIP archive: 20 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -90,6 +92,52 @@ enum ManifestParserSmokeTests {
             _ = try SteamDepotFileAssembler.assemble(file: gapFile, decodedChunks: [gapChunk.id: bytes])
             preconditionFailure("chunk range with a gap was accepted")
         } catch SteamDepotManifestError.invalidFile {
+            // Expected.
+        }
+    }
+
+
+    private static func testVZipDecompressionAndAdler32() throws {
+        let fixture = "VlphAAAAAF0AABAAACmdCKYkudxWcXZaCOMBzpIqWtfZhqpvIq3N9H7ypt87yPuTXVr9Cfcj7oDREzInFowEuRrq+t+N/+S+MAAWcTC1NAAAAHp2"
+        guard let container = Data(base64Encoded: fixture) else {
+            preconditionFailure("VZip fixture is invalid base64")
+        }
+        let decoded = try SteamDepotChunkProcessor.decompressVZip(
+            container,
+            expectedOutputLength: 52
+        )
+        precondition(decoded == Data("Steam VZip raw LZMA1 fixture for Workshop Downloader".utf8))
+        precondition(SteamDepotChunkProcessor.adler32ZeroSeed(decoded) == 0xE0D012CC)
+    }
+
+    private static func testVZipRejectsCorruptionAndWrongLength() throws {
+        let fixture = "VlphAAAAAF0AABAAACmdCKYkudxWcXZaCOMBzpIqWtfZhqpvIq3N9H7ypt87yPuTXVr9Cfcj7oDREzInFowEuRrq+t+N/+S+MAAWcTC1NAAAAHp2"
+        guard var container = Data(base64Encoded: fixture) else {
+            preconditionFailure("VZip fixture is invalid base64")
+        }
+        do {
+            _ = try SteamDepotChunkProcessor.decompressVZip(container, expectedOutputLength: 53)
+            preconditionFailure("wrong VZip output length was accepted")
+        } catch SteamDepotManifestError.invalidChunk {
+            // Expected.
+        }
+
+        container[container.count - 10] ^= 0x01
+        do {
+            _ = try SteamDepotChunkProcessor.decompressVZip(container, expectedOutputLength: 52)
+            preconditionFailure("corrupt VZip CRC32 was accepted")
+        } catch SteamDepotManifestError.invalidChunk {
+            // Expected.
+        }
+
+        guard var invalidProperties = Data(base64Encoded: fixture) else {
+            preconditionFailure("VZip fixture is invalid base64")
+        }
+        invalidProperties[7] = 0xFF
+        do {
+            _ = try SteamDepotChunkProcessor.decompressVZip(invalidProperties, expectedOutputLength: 52)
+            preconditionFailure("invalid LZMA properties were accepted")
+        } catch SteamDepotManifestError.invalidChunk {
             // Expected.
         }
     }

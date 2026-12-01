@@ -64,3 +64,13 @@ CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
 ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.
 ```
+
+
+## 7-Zip LZMA SDK C decoder
+
+- Upstream: https://github.com/ip7z/7zip
+- Source revision: d3296e39e1f1f92c7b41c0c3848e65640428d42d
+- Files included under Vendor/CLZMA/: LzmaDec.c, LzmaDec.h, 7zTypes.h, Precomp.h, and Compiler.h, plus a small project-authored C wrapper.
+- The upstream LZMA SDK states that it is in the public domain: https://www.7-zip.org/sdk.html. The imported decoder files also carry Igor Pavlov public-domain notices. The wrapper was independently written for this project.
+- Use: raw LZMA1 decompression for Steam VZip chunk payloads. Only the decoder is included; no 7-Zip archive extraction code is used.
+- Resource controls are enforced by the wrapper and Swift VZip parser: bounded expected output, bounded LZMA dictionary property, exact decoded output length, and VZip CRC32. Manifest Adler32 remains a separate required verification after decompression.

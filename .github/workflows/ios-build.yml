@@ -50,6 +50,8 @@ jobs:
           clang -Wall -Wextra -Werror -I Vendor/CZlib \
             -c Vendor/CZlib/zipinflate.c \
             -o "$RUNNER_TEMP/zipinflate.o"
+          clang -I Vendor/CLZMA -c Vendor/CLZMA/LzmaDec.c -o "$RUNNER_TEMP/lzmadec.o"
+          clang -I Vendor/CLZMA -c Vendor/CLZMA/lzma_wrapper.c -o "$RUNNER_TEMP/lzma-wrapper.o"
           cat > "$RUNNER_TEMP/libzstd.modulemap" <<MODULEMAP
           module libzstd [system] {
               header "$ZSTD_PREFIX/include/zstd.h"
@@ -59,7 +61,8 @@ jobs:
           MODULEMAP
           swiftc -parse-as-library \
             -Xcc -fmodule-map-file="$RUNNER_TEMP/libzstd.modulemap" \
-            -I Vendor/CZlib \
+            -Xcc -fmodule-map-file="$GITHUB_WORKSPACE/Vendor/CLZMA/module.modulemap" \
+            -I Vendor/CZlib -I Vendor/CLZMA \
             -I "$ZSTD_PREFIX/include" \
             WorkshopDownloader/Core/Manifest/SteamDepotManifest.swift \
             WorkshopDownloader/Core/Manifest/SteamDepotManifestArchive.swift \
@@ -67,7 +70,7 @@ jobs:
             WorkshopDownloader/Sources/Steam/SteamCMAnonymousClient.swift \
             WorkshopDownloader/Sources/Steam/SteamContentDirectoryClient.swift \
             Tests/ManifestParserSmokeTests.swift \
-            "$RUNNER_TEMP/zipinflate.o" -lz \
+            "$RUNNER_TEMP/zipinflate.o" "$RUNNER_TEMP/lzmadec.o" "$RUNNER_TEMP/lzma-wrapper.o" -lz \
             -L "$ZSTD_PREFIX/lib" -lzstd \
             -o "$RUNNER_TEMP/manifest-parser-tests"
           "$RUNNER_TEMP/manifest-parser-tests"

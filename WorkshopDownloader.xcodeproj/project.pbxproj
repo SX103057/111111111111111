@@ -20,6 +20,8 @@
 		100000000000000000000014 /* SteamCMProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000015 /* SteamCMProtocol.swift */; };
 		100000000000000000000015 /* SteamCMAnonymousClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000016 /* SteamCMAnonymousClient.swift */; };
 		100000000000000000000016 /* libzstd in Frameworks */ = {isa = PBXBuildFile; productRef = 200000000000000000000020 /* libzstd */; };
+		100000000000000000000017 /* LzmaDec.c in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000021 /* LzmaDec.c */; };
+		100000000000000000000018 /* lzma_wrapper.c in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000026 /* lzma_wrapper.c */; };
 		100000000000000000000008 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000010 /* LaunchScreen.storyboard */; };
 
 		200000000000000000000001 /* WorkshopDownloaderApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/WorkshopDownloaderApp.swift; sourceTree = "<group>"; };
@@ -39,6 +41,14 @@
 		200000000000000000000017 /* zipinflate.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = zipinflate.c; sourceTree = "<group>"; };
 		200000000000000000000018 /* zipinflate.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = zipinflate.h; sourceTree = "<group>"; };
 		200000000000000000000019 /* module.modulemap */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.module-map"; path = module.modulemap; sourceTree = "<group>"; };
+		200000000000000000000021 /* LzmaDec.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = LzmaDec.c; sourceTree = "<group>"; };
+		200000000000000000000022 /* LzmaDec.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = LzmaDec.h; sourceTree = "<group>"; };
+		200000000000000000000023 /* 7zTypes.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = 7zTypes.h; sourceTree = "<group>"; };
+		200000000000000000000024 /* Precomp.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Precomp.h; sourceTree = "<group>"; };
+		200000000000000000000025 /* Compiler.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Compiler.h; sourceTree = "<group>"; };
+		200000000000000000000026 /* lzma_wrapper.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = lzma_wrapper.c; sourceTree = "<group>"; };
+		200000000000000000000027 /* lzma_wrapper.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = lzma_wrapper.h; sourceTree = "<group>"; };
+		200000000000000000000028 /* module.modulemap */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.module-map"; path = module.modulemap; sourceTree = "<group>"; };
 		200000000000000000000015 /* SteamCMProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/Steam/SteamCMProtocol.swift; sourceTree = "<group>"; };
 		200000000000000000000016 /* SteamCMAnonymousClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/Steam/SteamCMAnonymousClient.swift; sourceTree = "<group>"; };
 
@@ -79,6 +89,7 @@
 			isa = PBXGroup;
 			children = (
 				400000000000000000000005 /* CZlib */,
+				400000000000000000000006 /* CLZMA */,
 			);
 			path = Vendor;
 			sourceTree = "<group>";
@@ -93,6 +104,22 @@
 			path = CZlib;
 			sourceTree = "<group>";
 		};
+		400000000000000000000006 /* CLZMA */ = {
+			isa = PBXGroup;
+			children = (
+				200000000000000000000021 /* LzmaDec.c */,
+				200000000000000000000022 /* LzmaDec.h */,
+				200000000000000000000023 /* 7zTypes.h */,
+				200000000000000000000024 /* Precomp.h */,
+				200000000000000000000025 /* Compiler.h */,
+				200000000000000000000026 /* lzma_wrapper.c */,
+				200000000000000000000027 /* lzma_wrapper.h */,
+				200000000000000000000028 /* module.modulemap */,
+			);
+			path = CLZMA;
+			sourceTree = "<group>";
+		};
+
 		400000000000000000000003 /* Products */ = {
 			isa = PBXGroup;
 			children = (
@@ -164,6 +191,8 @@
 				100000000000000000000011 /* SteamContentDirectoryClient.swift in Sources */,
 				100000000000000000000012 /* SteamDepotManifestArchive.swift in Sources */,
 				100000000000000000000013 /* zipinflate.c in Sources */,
+				100000000000000000000017 /* LzmaDec.c in Sources */,
+				100000000000000000000018 /* lzma_wrapper.c in Sources */,
 				100000000000000000000014 /* SteamCMProtocol.swift in Sources */,
 				100000000000000000000015 /* SteamCMAnonymousClient.swift in Sources */,
 			);
@@ -207,7 +236,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SWIFT_VERSION = 5.0;
-				SWIFT_INCLUDE_PATHS = ("$(inherited)", "$(SRCROOT)/Vendor/CZlib",);
+				SWIFT_INCLUDE_PATHS = ("$(inherited)", "$(SRCROOT)/Vendor/CZlib", "$(SRCROOT)/Vendor/CLZMA",);
 				OTHER_LDFLAGS = ("$(inherited)", "-lz",);
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -225,7 +254,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SWIFT_VERSION = 5.0;
-				SWIFT_INCLUDE_PATHS = ("$(inherited)", "$(SRCROOT)/Vendor/CZlib",);
+				SWIFT_INCLUDE_PATHS = ("$(inherited)", "$(SRCROOT)/Vendor/CZlib", "$(SRCROOT)/Vendor/CLZMA",);
 				OTHER_LDFLAGS = ("$(inherited)", "-lz",);
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};

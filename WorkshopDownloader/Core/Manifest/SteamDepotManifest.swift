@@ -1,6 +1,7 @@
 import Foundation
 import CommonCrypto
 import libzstd
+import CLZMA
 
 struct SteamDepotManifest: Equatable {
     let depotID: UInt32
@@ -183,6 +184,67 @@ enum SteamDepotChunkProcessor {
         }
         guard crc32(output) == footerCRC else {
             throw SteamDepotManifestError.invalidChunk("VZstd CRC32 verification failed")
+        }
+        return output
+    }
+
+
+
+    static func decompressVZip(
+        _ container: Data,
+        expectedOutputLength: UInt32,
+        maximumOutputBytes: Int = 64 * 1024 * 1024,
+        maximumDictionaryBytes: Int = 64 * 1024 * 1024
+    ) throws -> Data {
+        let bytes = [UInt8](container)
+        let headerLength = 7
+        let propertiesLength = 5
+        let footerLength = 10
+        guard bytes.count >= headerLength + propertiesLength + footerLength,
+              Array(bytes[0..<3]) == Array("VZa".utf8),
+              Array(bytes.suffix(2)) == Array("zv".utf8) else {
+            throw SteamDepotManifestError.invalidChunk("invalid VZip header/footer or version")
+        }
+
+        let footerStart = bytes.count - footerLength
+        let expectedCRC = readUInt32LE(bytes, at: footerStart)
+        let declaredLength = readUInt32LE(bytes, at: footerStart + 4)
+        guard declaredLength == expectedOutputLength,
+              declaredLength > 0,
+              UInt64(declaredLength) <= UInt64(maximumOutputBytes),
+              maximumDictionaryBytes > 0 else {
+            throw SteamDepotManifestError.invalidChunk("VZip output length does not match manifest or exceeds limit")
+        }
+
+        let propertiesStart = headerLength
+        let compressedStart = propertiesStart + propertiesLength
+        let properties = Data(bytes[propertiesStart..<compressedStart])
+        let compressed = Data(bytes[compressedStart..<footerStart])
+        guard compressed.count >= 5 else {
+            throw SteamDepotManifestError.invalidChunk("VZip LZMA stream is truncated")
+        }
+
+        var output = Data(count: Int(declaredLength))
+        let status = output.withUnsafeMutableBytes { destination in
+            properties.withUnsafeBytes { propertyBytes in
+                compressed.withUnsafeBytes { source in
+                    workshop_lzma_decode(
+                        source.bindMemory(to: UInt8.self).baseAddress,
+                        source.count,
+                        propertyBytes.bindMemory(to: UInt8.self).baseAddress,
+                        propertyBytes.count,
+                        destination.bindMemory(to: UInt8.self).baseAddress,
+                        destination.count,
+                        maximumDictionaryBytes
+                    )
+                }
+            }
+        }
+        guard status == 0 else {
+            throw SteamDepotManifestError.invalidChunk("VZip LZMA decompression failed (code \(status))")
+        }
+        guard crc32(output) == expectedCRC else {
+            throw SteamDepotManifestError.invalidChunk("VZip CRC32 verification failed")
         }
         return output
     }

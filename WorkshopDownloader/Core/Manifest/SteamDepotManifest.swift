@@ -371,7 +371,7 @@ private struct LittleEndianReader {
 
     mutating func readSection(maximumSize: Int) throws -> [UInt8] {
         let rawLength = try readUInt32()
-        guard rawLength <= UInt32(Int.max) else {
+        guard UInt64(rawLength) <= UInt64(Int.max) else {
             throw SteamDepotManifestError.sectionTooLarge(Int.max)
         }
         let length = Int(rawLength)

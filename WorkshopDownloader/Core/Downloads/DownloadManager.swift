@@ -156,7 +156,7 @@ struct DownloadManager {
 
             try Task.checkCancellation()
             try fileManager.moveItem(at: temporaryURL, to: destinationURL)
-            progress?(.init(
+            await progress?(.init(
                 phase: .completed,
                 completedUnits: 1,
                 totalUnits: 1

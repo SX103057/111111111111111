@@ -681,3 +681,13 @@
 - Further review found that each file had a 256 MiB cap and unique decoded chunks had a 512 MiB cap, but a manifest with many individually valid files could still request a much larger aggregate output. Added checked aggregate output-size accounting with a default 512 MiB cap, performed before chunk downloads, plus acceptance/rejection smoke tests. Commit `90b7cf2ff8ba66e12c103ddab4fc55045137cb09`.
 - Actions run 127 / ID `46755053346` is queued to validate this aggregate output budget change. Do not claim it is validated until it completes.
 - PR #2 remains Draft and unmerged. Physical-device install/runtime, domestic-network direct-connect, broader UGC samples, VZd/VSZd delta support and device disk/memory profiling remain open.
+
+
+### 10.52 Run 127 success — aggregate output budget validated (2026-12-02)
+
+- Actions run 46755053346 / run number 127: https://github.com/SX103057/111111111111111/actions/runs/46755053346; job 143028234396; completed success against code SHA `90b7cf2ff8ba66e12c103ddab4fc55045137cb09`.
+- Xcode 26.6 generic iOS arm64 Release build succeeded. All 28 smoke tests passed; the aggregate output budget acceptance/rejection assertions run inside the disk-backed writer smoke test. Local HTTP progress/cancel/404/bounded-response checks passed.
+- Live Steam checks passed: content-server directory, 10/10 public PICS AppInfo lookups (all returned workshopdepot equal to AppID; this is a finite sample), anonymous CM authorization, manifest request code, manifest fetch/parse, 32-byte depot key, VZstd chunk decode (4,678 bytes; Adler32 `7FAA0C8E`), and full one-file UGC depot download with file assembly, SHA-1 verification and staged write.
+- Unsigned IPA artifact ID `15544319030`, 550,612 bytes; uploaded artifact archive SHA-256 `8727ae3af686209e596e75f41612b9ee2f1ebe7eea5c60c8419d8ef574a35a8d`; expires `2026-12-08T22:11:55Z`. Artifact: https://github.com/SX103057/111111111111111/actions/runs/46755053346/artifacts/15544319030. It is unsigned and has not been installed/tested on a physical iPad.
+- Aggregate regular-file output is now capped at 512 MiB by default, with each file capped at 256 MiB; checked UInt64 accounting rejects an oversized manifest before chunk downloads begin.
+- PR #2 remains Draft and unmerged. Physical-device install/runtime, domestic-network direct-connect, wider real UGC coverage, VZd/VSZd delta formats, and device disk/memory profiling remain outstanding.

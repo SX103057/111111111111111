@@ -277,3 +277,5 @@
 - 已在提交 `5b0fcd0fbdf8693086288d14dea2878be6efb401` 修复：fixture buffer 改为 `[UInt8]`，调用 `decompressVZstd` 时显式包装为 `Data`。
 - 新代码提交触发的 CI 尚待检查。下一步检查新 run 的 Xcode build、standalone compile、16 tests、在线 VZstd probe 和 IPA artifact。若测试继续失败，按编译器/运行时具体日志处理。
 - 重要：截至此记录，VZstd 的实现已写入，但还没有通过 smoke tests，更没有通过真实在线 chunk 解压与 Adler32 校验；没有当前 HEAD 的 IPA。
+
+- 后续确认：修复提交 `5b0fcd0...` 触发 Actions run `46592506839`（https://github.com/SX103057/111111111111111/actions/runs/46592506839）。截至 2026-12-01 06:43 UTC，job 仍在执行 Xcode generic iOS build，测试、live probes、IPA 均未开始；当前没有可供验证的新结果。

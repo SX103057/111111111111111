@@ -817,8 +817,24 @@ enum ManifestParserSmokeTests {
                     } else {
                         print("LIVE CHUNK skipped: parsed manifest has no chunks")
                     }
+
+                    let liveOutputDirectory = FileManager.default.temporaryDirectory
+                        .appendingPathComponent("WorkshopLiveDepot-\\(UUID().uuidString)", isDirectory: true)
+                    defer { try? FileManager.default.removeItem(at: liveOutputDirectory) }
+                    do {
+                        let savedFiles = try await cdnClient.downloadAndSaveDepot(
+                            appID: consumerAppID,
+                            depotID: consumerAppID,
+                            manifestID: manifestID,
+                            to: liveOutputDirectory,
+                            cmClient: SteamCMAnonymousClient()
+                        )
+                        print("LIVE WORKSHOP full depot download + chunk decode + file assembly + SHA-1 + staged write succeeded: files=\\(savedFiles.count)")
+                    } catch {
+                        print("LIVE WORKSHOP full depot download failed: \\(error.localizedDescription)")
+                    }
                 } catch {
-                    print("LIVE MANIFEST authenticated fetch failed: \(error.localizedDescription)")
+                    print("LIVE MANIFEST authenticated fetch failed: \\(error.localizedDescription)")
                 }
             } catch let error as SteamCMProtocolError {
                 switch error {

@@ -363,3 +363,10 @@ Configured upper bounds remain 64 MiB per downloaded/decoded chunk, 512 MiB tota
 - The first disk-backed pipeline version was then reviewed and a non-unique temporary spool directory caused by escaped Swift interpolation was corrected. The per-file size-limit calculation was also made overflow-safe.
 - Added regression coverage for symlinked chunk-store entries and cancellation cleanup. These follow-up changes are being validated in Actions run 126; until it completes, treat them as committed but not yet CI-verified.
 - The run 122 IPA is unsigned and predates those follow-up fixes; it has not been installed or tested on a physical iPad.
+
+
+## Run 126 and aggregate output budget follow-up
+
+Run 126 passed the generic iOS arm64 Release build, 28 smoke tests, local HTTP integration checks, live Steam directory/PICS/anonymous-CM probes, and the public one-file UGC sample through VZstd decoding, SHA-1 verification and staged disk write. Its unsigned IPA artifact is `15545296303` (550,423 bytes; SHA-256 `eb60c089034be8d7183f66e863342b59968f9ce73d4eb2dff9ae6825df351555`). It is not signed or physically installed.
+
+A follow-up now caps aggregate output across all manifest files at 512 MiB using checked UInt64 arithmetic before downloading chunks. Per-file cap remains 256 MiB. Regression tests cover accepted and rejected aggregate totals. This change is committed as `90b7cf2ff8ba66e12c103ddab4fc55045137cb09`; Actions run 127 is queued and must pass before this change is considered validated.

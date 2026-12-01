@@ -460,3 +460,11 @@
 - Current final code HEAD: `4f9eac38ae4104f19a306d69a2f040be006564d4`. CI run `46650496806` (run 79) was queued as of this record; earlier intermediary pushes were cancelled by the workflow's `cancel-in-progress` concurrency policy. Do not claim this direct-download extension has passed CI until run 79 or an equivalent final-HEAD run completes.
 - Known limitations: direct progress is based on URLSession delegate byte counts; if the server does not supply expected bytes, the UI shows received bytes without a percentage. UGC progress remains chunk-count based, not per-byte. Pause/resume, persistent queue, retry policy and physical-device tests are not implemented.
 - Next: validate the final HEAD CI; fix compilation or test failures based on logs. If CI passes, proceed to queue design only after adding physical-device coverage for direct and UGC cancellation behavior.
+
+
+### 10.28 CI compile failure and URLSession delegate conformance fix（2026-12-01 12:59 UTC）
+
+- Final direct-download CI run `46650496806` failed during Xcode Release module emission. Exact compiler error: `DownloadProgressDelegate` did not conform to `URLSessionDownloadDelegate`, because the protocol also requires `urlSession(_:downloadTask:didFinishDownloadingTo:)`.
+- This was a compile-time protocol conformance issue, not a failure in the download progress logic or Steam network probe; subsequent CI stages were skipped.
+- Fixed by implementing the required `didFinishDownloadingTo` callback in `DownloadProgressDelegate`. The callback intentionally does not move the temp file because the async `URLSession.download(for:delegate:)` result path owns the temporary-file handling.
+- Fix commit: `d805bc2705086a266d09a87a05b3b563618554ad`. CI run `46651761371` is queued; do not claim the fix passed until that run completes.

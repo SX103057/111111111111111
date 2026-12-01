@@ -1,5 +1,0 @@
-module libzstd [system] {
-    header "zstd.h"
-    link "zstd"
-    export *
-}

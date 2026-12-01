@@ -117,6 +117,56 @@ enum SteamContentDirectoryError: LocalizedError {
     }
 }
 
+enum SteamDepotDownloadPhase: Sendable {
+    case requestingManifestAuthorization
+    case downloadingManifest
+    case requestingDepotKey
+    case decryptingManifest
+    case downloadingChunks
+    case assemblingFiles
+    case completed
+
+    var title: String {
+        switch self {
+        case .requestingManifestAuthorization: return "正在请求 Steam 下载授权"
+        case .downloadingManifest: return "正在获取下载清单"
+        case .requestingDepotKey: return "正在请求内容解密密钥"
+        case .decryptingManifest: return "正在处理文件清单"
+        case .downloadingChunks: return "正在下载并校验数据块"
+        case .assemblingFiles: return "正在组装文件并验证 SHA-1"
+        case .completed: return "下载完成"
+        }
+    }
+}
+
+struct SteamDepotDownloadProgress: Sendable {
+    let phase: SteamDepotDownloadPhase
+    let completedUnits: Int
+    let totalUnits: Int
+
+    var fractionCompleted: Double? {
+        guard totalUnits > 0 else {
+            return phase == .completed ? 1 : nil
+        }
+        return min(1, max(0, Double(completedUnits) / Double(totalUnits)))
+    }
+
+    var detail: String {
+        switch phase {
+        case .downloadingChunks:
+            return totalUnits > 0
+                ? "已完成 \(completedUnits) / \(totalUnits) 个数据块"
+                : "清单中没有需要下载的数据块"
+        case .assemblingFiles:
+            return "正在安全组装文件，写入前会校验文件完整性"
+        case .completed:
+            return "所有文件已完成校验并保存"
+        default:
+            return phase.title
+        }
+    }
+}
+
 /// Queries Steam's public SteamPipe content-server directory and constructs
 /// candidate URLs for public manifest retrieval.
 ///
@@ -587,23 +637,30 @@ extension SteamContentDirectoryClient {
         to outputDirectory: URL,
         cmClient: SteamCMAnonymousClient = SteamCMAnonymousClient(),
         maximumTotalDecodedBytes: UInt64 = 512 * 1024 * 1024,
-        maximumChunkBytes: Int = 64 * 1024 * 1024
+        maximumChunkBytes: Int = 64 * 1024 * 1024,
+        progress: (@MainActor @Sendable (SteamDepotDownloadProgress) -> Void)? = nil
     ) async throws -> [URL] {
         guard maximumTotalDecodedBytes > 0, maximumChunkBytes > 0 else {
             throw SteamContentDirectoryError.invalidRequest
         }
 
+        try Task.checkCancellation()
+        await progress?(.init(phase: .requestingManifestAuthorization, completedUnits: 0, totalUnits: 0))
         let requestCode = try await cmClient.requestManifestRequestCode(
             appID: appID,
             depotID: depotID,
             manifestID: manifestID
         )
+
+        try Task.checkCancellation()
+        await progress?(.init(phase: .downloadingManifest, completedUnits: 0, totalUnits: 0))
         let downloadedManifest = try await downloadAndParseManifest(
             appID: appID,
             depotID: depotID,
             manifestID: manifestID,
             requestCode: requestCode,
             cdnAuthTokenProvider: { host in
+                try Task.checkCancellation()
                 let token = try await cmClient.requestCDNAuthToken(
                     appID: appID,
                     depotID: depotID,
@@ -613,14 +670,20 @@ extension SteamContentDirectoryClient {
             }
         )
 
+        try Task.checkCancellation()
+        await progress?(.init(phase: .requestingDepotKey, completedUnits: 0, totalUnits: 0))
         let depotKey = try await cmClient.requestDepotDecryptionKey(
             appID: appID,
             depotID: depotID
         )
+
+        try Task.checkCancellation()
+        await progress?(.init(phase: .decryptingManifest, completedUnits: 0, totalUnits: 0))
         let manifest = try downloadedManifest.decryptingFilenames(using: depotKey)
 
         var totalDecodedBytes: UInt64 = 0
         for chunk in manifest.uniqueChunks {
+            try Task.checkCancellation()
             let (next, overflow) = totalDecodedBytes.addingReportingOverflow(UInt64(chunk.uncompressedLength))
             guard !overflow, next <= maximumTotalDecodedBytes else {
                 throw SteamDepotManifestError.sectionTooLarge(
@@ -632,13 +695,20 @@ extension SteamContentDirectoryClient {
 
         var decodedChunks: [Data: Data] = [:]
         decodedChunks.reserveCapacity(manifest.uniqueChunks.count)
+        await progress?(.init(
+            phase: .downloadingChunks,
+            completedUnits: 0,
+            totalUnits: manifest.uniqueChunks.count
+        ))
 
-        for chunk in manifest.uniqueChunks {
+        for (index, chunk) in manifest.uniqueChunks.enumerated() {
+            try Task.checkCancellation()
             let encrypted = try await downloadChunkPayload(
                 appID: appID,
                 depotID: depotID,
                 chunkIDHex: chunk.idHex,
                 cdnAuthTokenProvider: { host in
+                    try Task.checkCancellation()
                     let token = try await cmClient.requestCDNAuthToken(
                         appID: appID,
                         depotID: depotID,
@@ -648,6 +718,8 @@ extension SteamContentDirectoryClient {
                 },
                 maximumChunkBytes: maximumChunkBytes
             )
+
+            try Task.checkCancellation()
             let decoded = try SteamDepotChunkProcessor.decode(
                 encrypted,
                 depotKey: depotKey,
@@ -655,15 +727,32 @@ extension SteamContentDirectoryClient {
                 maximumOutputBytes: maximumChunkBytes
             )
             decodedChunks[chunk.id] = decoded.data
+            await progress?(.init(
+                phase: .downloadingChunks,
+                completedUnits: index + 1,
+                totalUnits: manifest.uniqueChunks.count
+            ))
         }
 
-        // The key is intentionally scoped to this operation and never persisted or logged.
-        // Stage all verified files first; publish them together with rollback on move failure.
-        return try SteamDepotFileWriter.writeAll(
+        // Check cancellation before entering the synchronous staging/publish operation.
+        try Task.checkCancellation()
+        await progress?(.init(
+            phase: .assemblingFiles,
+            completedUnits: 0,
+            totalUnits: manifest.files.count
+        ))
+        let savedURLs = try SteamDepotFileWriter.writeAll(
             files: manifest.files,
             decodedChunks: decodedChunks,
             to: outputDirectory,
             maximumFileBytes: min(maximumChunkBytes * 4, 256 * 1024 * 1024)
         )
+        await progress?(.init(
+            phase: .completed,
+            completedUnits: savedURLs.count,
+            totalUnits: savedURLs.count
+        ))
+        // The key is intentionally scoped to this operation and never persisted or logged.
+        return savedURLs
     }
 }

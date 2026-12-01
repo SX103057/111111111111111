@@ -6,6 +6,7 @@ struct ContentView: View {
     @State private var itemDetails: SteamWorkshopItemDetails?
     @State private var statusMessage: String?
     @State private var downloadedURL: URL?
+    @State private var downloadedDepotURLs: [URL] = []
     @State private var isLookingUp = false
     @State private var isDownloading = false
 
@@ -129,8 +130,26 @@ struct ContentView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(isDownloading || isLookingUp)
+            } else if item.manifestID != nil, item.consumerAppID != nil {
+                Button {
+                    Task { await downloadWorkshopDepot(item) }
+                } label: {
+                    HStack {
+                        if isDownloading {
+                            ProgressView()
+                                .tint(.white)
+                        }
+                        Text(isDownloading ? "正在下载工坊内容" : "下载工坊内容")
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(isDownloading || isLookingUp)
+                Text("通过 Steam 官方匿名内容服务获取公开内容；如果 Steam 不授予访问权限，下载会停止。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             } else if item.hcontentFile != nil {
-                Label("该条目使用 Steam UGC 清单/CDN 路径，当前版本尚未实现这条下载链路。", systemImage: "info.circle")
+                Label("Steam 返回了 UGC 标识，但 consumer_app_id 或 manifest ID 无效，暂不能下载。", systemImage: "info.circle")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {
@@ -146,7 +165,33 @@ struct ContentView: View {
 
     private var downloadsContent: some View {
         Group {
-            if let downloadedURL {
+            if !downloadedDepotURLs.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 36))
+                        .foregroundStyle(.green)
+                        .frame(maxWidth: .infinity)
+
+                    Text("工坊内容已保存")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+
+                    Text("共保存 \\(downloadedDepotURLs.count) 个文件")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+
+                    ForEach(downloadedDepotURLs, id: \\.path) { url in
+                        Text(url.lastPathComponent)
+                            .font(.footnote)
+                            .textSelection(.enabled)
+                    }
+
+                    Text("可在“文件”App → 我的 iPad → WorkshopDownloader → Documents → Downloads 中查看。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .padding()
+            } else if let downloadedURL {
                 VStack(spacing: 14) {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 40))
@@ -181,7 +226,7 @@ struct ContentView: View {
             Section("数据源") {
                 LabeledContent("Steam 公开条目详情", value: "已接入（手动 ID）")
                 LabeledContent("Steam file_url 直链", value: "已接入")
-                LabeledContent("Steam UGC 清单/CDN", value: "待实现")
+                LabeledContent("Steam UGC 清单/CDN", value: "已接入（公开内容测试）")
                 LabeledContent("补给站", value: "待核实接入")
             }
 
@@ -198,6 +243,7 @@ struct ContentView: View {
         isLookingUp = true
         itemDetails = nil
         downloadedURL = nil
+        downloadedDepotURLs = []
         statusMessage = nil
         defer { isLookingUp = false }
 
@@ -213,6 +259,57 @@ struct ContentView: View {
     }
 
     @MainActor
+    private func downloadWorkshopDepot(_ item: SteamWorkshopItemDetails) async {
+        guard let consumerAppID = item.consumerAppID,
+              let manifestID = item.manifestID else {
+            statusMessage = "Steam 返回的 UGC 标识不完整，无法开始下载。"
+            return
+        }
+
+        isDownloading = true
+        statusMessage = nil
+        downloadedURL = nil
+        downloadedDepotURLs = []
+        defer { isDownloading = false }
+
+        do {
+            let documentsDirectory = try FileManager.default.url(
+                for: .documentDirectory,
+                in: .userDomainMask,
+                appropriateFor: nil,
+                create: true
+            )
+            let downloadsDirectory = documentsDirectory.appendingPathComponent("Downloads", isDirectory: true)
+            try FileManager.default.createDirectory(
+                at: downloadsDirectory,
+                withIntermediateDirectories: true
+            )
+
+            var itemDirectory = downloadsDirectory.appendingPathComponent(
+                "Workshop-\\(item.publishedFileID)",
+                isDirectory: true
+            )
+            if FileManager.default.fileExists(atPath: itemDirectory.path) {
+                itemDirectory = downloadsDirectory.appendingPathComponent(
+                    "Workshop-\\(item.publishedFileID)-\\(UUID().uuidString)",
+                    isDirectory: true
+                )
+            }
+
+            let urls = try await SteamContentDirectoryClient().downloadAndSaveDepot(
+                appID: consumerAppID,
+                depotID: consumerAppID,
+                manifestID: manifestID,
+                to: itemDirectory
+            )
+            downloadedDepotURLs = urls
+            statusMessage = "SteamPipe 下载完成，已保存 \\(urls.count) 个文件。"
+        } catch {
+            statusMessage = "SteamPipe 下载失败：\\(error.localizedDescription)"
+        }
+    }
+
+    @MainActor
     private func downloadItem(_ item: SteamWorkshopItemDetails) async {
         guard let remoteURL = item.fileURL else { return }
 
@@ -221,6 +318,7 @@ struct ContentView: View {
         defer { isDownloading = false }
 
         do {
+            downloadedDepotURLs = []
             downloadedURL = try await downloadManager.download(
                 from: remoteURL,
                 suggestedFileName: item.fileName

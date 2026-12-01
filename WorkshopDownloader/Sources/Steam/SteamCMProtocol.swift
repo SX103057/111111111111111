@@ -429,14 +429,6 @@ enum SteamCMPacketCodec {
         return packets
     }
 
-    private static func readUInt32LE(_ data: Data, at offset: Int) -> UInt32 {
-        var value: UInt32 = 0
-        for index in 0..<4 {
-            value |= UInt32(data[offset + index]) << (index * 8)
-        }
-        return value
-    }
-
     private static func appendUInt32LE(_ value: UInt32, to data: inout Data) {
         for index in 0..<4 {
             data.append(UInt8((value >> (index * 8)) & 0xFF))

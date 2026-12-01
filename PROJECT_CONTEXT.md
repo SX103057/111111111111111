@@ -364,10 +364,10 @@
 - 提交 `965d5704aead07f22d4baa97d3da389c03d5a2dc` 在 `SteamContentDirectoryClient.swift` 增加 `downloadAndSaveDepot`。
 - 编排步骤：CM 获取 manifest request code → 下载/解包/解析 manifest → 检查 manifest/depot ID → 拒绝尚未支持的 encrypted filenames → 对唯一 chunk 总解码量做预算 → CM 获取 depot key → 按 manifest chunk ID 下载 CDN chunk（401/403 时只通过官方 CM token provider 请求 token）→ AES/格式解压/长度/Adler32 验证 → 每个 manifest 文件组装并校验 SHA-1 → 安全写入输出目录。
 - Depot key 仅保存在本次函数调用的局部变量，不写入文件或日志。遇到授权拒绝不会尝试绕过。
-- 该 API 要求调用者提供明确的 `appID`、`depotID`、`manifestID`。**不能把 `hcontent_file` 字符串直接当作 depotID 或 manifestID**；SteamWorkshopItemDetails 目前尚无可靠 depot/manifest 映射，所以此方法尚未接入 UI。
+- 该 API 要求调用者提供明确的 `appID`、`depotID`、`manifestID`。`hcontent_file` 是 Workshop 内容对应的 manifest ID（需解析为 UInt64）；`consumer_app_id` 提供该条目所属 consumer app。ValvePython/steam 的 get_manifest_for_workshop_item 参考实现以 consumer_appid 同时作为 appID/depotID，并以 hcontent_file 作为 manifestID。实际项目仍应先验证 API 返回字段与 Steam 授权结果，不能把 hcontent_file 当作 depotID。
 - 限制：只支持当前已实现的 raw/VZip/VZstd/单文件 ZIP chunk；VZd/VSZd delta 和加密文件名仍拒绝/不支持。chunk 请求目前顺序执行，所有解码 chunk 暂存内存；默认总解码 chunk 预算 512 MiB、单 chunk 64 MiB、单文件写入上限 256 MiB。manifest/chunk HTTP 响应仍由 URLSession 一次性载入后才检查大小，不是严格 streaming 限制。
 - 写入多个文件不是整体事务：如果后续文件写入失败，之前已完成的文件可能留在输出目录；后续需要增加临时 staging 目录和整体提交/回滚策略。
-- CI run `46599096661` 对应提交 `965d570...`，截至本记录时仍在 Xcode build 阶段，测试/在线 probe/IPA 尚未完成。结果以 Actions 实际结论为准。
+- CI run `46599096661` 对应提交 `965d570...` 已成功：Release build、现有 smoke tests、Steam directory/anonymous CM 探测和 unsigned IPA 打包上传全部完成。
 - 下一步：检查 run `46599096661`。若编译失败，先修复；若通过，新增对 orchestration 的 mock/injected-client 测试，再处理事务式目录写入与 UI 需要的可靠 depot/manifest 标识来源。
 
 
@@ -381,3 +381,13 @@
 - CI run 对应当前 HEAD 尚待核实。不要将测试预期数量或 staging writer 标为已验证，直到查看 HEAD 对应 Actions 结果。
 - 事务语义边界：这不是文件系统层面的单次原子目录替换；文件会在 commit 阶段逐个 move，若 move 失败会尽力回滚已发布文件。回滚后可能残留已创建的空父目录；进程被强制终止/设备断电也无法保证回滚。输出根目录必须是 app-owned 目录。
 - 下一步：检查 HEAD `84aec5c...` 的 CI。若编译/测试失败，按日志修复；若通过，继续解决 Steam Workshop details 与 depot/manifest ID 的可靠关联，避免把 `hcontent_file` 错当作 depot/manifest ID，并设计真实可调用的单 depot UI流程。
+
+
+### 10.21 Transactional writer CI passed; Workshop ID mapping correction（2026-12-01 07:45 UTC）
+
+- 当前代码 HEAD：84aec5cdab79d967411ecd93317b61c18a6816e5；本次上下文文档 commit：2033748735f244cb790897ff1dc178994d854310。
+- HEAD Actions run 46600542229 成功：https://github.com/SX103057/111111111111111/actions/runs/46600542229。Xcode Release build 成功；23 项 smoke tests 通过（包含 multi-file staging rollback test）；Steam content-server directory live probe 成功（appID 570，10 个 SteamCache 节点，HTTPS mandatory）；匿名 CM Logon、manifest request code、真实 manifest 下载/解析、真实 chunk 下载、depot key 授权、AES→VZstd decode、长度/CRC32/Adler32 校验成功；unsigned IPA 打包上传成功。
+- 该真实在线样本 AppID=646570 / PublishedFileID=3677098410：API 返回 consumer_app_id、hcontent_file；CM 授权成功；manifest 1 file/1 unique chunk；chunk 4048 bytes，解密解压为 4678 bytes，Adler32 7FAA0C8E。仍未通过新 downloadAndSaveDepot API 做真正的“下载→组装→SHA-1→写盘”端到端执行；当前 probe 只验证到 chunk decode。
+- 新 unsigned IPA artifact：ID 15463836726，链接 https://github.com/SX103057/111111111111111/actions/runs/46600542229/artifacts/15463836726，artifact ZIP 473,486 bytes，SHA-256 ddfad76315a7612e9367eb7fd25035f384b121e14bbde1b86a65d2002fafce4c，有效期至 2026-12-08T07:44:28Z。未签名，不可直接视作已签名可安装 App。
+- 修正早期误判：hcontent_file 不是 depotID，但它确实是 Workshop item 对应的 manifest ID。ValvePython/steam 的 get_manifest_for_workshop_item 参考实现使用 consumer_appid 作为 appID 与 depotID，并将 hcontent_file 转成 manifest ID 传给 get_manifest_request_code / get_manifest。引用代码：https://github.com/ValvePython/steam/blob/master/steam/client/cdn.py。另一公开 Go 实现说明 Workshop depot ID 可能来自 AppInfo 的 WorkshopDepotID，缺省才回退 appID；因此更稳妥的后续实现应先用 consumer_app_id + hcontent_file 按已验证的公开路径尝试，若 Steam 拒绝则明确失败，不得猜测或绕过。
+- 下一步：在 SteamWorkshopClient 解析 consumer_app_id 为 UInt32，并保留数字 hcontent_file 为 UInt64 manifest ID；将该映射与现有真实样本探测一致化，再把 SteamPipe 单 depot 下载接入 UI。UI 显示文件下载结果前，必须确保调用端拿到完整 writeAll 结果。保留匿名授权拒绝即停止的策略。

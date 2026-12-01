@@ -504,3 +504,14 @@
 - Earlier intermediate runs 87–89 were superseded and canceled by subsequent pushes; run 90 contains the complete test harness and workflow step.
 - Next after run 90: fix any compile/runtime failure from exact logs; if passed, direct-download progress and cancellation have macOS-host HTTP integration coverage. Physical iPad testing remains outstanding. Then review UI progress phase ordering and error messages before starting queue/resume work.
 
+### 10.33 Direct-download local HTTP integration tests passed; CI and unsigned IPA succeeded（2026-12-01 13:44 UTC）
+
+- Workflow run `46659068024` (run 90), HEAD `05da62da781b7e9d46f893572fe8e94e65a61662`, completed successfully: https://github.com/SX103057/111111111111111/actions/runs/46659068024.
+- Xcode Release build succeeded; all 25 existing parser/protocol/file-writer/progress-model smoke tests passed. The new local HTTP integration step also passed.
+- Direct download success probe used a loopback HTTP server and a deterministic 2 MiB fixture. It verified exact response bytes (`2,097,152`), safe `Documents/Downloads` destination, byte-progress callback >0, Content-Length reporting, progress reaching the full expected byte count, and completion status. Log: `DIRECT DOWNLOAD progress + payload verification succeeded: bytes=2097152`.
+- Cancellation probe used a slow 64 MiB local HTTP response. It verified bytes were received before cancellation, canceled the transfer, accepted the cancellation result, and confirmed no partial final file was published. Log: `DIRECT DOWNLOAD cancellation + no-partial-file verification succeeded`.
+- Live Steam content-server directory and anonymous CM/manifest/depot-key probe passed. The known public sample (AppID/consumerAppID 646570, PublishedFileID 3677098410) again completed full depot download, chunk decoding, file assembly, SHA-1 verification, and staged write (`files=1`). This is still one known public sample, not broad compatibility proof.
+- Unsigned IPA artifact ID `15492848100`, run URL https://github.com/SX103057/111111111111111/actions/runs/46659068024/artifacts/15492848100; archive size 513756 bytes; SHA-256 `5fbb8d0036cd89108da590cd4cae26f16e4d972b9b77aa10498efa20f55650f0`; expires 2026-12-08T13:43:33Z. It is unsigned and has not been installed/tested on a physical iPad.
+- Direct `file_url` path now has macOS loopback integration coverage for progress, exact payload, destination path, and cancellation cleanup. Physical iPad runtime testing remains outstanding.
+- Next priority: audit progress event ordering and user-facing state transitions in `ContentView.swift`; then consider queue/persistence. Do not implement resumability as universal: direct URLSession downloads can use resume data when supported, while SteamPipe UGC needs separate chunk checkpointing.
+

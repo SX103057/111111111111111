@@ -538,7 +538,12 @@ struct SteamCMAnonymousClient: Sendable {
         request.httpMethod = "GET"
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await SteamContentDirectoryClient.boundedResponse(
+            for: request,
+            using: .shared,
+            maximumBytes: 512 * 1024,
+            tooLarge: SteamCMProtocolError.directoryResponseTooLarge
+        )
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw SteamCMProtocolError.noCMServers
         }

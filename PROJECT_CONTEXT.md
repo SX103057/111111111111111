@@ -606,3 +606,10 @@
 - 新测试通过前不得更新为已验证；run 106 完成后检查完整步骤、日志、artifact。
 - PR #2 随分支更新自动包含该提交；仍保持 draft、未合并。
 
+### 10.44 Run 106 retry succeeded; expanded PICS multi-AppID probe queued（2026-12-02）
+- Actions run 106（`46733318684`）第 2 次尝试成功，Job `142961293153` 全部步骤成功。27 项 smoke tests、2 MiB direct-download progress、取消后无半成品、HTTP 404 清理、Steam directory、单 AppID PICS、匿名 CM/manifest/depot-key/VZstd/file assembly/SHA-1/staged write，以及 unsigned IPA packaging/upload 均成功。
+- Run 106 unsigned IPA artifact：ID `15534939392`，539,829 bytes，SHA-256 `68852eaa021c6f5cdad3d3a2d810a265e97ae13a9aacba76dc73c562bec14796`，expires `2026-12-08T20:31:19Z`。Unsigned only; no physical-device install.
+- Strict PICS parser tests were present in the tested branch: `common.workshopdepot` is ignored; nested `depots.workshopdepot` object is rejected; duplicate key, invalid UTF-8, embedded NUL, and token-flood inputs are rejected. The 27-test count includes the AppInfo/PICS fixtures.
+- Expanded the non-blocking live PICS diagnostic probe from only AppID 646570 to public app IDs [570, 730, 440, 4000, 646570]. It reports whether each returned workshopdepot equals or differs from the appID, and reports unavailable/denied results without guessing or bypassing access controls. Increased only this diagnostic step timeout to 8 minutes.
+- Code commit `0743befcc7b6c110e440042ac530acff9f8f66ea`; workflow timeout commit / branch head `e051ac43f2306e4022717277fa36e54891913f36`. CI run `46739309746` is pending for the final head; immediately preceding run `46739301733` was cancelled by concurrency when the workflow file update arrived. Do not interpret that cancelled attempt as a test failure.
+- PR #2 remains open Draft and unmerged. Physical iPad install, real domestic-network test, broader UGC sample coverage, and VZd/VSZd support remain outstanding.

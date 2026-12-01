@@ -271,6 +271,7 @@ struct SteamContentDirectoryClient {
         cdnAuthTokenProvider: ((String) async throws -> String)? = nil,
         maximumUncompressedManifestBytes: Int = 64 * 1024 * 1024
     ) async throws -> SteamDepotManifest {
+        try Task.checkCancellation()
         let archive = try await downloadManifestPayload(
             appID: appID,
             depotID: depotID,
@@ -278,6 +279,7 @@ struct SteamContentDirectoryClient {
             requestCode: requestCode,
             cdnAuthTokenProvider: cdnAuthTokenProvider
         )
+        try Task.checkCancellation()
         let payload = try SteamDepotManifestArchive.extractSinglePayload(
             archive,
             maximumUncompressedBytes: maximumUncompressedManifestBytes
@@ -303,6 +305,7 @@ struct SteamContentDirectoryClient {
         var lastAuthProviderError: Error?
 
         for server in servers {
+            try Task.checkCancellation()
             let urls = Self.manifestCandidateURLs(
                 server: server,
                 depotID: depotID,
@@ -312,6 +315,7 @@ struct SteamContentDirectoryClient {
             var authTokenRequested = false
 
             for url in urls {
+                try Task.checkCancellation()
                 do {
                     let (data, response) = try await session.data(for: Self.manifestRequest(url))
                     guard let httpResponse = response as? HTTPURLResponse else {
@@ -357,6 +361,7 @@ struct SteamContentDirectoryClient {
                         }
 
                         for authenticatedURL in authenticatedURLs {
+                            try Task.checkCancellation()
                             do {
                                 let (authenticatedData, authenticatedResponse) = try await session.data(
                                     for: Self.manifestRequest(authenticatedURL)
@@ -378,16 +383,19 @@ struct SteamContentDirectoryClient {
                             } catch let error as SteamContentDirectoryError {
                                 throw error
                             } catch {
+                                if Task.isCancelled { throw CancellationError() }
                                 lastTransportError = error
                             }
                         }
                     } catch {
+                        if Task.isCancelled { throw CancellationError() }
                         // Do not log or retain the token. Only retain the provider error.
                         lastAuthProviderError = error
                     }
                 } catch let error as SteamContentDirectoryError {
                     throw error
                 } catch {
+                    if Task.isCancelled { throw CancellationError() }
                     lastTransportError = error
                 }
             }
@@ -424,6 +432,7 @@ struct SteamContentDirectoryClient {
             throw SteamContentDirectoryError.invalidRequest
         }
 
+        try Task.checkCancellation()
         let servers = try await loadServers(for: appID)
         var sawAuthorizationFailure = false
         var lastHTTPStatus: Int?
@@ -431,12 +440,14 @@ struct SteamContentDirectoryClient {
         var lastAuthProviderError: Error?
 
         for server in servers {
+            try Task.checkCancellation()
             var authTokenRequested = false
             for url in Self.chunkCandidateURLs(
                 server: server,
                 depotID: depotID,
                 chunkIDHex: chunkIDHex
             ) {
+                try Task.checkCancellation()
                 do {
                     let (data, response) = try await session.data(for: Self.resourceRequest(url))
                     guard let http = response as? HTTPURLResponse else {
@@ -472,6 +483,7 @@ struct SteamContentDirectoryClient {
                         }
 
                         for authenticatedURL in authenticatedURLs {
+                            try Task.checkCancellation()
                             do {
                                 let (authenticatedData, authenticatedResponse) = try await session.data(
                                     for: Self.resourceRequest(authenticatedURL)
@@ -493,15 +505,18 @@ struct SteamContentDirectoryClient {
                             } catch let error as SteamContentDirectoryError {
                                 throw error
                             } catch {
+                                if Task.isCancelled { throw CancellationError() }
                                 lastTransportError = error
                             }
                         }
                     } catch {
+                        if Task.isCancelled { throw CancellationError() }
                         lastAuthProviderError = error
                     }
                 } catch let error as SteamContentDirectoryError {
                     throw error
                 } catch {
+                    if Task.isCancelled { throw CancellationError() }
                     lastTransportError = error
                 }
             }

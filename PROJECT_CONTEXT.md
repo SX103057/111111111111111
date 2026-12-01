@@ -576,3 +576,14 @@
 - 当前分叉的 8 个主分支提交包括直接下载 continuation race 修复、HTTP 404 fixture/test、workflow 变更以及上下文文档更新；feature branch 已独立带入部分同类变更，但还没有吸收 main 的全部提交。不能只凭两边 CI 各自通过就认为合并后的树通过。
 - 已修订 README：此前 README 状态落后，错误地把 VZstd、完整文件组装和 PICS 实现描述为未完成或未验证。新 README 明确区分 main 与 PR feature 状态、单样本验证范围、unsigned IPA 和实机测试缺口。
 - 下一步首要工作：建立基于当前 main 的整合分支，采用三方合并方式保留 main 的 direct-download continuation/HTTP 404 改动及 feature 的 PICS parser/UI wiring；重新跑 Release、27+ smoke、direct HTTP probes、PICS probe 和 full UGC probe。合并后 CI 成功才可合并 PR。随后再扩展不同 AppID 的 PICS 映射覆盖，不急于开始下载队列。
+
+
+### 10.41 基于当前 main 的整合分支 CI 成功（2026-12-02）
+
+- 整合分支：`feat/pics-workshop-depot-integrated`，测试 HEAD `02037ef02f31bd60f4998df702b7aa51c3509854`；基于当时最新 main 创建，当前尚未合并回 main。
+- Actions run 105：<https://github.com/SX103057/111111111111111/actions/runs/46722323778>，第三次尝试（attempt 3）于 2026-12-01 19:50:32 UTC 完成，overall success。前两次尝试因 macOS runner 未分配而 cancelled，第三次获得 runner 后完整执行；不能将前两次取消归因于代码错误。
+- Job `142933378571` 所有步骤成功：Xcode 26.6 generic iOS arm64 Release build；27 项 smoke tests；本地 HTTP direct-download progress/cancellation/404 integration；Steam live directory；公开 PICS AppInfo；匿名 CM/manifest/depot-key/chunk；unsigned IPA packaging/upload。
+- 测试日志明确显示：27 smoke tests passed；PICS AppID 646570 -> workshopdepot=646570；匿名 CM LogonResponse accepted；manifest HTTP 458 bytes 并解析出 1 file/1 chunk；Steam 返回 32-byte depot key（密钥未记录）；chunk decode encoding=vzstd，4678 bytes，Adler32 `7FAA0C8E`；完整 depot download + file assembly + SHA-1 + staged write 成功（files=1）。
+- 新 unsigned IPA artifact ID `15531712998`，artifact ZIP 539,829 bytes，SHA-256 `ba525e14a0c61bcd8b860f0c118e1b56956e539026a3e20b2bc07cbcbeaf5240`，创建于 2026-12-01 19:50:25 UTC，到期 2026-12-08 19:50:23 UTC。Artifact 是未签名 IPA，未在真实 iPad 安装/运行。
+- 本次 CI 是整合分支验证，不等于 main 已包含 PICS 改动；尚未合并。PR #1 是旧的 diverged feature branch，保留作为历史草稿，不可盲目合并。应为当前整合分支建立新的 PR 指向 main，并在审查后再决定是否合并。
+- 测试仍只有一个在线公开样本 AppID 646570 / PublishedFileID 3677098410；不能泛化所有游戏。VZd/VSZd 等尚未支持格式、真实 iPad 实测、国内网络实测仍是缺口。

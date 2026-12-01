@@ -15,6 +15,7 @@ enum ManifestParserSmokeTests {
         try testFileAssemblyRejectsInvalidChunks()
         try testVerifiedFileWriterAndCollisionProtection()
         try testTransactionalDepotWriter()
+        try testDepotDownloadProgressValues()
         try testUnsafePathsAreRejected()
         try testTruncatedManifestIsRejected()
         try testCDNManifestCandidateURLs()
@@ -27,7 +28,7 @@ enum ManifestParserSmokeTests {
         try testManifestZIPStoredAndDeflated()
         try testManifestZIPRejectsCorruptCRC()
         try testManifestZIPRejectsMultipleEntries()
-        print("SteamDepotManifestParser, chunk decode dispatch, VZip/VZstd, verified transactional file writer, CDN directory/auth query, Steam CM framing/Multi and ZIP archive: 24 smoke tests passed")
+        print("SteamDepotManifestParser, chunk decode dispatch, VZip/VZstd, cancellable transactional file writer, download progress model, CDN directory/auth query, Steam CM framing/Multi and ZIP archive: 25 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -135,6 +136,51 @@ enum ManifestParserSmokeTests {
         let secondWrittenBytes = try Data(contentsOf: root.appendingPathComponent("two/second.txt"))
         precondition(firstWrittenBytes == firstPayload)
         precondition(secondWrittenBytes == secondPayload)
+
+        let cancelledRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("WorkshopCancelledWriteTest-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: cancelledRoot) }
+        var cancellationChecks = 0
+        do {
+            _ = try SteamDepotFileWriter.writeAll(
+                files: [firstFile, secondFile],
+                decodedChunks: [firstChunk.id: firstPayload, secondChunk.id: secondPayload],
+                to: cancelledRoot,
+                cancellationCheck: {
+                    cancellationChecks += 1
+                    if cancellationChecks == 4 {
+                        throw CancellationError()
+                    }
+                }
+            )
+            preconditionFailure("cancelled depot write unexpectedly succeeded")
+        } catch is CancellationError {
+            let remaining = try FileManager.default.contentsOfDirectory(atPath: cancelledRoot.path)
+            precondition(remaining.isEmpty, "cancelled staging left files behind")
+        }
+    }
+
+    private static func testDepotDownloadProgressValues() throws {
+        let half = SteamDepotDownloadProgress(
+            phase: .downloadingChunks,
+            completedUnits: 2,
+            totalUnits: 4
+        )
+        precondition(half.fractionCompleted == 0.5)
+
+        let assembling = SteamDepotDownloadProgress(
+            phase: .assemblingFiles,
+            completedUnits: 0,
+            totalUnits: 3
+        )
+        precondition(assembling.fractionCompleted == nil)
+
+        let completed = SteamDepotDownloadProgress(
+            phase: .completed,
+            completedUnits: 3,
+            totalUnits: 3
+        )
+        precondition(completed.fractionCompleted == 1)
     }
 
     private static func testFileAssemblyAndSHA1() throws {

@@ -316,8 +316,10 @@ enum SteamPICSPayloadParser {
             let fields = try SteamProtobufMessage.decode(body)
             responsePending = SteamProtobufMessage.firstVarint(6, in: fields) == 1
 
-            unknownAppID = unknownAppID
-                || (try SteamProtobufMessage.allVarints(2, in: fields)).contains(UInt64(requestedAppID))
+            let unknownAppIDs = try SteamProtobufMessage.allVarints(2, in: fields)
+            if unknownAppIDs.contains(UInt64(requestedAppID)) {
+                unknownAppID = true
+            }
 
             for field in fields where field.number == 1 {
                 guard case .bytes(let nestedBody) = field.value else {

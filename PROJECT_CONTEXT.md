@@ -532,3 +532,12 @@
 - Test commit `e01b9e8a637fc0683069ba747917e9130deef805` strengthens the local direct-download integration probe to require the final progress event to be `.completed`, catching late queued byte-progress callbacks that might regress the UI after completion.
 - CI run `46659712684` (run 92) tests code HEAD `e01b9e8a637fc0683069ba747917e9130deef805`; last checked at 2026-12-01 13:45 UTC it was pending/queued. No result should be claimed until it starts and completes.
 
+### 10.36 Direct-download continuation race handling and HTTP-status test added（2026-12-01 14:04 UTC；CI pending）
+
+- After run 90 passed, a concurrency audit found a narrow race: `URLSessionTaskDelegate.didCompleteWithError` could theoretically run before `DownloadManager` installed its checked continuation. The old delegate dropped the completion when no continuation was present, potentially leaving the awaiting task suspended. `DownloadProgressDelegate` now stores a pending `Result<URL, Error>` when completion arrives first; `install(_:)` consumes and resumes that result if present, otherwise records the continuation. Both paths synchronize state with the same lock.
+- Race fix commit: `079ae9a033b363f9bd09a6d78086801390c233bf`.
+- Added `/not-found.bin` to `Tests/DirectDownloadTestServer.py` (HTTP 404 with a small response body). Added `--direct-download-status-probe`, which requires `WorkshopSourceError.httpStatus(404)` and verifies that no file is left in Documents/Downloads.
+- Test commit: `ee1f2ae911e77c7820ab081f6dc9430e1ec83cbc`; fixture server commit: `605047ac1fd76b35b766537095ce1007dcbee801`; workflow invokes it in commit `98a29f41eecf5d1d57d32db7a5f241192619dfbf`.
+- Latest CI run `46663053637` (run 97) targets HEAD `98a29f41eecf5d1d57d32db7a5f241192619dfbf`; queued at 2026-12-01 14:03 UTC at time of record. Its test set includes direct success, in-flight cancellation/no partial publication, and HTTP 404 rejection/cleanup. Do not claim these new checks passed until this run completes.
+- Other same-day repository work is present in the preceding context sections 10.34–10.35 (PICS/AppInfo investigation and UI final-progress ordering); preserve those changes. The current run is on the shared `main` branch, so avoid pushing unrelated commits while CI is queued/running because workflow concurrency cancels the previous run.
+

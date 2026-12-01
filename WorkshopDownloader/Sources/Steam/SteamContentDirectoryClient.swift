@@ -202,6 +202,7 @@ struct SteamContentDirectoryClient {
         let expectedLength = response.expectedContentLength
         if expectedLength > Int64(maximumBytes) {
             let reportedSize = expectedLength > Int64(Int.max) ? Int.max : Int(expectedLength)
+            bytes.task.cancel()
             throw tooLarge(reportedSize)
         }
 
@@ -213,6 +214,7 @@ struct SteamContentDirectoryClient {
         for try await byte in bytes {
             try Task.checkCancellation()
             guard data.count < maximumBytes else {
+                bytes.task.cancel()
                 throw tooLarge(maximumBytes == Int.max ? Int.max : maximumBytes + 1)
             }
             data.append(byte)

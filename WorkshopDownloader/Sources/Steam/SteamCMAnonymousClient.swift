@@ -282,7 +282,7 @@ struct SteamCMAnonymousClient {
     }
 
     private func receivePacket(_ socket: URLSessionWebSocketTask) async throws -> SteamCMPacket {
-        let message = try await socket.receive()
+        let message = try await receiveMessageWithTimeout(socket)
         switch message {
         case .data(let data):
             return try SteamCMPacketCodec.decode(data)
@@ -291,6 +291,56 @@ struct SteamCMAnonymousClient {
         @unknown default:
             throw SteamCMProtocolError.invalidWebSocketMessage
         }
+    }
+
+    private func receiveMessageWithTimeout(
+        _ socket: URLSessionWebSocketTask
+    ) async throws -> URLSessionWebSocketTask.Message {
+        let timeoutFlag = SteamCMTimeoutFlag()
+        let timeoutNanoseconds = UInt64(serviceRequestTimeout * 1_000_000_000)
+        let timeoutTask = Task {
+            do {
+                try await Task.sleep(nanoseconds: timeoutNanoseconds)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            timeoutFlag.markFired()
+            socket.cancel(with: .goingAway, reason: nil)
+        }
+        defer { timeoutTask.cancel() }
+
+        do {
+            let message = try await socket.receive()
+            timeoutTask.cancel()
+            if timeoutFlag.didFire {
+                throw SteamCMProtocolError.requestTimedOut
+            }
+            return message
+        } catch {
+            timeoutTask.cancel()
+            if timeoutFlag.didFire {
+                throw SteamCMProtocolError.requestTimedOut
+            }
+            throw error
+        }
+    }
+}
+
+private final class SteamCMTimeoutFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var fired = false
+
+    var didFire: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return fired
+    }
+
+    func markFired() {
+        lock.lock()
+        fired = true
+        lock.unlock()
     }
 }
 

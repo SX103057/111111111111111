@@ -382,7 +382,7 @@ enum SteamCMMessageBuilder {
         body.append(SteamProtobufMessage.fieldVarint(3, 0))
         body.append(SteamProtobufMessage.fieldVarint(5, clientPackageVersion))
         body.append(SteamProtobufMessage.fieldString(6, "english"))
-        body.append(SteamProtobufMessage.fieldInt32(7, iosUnknownOSType))
+        body.append(SteamProtobufMessage.fieldVarint(7, UInt64(UInt32(bitPattern: iosUnknownOSType))))
         body.append(SteamProtobufMessage.fieldString(96, "WorkshopDownloader-iOS"))
         body.append(SteamProtobufMessage.fieldVarint(102, 1))
 

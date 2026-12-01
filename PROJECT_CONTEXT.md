@@ -336,3 +336,13 @@
 - 最新代码提交仍为 1b9a2623453d2ae4c4da08c031b40ec1352ed135；其后仅有本次协议文档和上下文文档更新，不触发 CI。
 - 不能据此声称完整 Steam Workshop 文件下载已完成。当前 VZip processor 尚未接入真实 chunk 下载流程；真实在线样本返回的是 VZstd，不是 VZip。VZd/VSZd delta、ZIP chunks、chunk 下载队列、文件组装器接入、完整文件安全落盘、UI入口和完整多文件/多chunk端到端验证仍未完成。
 - 下一项最小任务：将 chunk processor（raw/VZip/VZstd/ZIP）统一成可测试入口，接入已验证的 chunk AES 解密与 manifest checksum；再将其与 assembler 串联，先做单文件单chunk真实样本完整文件输出及 SHA-1 验证。必须保留对未知/不支持格式的明确失败，不可静默保存损坏文件。
+
+
+### 10.17 Unified chunk decode path added（2026-12-01 07:22 UTC）
+
+- 当前代码提交：553ef1f8b802013bdc97d1adaf09c1014f303c2e。
+- 新增统一入口 SteamDepotChunkProcessor.decode(_:depotKey:chunk:maximumOutputBytes:)：可按识别结果分派 raw、VZip、VZstd 和单文件 ZIP；如需解密则调用现有 AES 解密；统一检查解压后长度与 manifest zero-seeded Adler32。无 depot key 且输入无法识别为公开明文格式时明确失败。
+- CI 的真实样本探测已改为调用统一 decode 入口，不再由在线探测代码手动分开调用 AES、VZstd 解压和 Adler32。
+- 新增 raw chunk + checksum 测试；总 smoke test 数预期 21。当前 VZip synthetic fixture 测试仍直接调用 decompressVZip，待后续再补充统一入口的 VZip dispatch 测试。
+- Actions run 46597622198 对应代码 HEAD 553ef1f...；记录时 Xcode generic iOS build 正在执行，smoke tests、live probes 和 IPA 尚未开始。
+- 下一步：检查 run 46597622198。若通过，确认在线样本通过统一 decode 路径，并将 VZip synthetic fixture 改为经统一入口测试；仍需真实 VZip chunk 验证。

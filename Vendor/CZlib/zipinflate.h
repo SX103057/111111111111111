@@ -12,3 +12,9 @@ int workshop_zip_inflate_raw(
 );
 
 #endif
+int workshop_gzip_inflate(
+    const uint8_t *input,
+    size_t input_size,
+    uint8_t *output,
+    size_t output_size
+);

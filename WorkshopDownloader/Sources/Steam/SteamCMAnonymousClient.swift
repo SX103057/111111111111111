@@ -281,39 +281,53 @@ struct SteamCMAnonymousClient {
 
     private func receiveAnonymousLogon(_ socket: URLSessionWebSocketTask) async throws -> SteamCMSessionContext {
         for _ in 0..<24 {
-            let packet: SteamCMPacket
+            let packets: [SteamCMPacket]
             do {
-                packet = try await receivePacket(socket)
+                packets = try await receivePackets(socket)
             } catch SteamCMProtocolError.requestTimedOut {
                 throw SteamCMProtocolError.logonResponseTimedOut
             }
-            if packet.messageID == SteamCMMessageBuilder.messageClientLogOnResponse {
-                let fields = try SteamProtobufMessage.decode(packet.body)
-                let resultCode = Int32(truncatingIfNeeded: SteamProtobufMessage.firstVarint(1, in: fields) ?? 2)
-                guard resultCode == 1 else {
+
+            for packet in packets {
+                if packet.messageID == SteamCMMessageBuilder.messageClientLogOnResponse {
+                    let fields = try SteamProtobufMessage.decode(packet.body)
+                    let resultCode = Int32(truncatingIfNeeded: SteamProtobufMessage.firstVarint(1, in: fields) ?? 2)
+                    guard resultCode == 1 else {
+                        throw SteamCMProtocolError.anonymousLogonRejected(
+                            resultCode,
+                            packet.header.errorMessage
+                        )
+                    }
+                    let sessionID = packet.header.clientSessionID ?? 0
+                    guard sessionID != 0 else {
+                        throw SteamCMProtocolError.malformedPacket
+                    }
+                    return SteamCMSessionContext(
+                        steamID: packet.header.steamID ?? SteamCMMessageBuilder.anonymousSteamID,
+                        sessionID: sessionID,
+                        cellID: UInt32(truncatingIfNeeded: SteamProtobufMessage.firstVarint(7, in: fields) ?? 0)
+                    )
+                }
+                if packet.messageID == SteamCMMessageBuilder.messageClientHeartBeat {
+                    let heartbeatFields = try SteamProtobufMessage.decode(packet.body)
+                    if SteamProtobufMessage.firstVarint(1, in: heartbeatFields) == 1 {
+                        let reply = try SteamCMMessageBuilder.heartbeatReplyPacket(
+                            steamID: packet.header.steamID ?? SteamCMMessageBuilder.anonymousSteamID,
+                            sessionID: packet.header.clientSessionID ?? 0
+                        )
+                        try await socket.send(.data(reply))
+                    }
+                    continue
+                }
+                if packet.messageID == SteamCMMessageBuilder.messageClientLoggedOff {
                     throw SteamCMProtocolError.anonymousLogonRejected(
-                        resultCode,
+                        Int32(truncatingIfNeeded: SteamProtobufMessage.firstVarint(
+                            1,
+                            in: try SteamProtobufMessage.decode(packet.body)
+                        ) ?? 0),
                         packet.header.errorMessage
                     )
                 }
-                let sessionID = packet.header.clientSessionID ?? 0
-                guard sessionID != 0 else {
-                    throw SteamCMProtocolError.malformedPacket
-                }
-                return SteamCMSessionContext(
-                    steamID: packet.header.steamID ?? SteamCMMessageBuilder.anonymousSteamID,
-                    sessionID: sessionID,
-                    cellID: UInt32(truncatingIfNeeded: SteamProtobufMessage.firstVarint(7, in: fields) ?? 0)
-                )
-            }
-            if packet.messageID == SteamCMMessageBuilder.messageClientLoggedOff {
-                throw SteamCMProtocolError.anonymousLogonRejected(
-                    Int32(truncatingIfNeeded: SteamProtobufMessage.firstVarint(
-                        1,
-                        in: try SteamProtobufMessage.decode(packet.body)
-                    ) ?? 0),
-                    packet.header.errorMessage
-                )
             }
         }
         throw SteamCMProtocolError.logonResponseTimedOut
@@ -326,47 +340,63 @@ struct SteamCMAnonymousClient {
         sessionContext: SteamCMSessionContext
     ) async throws -> Data {
         for _ in 0..<32 {
-            let packet: SteamCMPacket
+            let packets: [SteamCMPacket]
             do {
-                packet = try await receivePacket(socket)
+                packets = try await receivePackets(socket)
             } catch SteamCMProtocolError.requestTimedOut {
                 throw SteamCMProtocolError.serviceResponseTimedOut
             }
-            if packet.messageID == SteamCMMessageBuilder.messageClientHeartBeat {
-                let heartbeatFields = try SteamProtobufMessage.decode(packet.body)
-                let shouldReply = SteamProtobufMessage.firstVarint(1, in: heartbeatFields) == 1
-                if shouldReply {
-                    let reply = try SteamCMMessageBuilder.heartbeatReplyPacket(
-                        steamID: sessionContext.steamID,
-                        sessionID: sessionContext.sessionID
-                    )
-                    try await socket.send(.data(reply))
+
+            for packet in packets {
+                if packet.messageID == SteamCMMessageBuilder.messageClientHeartBeat {
+                    let heartbeatFields = try SteamProtobufMessage.decode(packet.body)
+                    let shouldReply = SteamProtobufMessage.firstVarint(1, in: heartbeatFields) == 1
+                    if shouldReply {
+                        let reply = try SteamCMMessageBuilder.heartbeatReplyPacket(
+                            steamID: sessionContext.steamID,
+                            sessionID: sessionContext.sessionID
+                        )
+                        try await socket.send(.data(reply))
+                    }
+                    continue
                 }
-                continue
-            }
-            if packet.messageID == SteamCMMessageBuilder.messageServiceMethodResponse,
-               packet.header.jobIDTarget == jobID {
-                if let resultCode = packet.header.resultCode, resultCode != 1 {
+                if packet.messageID == SteamCMMessageBuilder.messageServiceMethodResponse,
+                   packet.header.jobIDTarget == jobID {
+                    if let resultCode = packet.header.resultCode, resultCode != 1 {
+                        throw SteamCMProtocolError.serviceMethodRejected(
+                            methodName,
+                            resultCode,
+                            packet.header.errorMessage
+                        )
+                    }
+                    return packet.body
+                }
+                if packet.messageID == SteamCMMessageBuilder.messageClientLoggedOff {
                     throw SteamCMProtocolError.serviceMethodRejected(
                         methodName,
-                        resultCode,
+                        Int32(truncatingIfNeeded: SteamProtobufMessage.firstVarint(
+                            1,
+                            in: try SteamProtobufMessage.decode(packet.body)
+                        ) ?? 0),
                         packet.header.errorMessage
                     )
                 }
-                return packet.body
-            }
-            if packet.messageID == SteamCMMessageBuilder.messageClientLoggedOff {
-                throw SteamCMProtocolError.serviceMethodRejected(
-                    methodName,
-                    Int32(truncatingIfNeeded: SteamProtobufMessage.firstVarint(
-                        1,
-                        in: try SteamProtobufMessage.decode(packet.body)
-                    ) ?? 0),
-                    packet.header.errorMessage
-                )
             }
         }
         throw SteamCMProtocolError.serviceResponseTimedOut
+    }
+
+    private func receivePackets(_ socket: URLSessionWebSocketTask) async throws -> [SteamCMPacket] {
+        let packet = try await receivePacket(socket)
+        guard packet.messageID == SteamCMMessageBuilder.messageMulti else {
+            return [packet]
+        }
+        let expanded = try SteamCMPacketCodec.expandMulti(packet)
+        diagnosticLog("CM expanded EMsg.Multi into \(expanded.count) nested packets.")
+        for nested in expanded {
+            diagnosticLog("CM Multi contained EMsg=\(nested.messageID), bodyBytes=\(nested.body.count).")
+        }
+        return expanded
     }
 
     private func receivePacket(_ socket: URLSessionWebSocketTask) async throws -> SteamCMPacket {

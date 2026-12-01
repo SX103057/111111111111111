@@ -11,10 +11,11 @@ enum ManifestParserSmokeTests {
         try testCDNAuthQueryPreserved()
         try testSteamCMPacketRoundTripAndAnonymousFields()
         try testSteamCMRejectsMalformedInput()
+        try testSteamCMMultiExpansion()
         try testManifestZIPStoredAndDeflated()
         try testManifestZIPRejectsCorruptCRC()
         try testManifestZIPRejectsMultipleEntries()
-        print("SteamDepotManifestParser, CDN directory/auth query, Steam CM framing and ZIP archive: 11 smoke tests passed")
+        print("SteamDepotManifestParser, CDN directory/auth query, Steam CM framing/Multi and ZIP archive: 12 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -108,6 +109,60 @@ enum ManifestParserSmokeTests {
     }
 
 
+
+    private static func testSteamCMMultiExpansion() throws {
+        var nestedPacket = Data()
+        var nestedHeader: [UInt8] = []
+        appendUInt32LE(
+            SteamCMPacketCodec.protobufMask | UInt32(SteamCMMessageBuilder.messageClientLogOnResponse),
+            to: &nestedHeader
+        )
+        appendUInt32LE(0, to: &nestedHeader) // empty protobuf header
+        nestedPacket.append(contentsOf: nestedHeader)
+        nestedPacket.append(contentsOf: [0x08, 0x01, 0x38, 0x2A]) // EResult.OK, cell_id=42
+
+        var uncompressedMultiBody = Data()
+        var lengthPrefix: [UInt8] = []
+        appendUInt32LE(UInt32(nestedPacket.count), to: &lengthPrefix)
+        uncompressedMultiBody.append(contentsOf: lengthPrefix)
+        uncompressedMultiBody.append(nestedPacket)
+
+        let rawMultiBody = fieldVarint(1, 0) + fieldBytes(2, uncompressedMultiBody)
+        let rawMultiPacket = try SteamCMPacketCodec.decode(
+            SteamCMPacketCodec.encode(
+                messageID: SteamCMMessageBuilder.messageMulti,
+                header: SteamCMMessageHeader(),
+                body: rawMultiBody
+            )
+        )
+        let rawExpanded = try SteamCMPacketCodec.expandMulti(rawMultiPacket)
+        precondition(rawExpanded.count == 1)
+        precondition(rawExpanded[0].messageID == SteamCMMessageBuilder.messageClientLogOnResponse)
+        let rawResponse = try SteamProtobufMessage.decode(rawExpanded[0].body)
+        precondition(SteamProtobufMessage.firstVarint(1, in: rawResponse) == 1)
+        precondition(SteamProtobufMessage.firstVarint(7, in: rawResponse) == 42)
+
+        // GZIP-compressed fixture of the same length-prefixed nested response.
+        let gzipBase64 = "H4sIAAAAAAAC/+NhYGB4z8TQAKQYOBgttAB/ivNHEAAAAA=="
+        guard let gzipBytes = Data(base64Encoded: gzipBase64) else {
+            preconditionFailure("GZIP Multi fixture is invalid base64")
+        }
+        let gzipMultiBody = fieldVarint(1, UInt64(uncompressedMultiBody.count))
+            + fieldBytes(2, gzipBytes)
+        let gzipMultiPacket = try SteamCMPacketCodec.decode(
+            SteamCMPacketCodec.encode(
+                messageID: SteamCMMessageBuilder.messageMulti,
+                header: SteamCMMessageHeader(),
+                body: gzipMultiBody
+            )
+        )
+        let gzipExpanded = try SteamCMPacketCodec.expandMulti(gzipMultiPacket)
+        precondition(gzipExpanded.count == 1)
+        precondition(gzipExpanded[0].messageID == SteamCMMessageBuilder.messageClientLogOnResponse)
+        let gzipResponse = try SteamProtobufMessage.decode(gzipExpanded[0].body)
+        precondition(SteamProtobufMessage.firstVarint(1, in: gzipResponse) == 1)
+        precondition(SteamProtobufMessage.firstVarint(7, in: gzipResponse) == 42)
+    }
 
     private static func testManifestZIPStoredAndDeflated() throws {
         let storedBase64 = "UEsDBBQAAAAAAEIpgV3Dk2G3HAAAABwAAAAMAAAAbWFuaWZlc3QuYmluc3RlYW0tZGVwb3QtbWFuaWZlc3QtcGF5bG9hZFBLAQIUAxQAAAAAAEIpgV3Dk2G3HAAAABwAAAAMAAAAAAAAAAAAAACAAQAAAABtYW5pZmVzdC5iaW5QSwUGAAAAAAEAAQA6AAAARgAAAAAA"

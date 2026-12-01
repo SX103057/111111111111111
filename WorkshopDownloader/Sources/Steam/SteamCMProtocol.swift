@@ -1,4 +1,5 @@
 import Foundation
+import CZlibZip
 
 enum SteamCMProtocolError: LocalizedError {
     case malformedPacket
@@ -132,6 +133,15 @@ struct SteamProtobufMessage {
     static func firstFixed64(_ number: Int, in fields: [SteamProtobufField]) -> UInt64? {
         for field in fields where field.number == number {
             if case .fixed64(let value) = field.value {
+                return value
+            }
+        }
+        return nil
+    }
+
+    static func firstBytes(_ number: Int, in fields: [SteamProtobufField]) -> Data? {
+        for field in fields where field.number == number {
+            if case .bytes(let value) = field.value {
                 return value
             }
         }
@@ -298,8 +308,10 @@ struct SteamCMPacket {
 
 enum SteamCMPacketCodec {
     static let protobufMask: UInt32 = 0x80000000
+    static let messageMulti = 1
     static let maximumPacketBytes = 16 * 1024 * 1024
     static let maximumHeaderBytes = 1024 * 1024
+    static let maximumMultiPackets = 256
 
     static func encode(messageID: Int, header: SteamCMMessageHeader, body: Data) throws -> Data {
         guard messageID > 0, UInt64(messageID) < UInt64(protobufMask) else {
@@ -350,6 +362,81 @@ enum SteamCMPacketCodec {
         )
     }
 
+    /// Expands Steam EMsg.Multi into nested protobuf packets.
+    /// GZIP output is bounded before allocation and each length-prefixed frame is validated.
+    static func expandMulti(_ packet: SteamCMPacket) throws -> [SteamCMPacket] {
+        guard packet.messageID == messageMulti else {
+            throw SteamCMProtocolError.malformedPacket
+        }
+
+        let fields = try SteamProtobufMessage.decode(packet.body)
+        let expectedUncompressed = SteamProtobufMessage.firstVarint(1, in: fields) ?? 0
+        guard let messageBody = SteamProtobufMessage.firstBytes(2, in: fields) else {
+            throw SteamCMProtocolError.malformedPacket
+        }
+
+        let expandedBody: Data
+        if expectedUncompressed > 0 {
+            guard expectedUncompressed <= UInt64(maximumPacketBytes) else {
+                throw SteamCMProtocolError.packetTooLarge
+            }
+            let outputSize = Int(expectedUncompressed)
+            var output = [UInt8](repeating: 0, count: outputSize)
+            let inflateResult = messageBody.withUnsafeBytes { inputBuffer in
+                output.withUnsafeMutableBufferPointer { outputBuffer in
+                    workshop_gzip_inflate(
+                        inputBuffer.baseAddress,
+                        inputBuffer.count,
+                        outputBuffer.baseAddress,
+                        outputBuffer.count
+                    )
+                }
+            }
+            guard inflateResult == 0 else {
+                throw SteamCMProtocolError.malformedPacket
+            }
+            expandedBody = Data(output)
+        } else {
+            expandedBody = messageBody
+        }
+
+        guard !expandedBody.isEmpty else {
+            throw SteamCMProtocolError.malformedPacket
+        }
+
+        var packets: [SteamCMPacket] = []
+        var offset = 0
+        while offset < expandedBody.count {
+            guard expandedBody.count - offset >= 4 else {
+                throw SteamCMProtocolError.malformedPacket
+            }
+            let length = Int(readUInt32LE(expandedBody, at: offset))
+            offset += 4
+            guard length > 0,
+                  length <= maximumPacketBytes,
+                  length <= expandedBody.count - offset else {
+                throw SteamCMProtocolError.malformedPacket
+            }
+
+            let nestedData = expandedBody.subdata(in: offset..<(offset + length))
+            packets.append(try decode(nestedData))
+            guard packets.count <= maximumMultiPackets else {
+                throw SteamCMProtocolError.packetTooLarge
+            }
+            offset += length
+        }
+
+        return packets
+    }
+
+    private static func readUInt32LE(_ data: Data, at offset: Int) -> UInt32 {
+        var value: UInt32 = 0
+        for index in 0..<4 {
+            value |= UInt32(data[offset + index]) << (index * 8)
+        }
+        return value
+    }
+
     private static func appendUInt32LE(_ value: UInt32, to data: inout Data) {
         for index in 0..<4 {
             data.append(UInt8((value >> (index * 8)) & 0xFF))
@@ -366,6 +453,7 @@ enum SteamCMPacketCodec {
 }
 
 enum SteamCMMessageBuilder {
+    static let messageMulti = 1
     static let messageClientHeartBeat = 703
     static let messageClientLogOnResponse = 751
     static let messageClientLoggedOff = 757

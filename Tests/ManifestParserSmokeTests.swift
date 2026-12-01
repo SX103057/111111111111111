@@ -168,14 +168,14 @@ enum ManifestParserSmokeTests {
         )
         precondition(half.fractionCompleted == 0.5)
 
-        let assembling = SteamDepotDownloadProgress(
+        let assembling = WorkshopDownloadProgress(
             phase: .assemblingFiles,
             completedUnits: 0,
             totalUnits: 3
         )
         precondition(assembling.fractionCompleted == nil)
 
-        let completed = SteamDepotDownloadProgress(
+        let completed = WorkshopDownloadProgress(
             phase: .completed,
             completedUnits: 3,
             totalUnits: 3

@@ -663,16 +663,12 @@ extension SteamContentDirectoryClient {
         }
 
         // The key is intentionally scoped to this operation and never persisted or logged.
-        var writtenURLs: [URL] = []
-        for file in manifest.files {
-            let url = try SteamDepotFileWriter.write(
-                file: file,
-                decodedChunks: decodedChunks,
-                to: outputDirectory,
-                maximumFileBytes: min(maximumChunkBytes * 4, 256 * 1024 * 1024)
-            )
-            writtenURLs.append(url)
-        }
-        return writtenURLs
+        // Stage all verified files first; publish them together with rollback on move failure.
+        return try SteamDepotFileWriter.writeAll(
+            files: manifest.files,
+            decodedChunks: decodedChunks,
+            to: outputDirectory,
+            maximumFileBytes: min(maximumChunkBytes * 4, 256 * 1024 * 1024)
+        )
     }
 }

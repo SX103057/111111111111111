@@ -347,3 +347,12 @@ Live content-server directory, ten-AppID PICS AppInfo, anonymous CM/UGC probe, u
 Unsigned IPA artifact ID `15539989966`, size 547,936 bytes, ZIP SHA-256 `f3128865dc43adc4d9441e075331e3797c5aac84f2545c091ddea24eb088a5bb`, expires 2026-12-08T21:14:24Z. It is unsigned and has not been installed on a physical iPad.
 
 Remaining memory issue: decoded depot chunks are still retained in memory for assembly. VZd/VSZd delta formats, broader live UGC item coverage, physical-device runtime and domestic-network validation remain outstanding.
+### Disk-backed chunk storage and streamed file assembly (2026-12-02; CI pending)
+
+The live depot download path no longer retains every decoded chunk in a `[Data: Data]` dictionary. Each decoded chunk is written to a unique temporary chunk-store directory and released before processing the next chunk. The directory is removed on return or throw.
+
+A new disk-backed assembler reads one chunk at a time, checks the 20-byte chunk ID, regular-file status, length, Adler32, contiguous offset/range coverage, and incrementally updates SHA-1 while writing to a staged output file. The transactional writer publishes files only after all staged outputs validate; failed assembly removes partial staging and previously published files are rolled back.
+
+A new smoke test checks two-chunk ordering, SHA-1 verification, and cleanup when the final file SHA-1 is invalid. Test suite count is now 28. This implementation is committed but pending CI validation: run 46748186575 / run 122 tests code SHA `de6d7abacd275583be3d5c1d1a74608665080212`.
+
+Configured upper bounds remain 64 MiB per downloaded/decoded chunk, 512 MiB total decoded unique chunks, and 256 MiB per output file. The new pipeline writes assembled output incrementally to disk rather than allocating a complete file-sized Data. Physical-device memory profiling remains necessary.

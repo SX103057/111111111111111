@@ -15,6 +15,7 @@ enum ManifestParserSmokeTests {
         try testFileAssemblyRejectsInvalidChunks()
         try testVerifiedFileWriterAndCollisionProtection()
         try testTransactionalDepotWriter()
+        try testDiskBackedDepotWriter()
         try testDepotDownloadProgressValues()
         try testSteamAppInfoWorkshopDepotParser()
         try testSteamPICSRequestAndResponseParsing()
@@ -30,7 +31,7 @@ enum ManifestParserSmokeTests {
         try testManifestZIPStoredAndDeflated()
         try testManifestZIPRejectsCorruptCRC()
         try testManifestZIPRejectsMultipleEntries()
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, cancellable writers, download progress, CDN/CM protocol and ZIP: 27 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, CDN/CM protocol and ZIP: 28 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -492,6 +493,75 @@ enum ManifestParserSmokeTests {
         } catch is CancellationError {
             let remaining = try FileManager.default.contentsOfDirectory(atPath: cancelledRoot.path)
             precondition(remaining.isEmpty, "cancelled staging left files behind")
+        }
+    }
+
+    private static func testDiskBackedDepotWriter() throws {
+        let first = Data("he".utf8)
+        let second = Data("llo".utf8)
+        let firstChunk = SteamDepotChunk(
+            id: Data(repeating: 0x11, count: 20),
+            checksum: SteamDepotChunkProcessor.adler32ZeroSeed(first),
+            offset: 0, compressedLength: 2, uncompressedLength: 2
+        )
+        let secondChunk = SteamDepotChunk(
+            id: Data(repeating: 0x22, count: 20),
+            checksum: SteamDepotChunkProcessor.adler32ZeroSeed(second),
+            offset: 2, compressedLength: 3, uncompressedLength: 3
+        )
+        let expectedSHA1 = Data([
+            0xAA, 0xF4, 0xC6, 0x1D, 0xDC, 0xC5, 0xE8, 0xA2, 0xDA, 0xBE,
+            0xDE, 0x0F, 0x3B, 0x48, 0x2C, 0xD9, 0xAE, 0xA9, 0x43, 0x4D
+        ])
+        let file = SteamDepotManifestFile(
+            path: "nested/disk-backed.txt",
+            size: 5,
+            flags: 0,
+            contentSHA1: expectedSHA1,
+            linkTarget: nil,
+            chunks: [secondChunk, firstChunk]
+        )
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("WorkshopDiskWriter-\(UUID().uuidString)", isDirectory: true)
+        let chunkDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("WorkshopChunkStore-\(UUID().uuidString)", isDirectory: true)
+        defer {
+            try? FileManager.default.removeItem(at: root)
+            try? FileManager.default.removeItem(at: chunkDirectory)
+        }
+        try FileManager.default.createDirectory(at: chunkDirectory, withIntermediateDirectories: false)
+        try first.write(to: chunkDirectory.appendingPathComponent(firstChunk.idHex))
+        try second.write(to: chunkDirectory.appendingPathComponent(secondChunk.idHex))
+
+        let written = try SteamDepotFileWriter.writeAll(
+            files: [file],
+            chunkDirectoryURL: chunkDirectory,
+            to: root
+        )
+        precondition(written.count == 1)
+        precondition(try Data(contentsOf: written[0]) == Data("hello".utf8))
+
+        let badRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("WorkshopDiskWriterRollback-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: badRoot) }
+        let badFile = SteamDepotManifestFile(
+            path: "bad.txt",
+            size: 5,
+            flags: 0,
+            contentSHA1: Data(repeating: 0xFF, count: 20),
+            linkTarget: nil,
+            chunks: [firstChunk, secondChunk]
+        )
+        do {
+            _ = try SteamDepotFileWriter.writeAll(
+                files: [badFile],
+                chunkDirectoryURL: chunkDirectory,
+                to: badRoot
+            )
+            preconditionFailure("disk-backed writer accepted an invalid file SHA-1")
+        } catch SteamDepotManifestError.invalidFile {
+            let remaining = try FileManager.default.contentsOfDirectory(atPath: badRoot.path)
+            precondition(remaining.isEmpty, "failed disk-backed assembly left staged output behind")
         }
     }
 

@@ -206,6 +206,14 @@
 - 新提交 CI run：<https://github.com/SX103057/111111111111111/actions/runs/46590342755>，对应 HEAD `75143f0...`；本补记时仍在执行，Xcode build 阶段尚未结束。不得宣称 AES 已编译通过或真实 chunk 已解密。
 - 当前 smoke test 包含 NIST AES-256-ECB 向量和格式识别；真实样本 AES 解密结果尚待在线 probe。若解密成功，再实现 VZip LZMA / VZstd Zstandard 解压；若失败，先核对加密布局与 padding。
 
+### 10.5 AES test compile correction（2026-12-01 06:27 UTC）
+
+- 当前 main HEAD：`78f496e943f1d958e2ca532764bc592b910af13b`。
+- 上一轮 `75143f0...` 的 iOS App build 已通过；smoke-test 编译失败原因是 `precondition(try ...)` 把 throwing 表达式放进非 throwing autoclosure。已改为先 `let decrypted = try ...` 再 `precondition(decrypted == expected)`。
+- 当前 Actions：<https://github.com/SX103057/111111111111111/actions/runs/46590517566>，对应 HEAD `78f496e...`，本补记时处于 in_progress，仍在 generic iOS build 阶段。尚未确认测试通过，也尚未看到真实 chunk AES probe 结果。
+- AES 实现已修正为 IV block 使用 AES-256 ECB（无填充），密文主体使用 AES-256 CBC/PKCS7。真实探测在拿到 depot key 后调用解密器并只打印 encoding/长度/短前缀，不打印 key。
+- 下一步：检查 run `46590517566` 的 build、14 个 smoke tests、真实 CM/manifest/chunk/depot-key/AES probe。若真实 AES 成功，再加入 VZip LZMA 或 VZstd 解码；若失败，先分析真实错误和 chunk 格式，不猜测。
+
 ## 11. 每次会话结束前必须更新本文件
 
 更新以下内容：

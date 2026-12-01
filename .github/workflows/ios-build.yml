@@ -50,6 +50,8 @@ jobs:
             -I Vendor/CZlib \
             WorkshopDownloader/Core/Manifest/SteamDepotManifest.swift \
             WorkshopDownloader/Core/Manifest/SteamDepotManifestArchive.swift \
+            WorkshopDownloader/Sources/Steam/SteamCMProtocol.swift \
+            WorkshopDownloader/Sources/Steam/SteamCMAnonymousClient.swift \
             WorkshopDownloader/Sources/Steam/SteamContentDirectoryClient.swift \
             Tests/ManifestParserSmokeTests.swift \
             "$RUNNER_TEMP/zipinflate.o" -lz \
@@ -61,10 +63,11 @@ jobs:
         run: |
           "$RUNNER_TEMP/manifest-parser-tests" --live-directory-probe
 
-      - name: Probe a public Steam Workshop UGC manifest (non-blocking)
+      - name: Probe Steam anonymous CM authorization for public Workshop UGC (non-blocking)
         continue-on-error: true
+        timeout-minutes: 3
         run: |
-          "$RUNNER_TEMP/manifest-parser-tests" --live-workshop-manifest-probe
+          "$RUNNER_TEMP/manifest-parser-tests" --live-anonymous-cm-manifest-probe
 
       - name: Package unsigned IPA
         run: |

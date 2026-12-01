@@ -212,13 +212,15 @@ struct SteamContentDirectoryClient {
         depotID: UInt32,
         manifestID: UInt64,
         requestCode: UInt64? = nil,
+        cdnAuthTokenProvider: ((String) async throws -> String)? = nil,
         maximumUncompressedManifestBytes: Int = 64 * 1024 * 1024
     ) async throws -> SteamDepotManifest {
         let archive = try await downloadManifestPayload(
             appID: appID,
             depotID: depotID,
             manifestID: manifestID,
-            requestCode: requestCode
+            requestCode: requestCode,
+            cdnAuthTokenProvider: cdnAuthTokenProvider
         )
         let payload = try SteamDepotManifestArchive.extractSinglePayload(
             archive,
@@ -235,12 +237,14 @@ struct SteamContentDirectoryClient {
         appID: UInt32,
         depotID: UInt32,
         manifestID: UInt64,
-        requestCode: UInt64? = nil
+        requestCode: UInt64? = nil,
+        cdnAuthTokenProvider: ((String) async throws -> String)? = nil
     ) async throws -> Data {
         let servers = try await loadServers(for: appID)
         var sawAuthorizationFailure = false
         var lastHTTPStatus: Int?
         var lastTransportError: Error?
+        var lastAuthProviderError: Error?
 
         for server in servers {
             let urls = Self.manifestCandidateURLs(
@@ -249,18 +253,11 @@ struct SteamContentDirectoryClient {
                 manifestID: manifestID,
                 requestCode: requestCode
             )
+            var authTokenRequested = false
 
             for url in urls {
-                var request = URLRequest(
-                    url: url,
-                    cachePolicy: .reloadIgnoringLocalCacheData,
-                    timeoutInterval: 25
-                )
-                request.httpMethod = "GET"
-                request.setValue("application/octet-stream", forHTTPHeaderField: "Accept")
-
                 do {
-                    let (data, response) = try await session.data(for: request)
+                    let (data, response) = try await session.data(for: Self.manifestRequest(url))
                     guard let httpResponse = response as? HTTPURLResponse else {
                         throw SteamContentDirectoryError.invalidResponse
                     }
@@ -272,10 +269,65 @@ struct SteamContentDirectoryClient {
                         return data
                     }
 
-                    if httpResponse.statusCode == 401 || httpResponse.statusCode == 403 {
-                        sawAuthorizationFailure = true
-                    } else {
+                    guard httpResponse.statusCode == 401 || httpResponse.statusCode == 403 else {
                         lastHTTPStatus = httpResponse.statusCode
+                        continue
+                    }
+
+                    sawAuthorizationFailure = true
+                    // A CDN token is only requested after Steam has granted a
+                    // positive manifest request code. Never synthesize credentials.
+                    guard !authTokenRequested,
+                          let requestCode, requestCode > 0,
+                          let cdnAuthTokenProvider else {
+                        continue
+                    }
+                    authTokenRequested = true
+
+                    do {
+                        let query = try await cdnAuthTokenProvider(server.host)
+                        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                            throw SteamContentDirectoryError.invalidRequest
+                        }
+                        let authenticatedURLs = Self.manifestCandidateURLs(
+                            server: server,
+                            depotID: depotID,
+                            manifestID: manifestID,
+                            requestCode: requestCode,
+                            authQuery: query
+                        )
+                        guard authenticatedURLs.contains(where: { $0.query != nil }) else {
+                            throw SteamContentDirectoryError.invalidRequest
+                        }
+
+                        for authenticatedURL in authenticatedURLs {
+                            do {
+                                let (authenticatedData, authenticatedResponse) = try await session.data(
+                                    for: Self.manifestRequest(authenticatedURL)
+                                )
+                                guard let authenticatedHTTP = authenticatedResponse as? HTTPURLResponse else {
+                                    throw SteamContentDirectoryError.invalidResponse
+                                }
+                                if (200..<300).contains(authenticatedHTTP.statusCode) {
+                                    guard authenticatedData.count <= maximumManifestBytes else {
+                                        throw SteamContentDirectoryError.responseTooLarge(authenticatedData.count)
+                                    }
+                                    return authenticatedData
+                                }
+                                if authenticatedHTTP.statusCode == 401 || authenticatedHTTP.statusCode == 403 {
+                                    sawAuthorizationFailure = true
+                                } else {
+                                    lastHTTPStatus = authenticatedHTTP.statusCode
+                                }
+                            } catch let error as SteamContentDirectoryError {
+                                throw error
+                            } catch {
+                                lastTransportError = error
+                            }
+                        }
+                    } catch {
+                        // Do not log or retain the token. Only retain the provider error.
+                        lastAuthProviderError = error
                     }
                 } catch let error as SteamContentDirectoryError {
                     throw error
@@ -285,6 +337,11 @@ struct SteamContentDirectoryClient {
             }
         }
 
+        if let lastAuthProviderError {
+            throw SteamContentDirectoryError.requestFailed(
+                "CDN auth token could not be obtained: \(lastAuthProviderError.localizedDescription)"
+            )
+        }
         if sawAuthorizationFailure {
             throw SteamContentDirectoryError.manifestAuthorizationRequired
         }
@@ -296,11 +353,23 @@ struct SteamContentDirectoryClient {
         )
     }
 
+    private static func manifestRequest(_ url: URL) -> URLRequest {
+        var request = URLRequest(
+            url: url,
+            cachePolicy: .reloadIgnoringLocalCacheData,
+            timeoutInterval: 25
+        )
+        request.httpMethod = "GET"
+        request.setValue("application/octet-stream", forHTTPHeaderField: "Accept")
+        return request
+    }
+
     static func manifestCandidateURLs(
         server: SteamCDNServer,
         depotID: UInt32,
         manifestID: UInt64,
-        requestCode: UInt64? = nil
+        requestCode: UInt64? = nil,
+        authQuery: String? = nil
     ) -> [URL] {
         let suffix: String
         if let requestCode, requestCode > 0 {
@@ -310,6 +379,21 @@ struct SteamContentDirectoryClient {
         }
 
         let path = "/depot/\(depotID)/manifest/\(manifestID)/5\(suffix)"
+        let query: String?
+        if let authQuery {
+            let trimmed = authQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+            let rawQuery = String(trimmed.drop(while: { $0 == "?" }))
+            if rawQuery.isEmpty {
+                query = nil
+            } else if let validated = URLComponents(string: "https://auth-query.invalid/?\(rawQuery)") {
+                query = validated.percentEncodedQuery
+            } else {
+                query = nil
+            }
+        } else {
+            query = nil
+        }
+
         return server.directRequestEndpoints.compactMap { endpoint in
             var components = URLComponents()
             components.scheme = endpoint.scheme
@@ -317,6 +401,7 @@ struct SteamContentDirectoryClient {
             let defaultPort = endpoint.scheme == "https" ? 443 : 80
             components.port = endpoint.port == defaultPort ? nil : endpoint.port
             components.path = path
+            components.percentEncodedQuery = query
             return components.url
         }
     }

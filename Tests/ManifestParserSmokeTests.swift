@@ -8,16 +8,19 @@ enum ManifestParserSmokeTests {
         try testTruncatedManifestIsRejected()
         try testCDNManifestCandidateURLs()
         try testCDNDirectoryResponseDecoding()
+        try testCDNAuthQueryPreserved()
+        try testSteamCMPacketRoundTripAndAnonymousFields()
+        try testSteamCMRejectsMalformedInput()
         try testManifestZIPStoredAndDeflated()
         try testManifestZIPRejectsCorruptCRC()
         try testManifestZIPRejectsMultipleEntries()
-        print("SteamDepotManifestParser, CDN directory selection, URL builder and ZIP archive: 8 smoke tests passed")
+        print("SteamDepotManifestParser, CDN directory/auth query, Steam CM framing and ZIP archive: 11 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
         }
-        if CommandLine.arguments.contains("--live-workshop-manifest-probe") {
-            try await runLiveWorkshopManifestProbe()
+        if CommandLine.arguments.contains("--live-anonymous-cm-manifest-probe") {
+            try await runLiveAnonymousCMManifestProbe()
         }
     }
 
@@ -268,7 +271,7 @@ enum ManifestParserSmokeTests {
         precondition(limited[0].vHost == "cache-b.example.test")
     }
 
-    private static func runLiveWorkshopManifestProbe() async throws {
+    private static func runLiveAnonymousCMManifestProbe() async throws {
         // Public test sample referenced by the upstream project's own ADB smoke-test instructions.
         let appID: UInt32 = 646570
         let publishedFileID = "3677098410"
@@ -323,60 +326,93 @@ enum ManifestParserSmokeTests {
             print("LIVE WORKSHOP details: appID=\(appID), publishedFileID=\(publishedFileID), result=\(result), visibility=\(visibility.map(String.init) ?? "missing"), banned=\(banned), titlePresent=\(titlePresent), fileURLPresent=\(!(fileURL ?? "").isEmpty), hcontentFilePresent=\(!(hcontentRaw ?? "").isEmpty), consumerAppIDPresent=\(!(consumerRaw ?? "").isEmpty)")
 
             guard result == 1 else {
-                print("LIVE WORKSHOP manifest probe stopped: Steam item result was not OK")
+                print("LIVE WORKSHOP probe stopped: Steam item result was not OK")
                 return
             }
             guard visibility == 0 && banned == 0 else {
-                print("LIVE WORKSHOP manifest probe stopped: item is not confirmed public and unbanned")
+                print("LIVE WORKSHOP probe stopped: item is not confirmed public and unbanned")
                 return
             }
-            guard (fileURL ?? "").isEmpty, let hcontentRaw, let manifestID = UInt64(hcontentRaw), manifestID > 0 else {
-                print("LIVE WORKSHOP manifest probe stopped: sample is not a usable hcontent_file item")
+            guard (fileURL ?? "").isEmpty,
+                  let hcontentRaw,
+                  let manifestID = UInt64(hcontentRaw),
+                  manifestID > 0 else {
+                print("LIVE WORKSHOP probe stopped: sample is not a usable hcontent_file item")
                 return
             }
+
             let consumerAppID = UInt32(consumerRaw ?? "") ?? appID
             print("LIVE WORKSHOP mapping: consumerAppID=\(consumerAppID), manifestIDPresent=true")
 
+            let cmClient = SteamCMAnonymousClient()
             do {
-                let archive = try await SteamContentDirectoryClient().downloadManifestPayload(
+                let requestCode = try await cmClient.requestManifestRequestCode(
                     appID: consumerAppID,
                     depotID: consumerAppID,
                     manifestID: manifestID
                 )
-                let prefix = archive.prefix(12).map { String(format: "%02X", $0) }.joined()
-                print("LIVE MANIFEST HTTP probe succeeded: bytes=\(archive.count), prefixHex=\(prefix)")
+                print("LIVE CM anonymous logon and manifest request-code call succeeded: granted=true")
 
                 do {
-                    let unwrapped = try SteamDepotManifestArchive.extractSinglePayload(archive)
-                    let parsed = try SteamDepotManifestParser.parse(unwrapped)
-                    guard parsed.depotID == consumerAppID && parsed.manifestID == manifestID else {
-                        print("LIVE MANIFEST format recognized but IDs did not match request")
-                        return
-                    }
-                    print("LIVE MANIFEST parse succeeded: depotID=\(parsed.depotID), manifestID=\(parsed.manifestID), files=\(parsed.files.count), uniqueChunks=\(parsed.uniqueChunks.count), zipWrapped=true")
-                } catch {
+                    let archive = try await SteamContentDirectoryClient().downloadManifestPayload(
+                        appID: consumerAppID,
+                        depotID: consumerAppID,
+                        manifestID: manifestID,
+                        requestCode: requestCode,
+                        cdnAuthTokenProvider: { hostName in
+                            let token = try await cmClient.requestCDNAuthToken(
+                                appID: consumerAppID,
+                                depotID: consumerAppID,
+                                hostName: hostName
+                            )
+                            return token.query
+                        }
+                    )
+                    let prefix = archive.prefix(12).map { String(format: "%02X", $0) }.joined()
+                    print("LIVE MANIFEST authenticated HTTP fetch succeeded: bytes=\(archive.count), prefixHex=\(prefix)")
+
                     do {
-                        let parsed = try SteamDepotManifestParser.parse(archive)
+                        let unwrapped = try SteamDepotManifestArchive.extractSinglePayload(archive)
+                        let parsed = try SteamDepotManifestParser.parse(unwrapped)
                         guard parsed.depotID == consumerAppID && parsed.manifestID == manifestID else {
-                            print("LIVE MANIFEST raw parse succeeded but IDs did not match request")
+                            print("LIVE MANIFEST ZIP payload parsed but depot/manifest identifiers did not match")
                             return
                         }
-                        print("LIVE MANIFEST parse succeeded: depotID=\(parsed.depotID), manifestID=\(parsed.manifestID), files=\(parsed.files.count), uniqueChunks=\(parsed.uniqueChunks.count), zipWrapped=false")
+                        print("LIVE MANIFEST parse succeeded: files=\(parsed.files.count), uniqueChunks=\(parsed.uniqueChunks.count), zipWrapped=true")
                     } catch {
-                        print("LIVE MANIFEST downloaded but current ZIP/raw parser rejected the payload; firstError=\(error.localizedDescription)")
+                        do {
+                            let parsed = try SteamDepotManifestParser.parse(archive)
+                            guard parsed.depotID == consumerAppID && parsed.manifestID == manifestID else {
+                                print("LIVE MANIFEST raw payload parsed but depot/manifest identifiers did not match")
+                                return
+                            }
+                            print("LIVE MANIFEST parse succeeded: files=\(parsed.files.count), uniqueChunks=\(parsed.uniqueChunks.count), zipWrapped=false")
+                        } catch {
+                            print("LIVE MANIFEST downloaded but current ZIP/raw parser rejected the payload: \(error.localizedDescription)")
+                        }
                     }
+                } catch {
+                    print("LIVE MANIFEST authenticated fetch failed: \(error.localizedDescription)")
                 }
-            } catch SteamContentDirectoryError.manifestAuthorizationRequired {
-                print("LIVE MANIFEST request denied: HTTP 401/403; anonymous CM request-code or CDN authorization flow is required; no bypass attempted")
-            } catch SteamContentDirectoryError.httpStatus(let status) {
-                print("LIVE MANIFEST request ended with HTTP status=\(status)")
+            } catch let error as SteamCMProtocolError {
+                switch error {
+                case .anonymousLogonRejected(let resultCode, _):
+                    print("LIVE CM anonymous logon rejected: EResult=\(resultCode)")
+                case .serviceMethodRejected(let method, let resultCode, _):
+                    print("LIVE CM service method \(method) rejected: EResult=\(resultCode)")
+                case .manifestRequestCodeUnavailable:
+                    print("LIVE CM logon succeeded but Steam did not grant a manifest request code")
+                default:
+                    print("LIVE CM anonymous request failed: \(error.localizedDescription)")
+                }
             } catch {
-                print("LIVE MANIFEST request failed: \(error.localizedDescription)")
+                print("LIVE CM anonymous request failed: \(error.localizedDescription)")
             }
         } catch {
             print("LIVE WORKSHOP details request failed: \(error.localizedDescription)")
         }
     }
+
 
     private static func stringValue(_ value: Any?) -> String? {
         if let string = value as? String {
@@ -410,6 +446,98 @@ enum ManifestParserSmokeTests {
         .sorted()
         .joined(separator: ",")
         print("LIVE Steam directory probe succeeded: appID=570, cellID=0, eligibleServers=\(servers.count), types=[\(typeSummary)], httpsSupport=[\(httpsSummary)]")
+    }
+
+    private static func testCDNAuthQueryPreserved() throws {
+        let server = SteamCDNServer(
+            type: "SteamCache",
+            host: "cache.example.invalid",
+            vHost: "cache.example.invalid",
+            httpsSupport: "mandatory"
+        )
+        let urls = SteamContentDirectoryClient.manifestCandidateURLs(
+            server: server,
+            depotID: 456,
+            manifestID: 789,
+            requestCode: 999,
+            authQuery: "?token=sample%2Fvalue&expires=123"
+        )
+        precondition(urls.count == 1)
+        precondition(urls[0].path == "/depot/456/manifest/789/5/999")
+        precondition(urls[0].percentEncodedQuery == "token=sample%2Fvalue&expires=123")
+    }
+
+    private static func testSteamCMPacketRoundTripAndAnonymousFields() throws {
+        let hello = try SteamCMPacketCodec.decode(SteamCMMessageBuilder.clientHelloPacket())
+        precondition(hello.messageID == SteamCMMessageBuilder.messageClientHello)
+        let helloFields = try SteamProtobufMessage.decode(hello.body)
+        precondition(SteamProtobufMessage.firstVarint(1, in: helloFields) == SteamCMMessageBuilder.protocolVersion)
+
+        let logon = try SteamCMPacketCodec.decode(SteamCMMessageBuilder.anonymousLogonPacket())
+        precondition(logon.messageID == SteamCMMessageBuilder.messageClientLogon)
+        precondition(logon.header.steamID == SteamCMMessageBuilder.anonymousSteamID)
+        precondition(logon.header.clientSessionID == 0)
+        let logonFields = try SteamProtobufMessage.decode(logon.body)
+        precondition(SteamProtobufMessage.firstVarint(1, in: logonFields) == SteamCMMessageBuilder.protocolVersion)
+        precondition(SteamProtobufMessage.firstVarint(3, in: logonFields) == 0)
+        precondition(SteamProtobufMessage.firstVarint(7, in: logonFields).map { Int32(truncatingIfNeeded: $0) } == -600)
+        precondition(SteamProtobufMessage.firstString(6, in: logonFields) == "english")
+        precondition(SteamProtobufMessage.firstString(96, in: logonFields) == "WorkshopDownloader-iOS")
+        let credentialFields: Set<Int> = [50, 51, 84, 101, 108]
+        precondition(!logonFields.contains(where: { credentialFields.contains($0.number) }))
+
+        let service = try SteamCMPacketCodec.decode(
+            SteamCMMessageBuilder.serviceMethodPacket(
+                methodName: "ContentServerDirectory.GetManifestRequestCode#1",
+                jobID: 42,
+                steamID: SteamCMMessageBuilder.anonymousSteamID,
+                sessionID: 7,
+                body: SteamCMMessageBuilder.manifestRequestCodeBody(appID: 10, depotID: 20, manifestID: 30)
+            )
+        )
+        precondition(service.messageID == SteamCMMessageBuilder.messageServiceMethodCallFromClient)
+        precondition(service.header.jobIDSource == 42)
+        precondition(service.header.jobIDTarget == nil)
+        precondition(service.header.targetJobName == "ContentServerDirectory.GetManifestRequestCode#1")
+        precondition(service.header.clientSessionID == 7)
+        precondition(service.header.steamID == SteamCMMessageBuilder.anonymousSteamID)
+        let requestFields = try SteamProtobufMessage.decode(service.body)
+        precondition(SteamProtobufMessage.firstVarint(1, in: requestFields) == 10)
+        precondition(SteamProtobufMessage.firstVarint(2, in: requestFields) == 20)
+        precondition(SteamProtobufMessage.firstVarint(3, in: requestFields) == 30)
+
+        let heartbeat = try SteamCMPacketCodec.decode(
+            SteamCMMessageBuilder.heartbeatReplyPacket(
+                steamID: SteamCMMessageBuilder.anonymousSteamID,
+                sessionID: 7
+            )
+        )
+        precondition(heartbeat.messageID == SteamCMMessageBuilder.messageClientHeartBeat)
+        let heartbeatFields = try SteamProtobufMessage.decode(heartbeat.body)
+        precondition(SteamProtobufMessage.firstVarint(1, in: heartbeatFields) == 0)
+    }
+
+    private static func testSteamCMRejectsMalformedInput() throws {
+        do {
+            _ = try SteamProtobufMessage.decode(Data([0x0A, 0x05, 0x41]))
+            preconditionFailure("truncated protobuf field was not rejected")
+        } catch SteamCMProtocolError.malformedProtobuf {
+            // Expected.
+        }
+
+        do {
+            _ = try SteamCMPacketCodec.decode(Data([0x01, 0x02, 0x03]))
+            preconditionFailure("truncated Steam packet was not rejected")
+        } catch SteamCMProtocolError.malformedPacket {
+            // Expected.
+        }
+
+        do {
+            _ = try SteamProtobufMessage.decode(Data([0x0B]))
+            preconditionFailure("unsupported protobuf group wire type was not rejected")
+        } catch SteamCMProtocolError.unsupportedProtobufWireType(3) {
+            // Expected.
+        }
     }
 
     private static func testCDNManifestCandidateURLs() throws {

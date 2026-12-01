@@ -1,0 +1,441 @@
+import Foundation
+
+enum SteamCMProtocolError: LocalizedError {
+    case malformedPacket
+    case malformedProtobuf
+    case unsupportedProtobufWireType(Int)
+    case packetTooLarge
+    case notProtobufPacket
+    case invalidWebSocketMessage
+    case noCMServers
+    case anonymousLogonRejected(Int32, String?)
+    case serviceMethodRejected(String, Int32, String?)
+    case requestTimedOut
+    case manifestRequestCodeUnavailable
+    case invalidAuthToken
+
+    var errorDescription: String? {
+        switch self {
+        case .malformedPacket:
+            return "Steam CM packet framing is invalid."
+        case .malformedProtobuf:
+            return "Steam CM protobuf payload is malformed."
+        case .unsupportedProtobufWireType(let wireType):
+            return "Steam CM protobuf wire type is unsupported: \(wireType)."
+        case .packetTooLarge:
+            return "Steam CM packet exceeds the configured size limit."
+        case .notProtobufPacket:
+            return "Steam CM sent a non-protobuf packet that this client does not support."
+        case .invalidWebSocketMessage:
+            return "Steam CM returned a non-binary WebSocket message."
+        case .noCMServers:
+            return "Steam did not return any usable CM WebSocket servers."
+        case .anonymousLogonRejected(let result, let message):
+            return Self.failureMessage("Steam anonymous CM logon was rejected", result, message)
+        case .serviceMethodRejected(let method, let result, let message):
+            return Self.failureMessage("Steam service method \(method) was rejected", result, message)
+        case .requestTimedOut:
+            return "Steam CM did not return a response before the request timed out."
+        case .manifestRequestCodeUnavailable:
+            return "Steam did not grant a manifest request code for this public item."
+        case .invalidAuthToken:
+            return "Steam returned an invalid CDN authorization token."
+        }
+    }
+
+    private static func failureMessage(_ prefix: String, _ result: Int32, _ message: String?) -> String {
+        let suffix = message?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return suffix.isEmpty ? "\(prefix) (EResult=\(result))." : "\(prefix) (EResult=\(result)): \(suffix)"
+    }
+}
+
+enum SteamProtobufValue {
+    case varint(UInt64)
+    case fixed64(UInt64)
+    case bytes(Data)
+    case fixed32(UInt32)
+}
+
+struct SteamProtobufField {
+    let number: Int
+    let value: SteamProtobufValue
+}
+
+struct SteamProtobufMessage {
+    static let maximumMessageBytes = 16 * 1024 * 1024
+
+    static func decode(_ data: Data) throws -> [SteamProtobufField] {
+        guard data.count <= maximumMessageBytes else {
+            throw SteamCMProtocolError.packetTooLarge
+        }
+
+        let bytes = [UInt8](data)
+        var offset = 0
+        var fields: [SteamProtobufField] = []
+        fields.reserveCapacity(min(32, bytes.count / 2))
+
+        while offset < bytes.count {
+            let key = try readVarint(bytes, offset: &offset)
+            let fieldNumber = key >> 3
+            let wireType = Int(key & 0x07)
+            guard fieldNumber > 0 && fieldNumber <= 536_870_911 else {
+                throw SteamCMProtocolError.malformedProtobuf
+            }
+            let number = Int(fieldNumber)
+
+            let value: SteamProtobufValue
+            switch wireType {
+            case 0:
+                value = .varint(try readVarint(bytes, offset: &offset))
+            case 1:
+                value = .fixed64(try readFixed64(bytes, offset: &offset))
+            case 2:
+                let lengthValue = try readVarint(bytes, offset: &offset)
+                guard lengthValue <= UInt64(bytes.count - offset) else {
+                    throw SteamCMProtocolError.malformedProtobuf
+                }
+                let length = Int(lengthValue)
+                value = .bytes(Data(bytes[offset..<(offset + length)]))
+                offset += length
+            case 5:
+                value = .fixed32(try readFixed32(bytes, offset: &offset))
+            default:
+                throw SteamCMProtocolError.unsupportedProtobufWireType(wireType)
+            }
+            fields.append(SteamProtobufField(number: number, value: value))
+        }
+
+        return fields
+    }
+
+    static func firstVarint(_ number: Int, in fields: [SteamProtobufField]) -> UInt64? {
+        for field in fields where field.number == number {
+            if case .varint(let value) = field.value {
+                return value
+            }
+        }
+        return nil
+    }
+
+    static func firstFixed64(_ number: Int, in fields: [SteamProtobufField]) -> UInt64? {
+        for field in fields where field.number == number {
+            if case .fixed64(let value) = field.value {
+                return value
+            }
+        }
+        return nil
+    }
+
+    static func firstString(_ number: Int, in fields: [SteamProtobufField]) -> String? {
+        for field in fields where field.number == number {
+            if case .bytes(let bytes) = field.value {
+                return String(data: bytes, encoding: .utf8)
+            }
+        }
+        return nil
+    }
+
+    static func fieldVarint(_ number: Int, _ value: UInt64) -> Data {
+        var data = Data()
+        appendVarint(UInt64((number << 3) | 0), to: &data)
+        appendVarint(value, to: &data)
+        return data
+    }
+
+    static func fieldInt32(_ number: Int, _ value: Int32) -> Data {
+        fieldVarint(number, UInt64(bitPattern: Int64(value)))
+    }
+
+    static func fieldFixed64(_ number: Int, _ value: UInt64) -> Data {
+        var data = Data()
+        appendVarint(UInt64((number << 3) | 1), to: &data)
+        appendUInt64LE(value, to: &data)
+        return data
+    }
+
+    static func fieldBytes(_ number: Int, _ value: Data) -> Data {
+        var data = Data()
+        appendVarint(UInt64((number << 3) | 2), to: &data)
+        appendVarint(UInt64(value.count), to: &data)
+        data.append(value)
+        return data
+    }
+
+    static func fieldString(_ number: Int, _ value: String) -> Data {
+        fieldBytes(number, Data(value.utf8))
+    }
+
+    private static func readVarint(_ bytes: [UInt8], offset: inout Int) throws -> UInt64 {
+        var result: UInt64 = 0
+        var shift: UInt64 = 0
+
+        for _ in 0..<10 {
+            guard offset < bytes.count else {
+                throw SteamCMProtocolError.malformedProtobuf
+            }
+            let byte = bytes[offset]
+            offset += 1
+
+            if shift == 63 && (byte & 0xFE) != 0 {
+                throw SteamCMProtocolError.malformedProtobuf
+            }
+            result |= UInt64(byte & 0x7F) << shift
+            if (byte & 0x80) == 0 {
+                return result
+            }
+            shift += 7
+        }
+
+        throw SteamCMProtocolError.malformedProtobuf
+    }
+
+    private static func readFixed64(_ bytes: [UInt8], offset: inout Int) throws -> UInt64 {
+        guard bytes.count - offset >= 8 else {
+            throw SteamCMProtocolError.malformedProtobuf
+        }
+        var value: UInt64 = 0
+        for index in 0..<8 {
+            value |= UInt64(bytes[offset + index]) << (index * 8)
+        }
+        offset += 8
+        return value
+    }
+
+    private static func readFixed32(_ bytes: [UInt8], offset: inout Int) throws -> UInt32 {
+        guard bytes.count - offset >= 4 else {
+            throw SteamCMProtocolError.malformedProtobuf
+        }
+        var value: UInt32 = 0
+        for index in 0..<4 {
+            value |= UInt32(bytes[offset + index]) << (index * 8)
+        }
+        offset += 4
+        return value
+    }
+
+    private static func appendVarint(_ value: UInt64, to data: inout Data) {
+        var remaining = value
+        while remaining >= 0x80 {
+            data.append(UInt8(remaining & 0x7F) | 0x80)
+            remaining >>= 7
+        }
+        data.append(UInt8(remaining))
+    }
+
+    private static func appendUInt64LE(_ value: UInt64, to data: inout Data) {
+        for index in 0..<8 {
+            data.append(UInt8((value >> (index * 8)) & 0xFF))
+        }
+    }
+}
+
+struct SteamCMMessageHeader {
+    var steamID: UInt64?
+    var clientSessionID: UInt32?
+    var jobIDSource: UInt64?
+    var jobIDTarget: UInt64?
+    var targetJobName: String?
+    var resultCode: Int32?
+    var errorMessage: String?
+
+    func encoded() -> Data {
+        var data = Data()
+        if let steamID {
+            data.append(SteamProtobufMessage.fieldFixed64(1, steamID))
+        }
+        if let clientSessionID {
+            data.append(SteamProtobufMessage.fieldVarint(2, UInt64(clientSessionID)))
+        }
+        if let jobIDSource {
+            data.append(SteamProtobufMessage.fieldFixed64(10, jobIDSource))
+        }
+        if let jobIDTarget {
+            data.append(SteamProtobufMessage.fieldFixed64(11, jobIDTarget))
+        }
+        if let targetJobName {
+            data.append(SteamProtobufMessage.fieldString(12, targetJobName))
+        }
+        if let resultCode {
+            data.append(SteamProtobufMessage.fieldInt32(13, resultCode))
+        }
+        if let errorMessage {
+            data.append(SteamProtobufMessage.fieldString(14, errorMessage))
+        }
+        return data
+    }
+
+    static func decode(_ data: Data) throws -> SteamCMMessageHeader {
+        let fields = try SteamProtobufMessage.decode(data)
+        return SteamCMMessageHeader(
+            steamID: SteamProtobufMessage.firstFixed64(1, in: fields),
+            clientSessionID: SteamProtobufMessage.firstVarint(2, in: fields).map { UInt32(truncatingIfNeeded: $0) },
+            jobIDSource: SteamProtobufMessage.firstFixed64(10, in: fields),
+            jobIDTarget: SteamProtobufMessage.firstFixed64(11, in: fields),
+            targetJobName: SteamProtobufMessage.firstString(12, in: fields),
+            resultCode: SteamProtobufMessage.firstVarint(13, in: fields).map { Int32(truncatingIfNeeded: $0) },
+            errorMessage: SteamProtobufMessage.firstString(14, in: fields)
+        )
+    }
+}
+
+struct SteamCMPacket {
+    let messageID: Int
+    let header: SteamCMMessageHeader
+    let body: Data
+}
+
+enum SteamCMPacketCodec {
+    static let protobufMask: UInt32 = 0x80000000
+    static let maximumPacketBytes = 16 * 1024 * 1024
+    static let maximumHeaderBytes = 1024 * 1024
+
+    static func encode(messageID: Int, header: SteamCMMessageHeader, body: Data) throws -> Data {
+        guard messageID > 0, UInt64(messageID) < UInt64(protobufMask) else {
+            throw SteamCMProtocolError.malformedPacket
+        }
+        let headerBytes = header.encoded()
+        guard headerBytes.count <= maximumHeaderBytes,
+              body.count <= maximumPacketBytes,
+              8 + headerBytes.count + body.count <= maximumPacketBytes else {
+            throw SteamCMProtocolError.packetTooLarge
+        }
+
+        var packet = Data()
+        appendUInt32LE(UInt32(messageID) | protobufMask, to: &packet)
+        appendUInt32LE(UInt32(headerBytes.count), to: &packet)
+        packet.append(headerBytes)
+        packet.append(body)
+        return packet
+    }
+
+    static func decode(_ packet: Data) throws -> SteamCMPacket {
+        guard packet.count >= 8 else {
+            throw SteamCMProtocolError.malformedPacket
+        }
+        guard packet.count <= maximumPacketBytes else {
+            throw SteamCMProtocolError.packetTooLarge
+        }
+
+        let rawMessageID = readUInt32LE(packet, at: 0)
+        guard (rawMessageID & protobufMask) != 0 else {
+            throw SteamCMProtocolError.notProtobufPacket
+        }
+        let headerLength = Int(readUInt32LE(packet, at: 4))
+        guard headerLength <= maximumHeaderBytes,
+              headerLength <= packet.count - 8 else {
+            throw SteamCMProtocolError.malformedPacket
+        }
+
+        let headerStart = 8
+        let headerEnd = headerStart + headerLength
+        let headerData = packet.subdata(in: headerStart..<headerEnd)
+        let bodyData = packet.subdata(in: headerEnd..<packet.count)
+
+        return SteamCMPacket(
+            messageID: Int(rawMessageID & ~protobufMask),
+            header: try SteamCMMessageHeader.decode(headerData),
+            body: bodyData
+        )
+    }
+
+    private static func appendUInt32LE(_ value: UInt32, to data: inout Data) {
+        for index in 0..<4 {
+            data.append(UInt8((value >> (index * 8)) & 0xFF))
+        }
+    }
+
+    private static func readUInt32LE(_ data: Data, at offset: Int) -> UInt32 {
+        var value: UInt32 = 0
+        for index in 0..<4 {
+            value |= UInt32(data[offset + index]) << (index * 8)
+        }
+        return value
+    }
+}
+
+enum SteamCMMessageBuilder {
+    static let messageClientHeartBeat = 703
+    static let messageClientLogOnResponse = 751
+    static let messageClientLoggedOff = 757
+    static let messageServiceMethodResponse = 147
+    static let messageServiceMethodCallFromClient = 151
+    static let messageClientHello = 9805
+    static let messageClientLogon = 5514
+    static let protocolVersion: UInt64 = 65581
+    static let clientPackageVersion: UInt64 = 1771
+    // EOSType.IOSUnknown from SteamKit/Steam's current public enum definitions.
+    static let iosUnknownOSType: Int32 = -600
+    static let anonymousSteamID: UInt64 = (UInt64(1) << 56) | (UInt64(10) << 52)
+
+    static func clientHelloPacket() throws -> Data {
+        let body = SteamProtobufMessage.fieldVarint(1, protocolVersion)
+        return try SteamCMPacketCodec.encode(
+            messageID: messageClientHello,
+            header: SteamCMMessageHeader(),
+            body: body
+        )
+    }
+
+    static func anonymousLogonPacket() throws -> Data {
+        var body = Data()
+        body.append(SteamProtobufMessage.fieldVarint(1, protocolVersion))
+        body.append(SteamProtobufMessage.fieldVarint(3, 0))
+        body.append(SteamProtobufMessage.fieldVarint(5, clientPackageVersion))
+        body.append(SteamProtobufMessage.fieldString(6, "english"))
+        body.append(SteamProtobufMessage.fieldInt32(7, iosUnknownOSType))
+        body.append(SteamProtobufMessage.fieldString(96, "WorkshopDownloader-iOS"))
+        body.append(SteamProtobufMessage.fieldVarint(102, 1))
+
+        return try SteamCMPacketCodec.encode(
+            messageID: messageClientLogon,
+            header: SteamCMMessageHeader(steamID: anonymousSteamID, clientSessionID: 0),
+            body: body
+        )
+    }
+
+    static func serviceMethodPacket(
+        methodName: String,
+        jobID: UInt64,
+        steamID: UInt64,
+        sessionID: UInt32,
+        body: Data
+    ) throws -> Data {
+        let header = SteamCMMessageHeader(
+            steamID: steamID,
+            clientSessionID: sessionID,
+            jobIDSource: jobID,
+            targetJobName: methodName
+        )
+        return try SteamCMPacketCodec.encode(
+            messageID: messageServiceMethodCallFromClient,
+            header: header,
+            body: body
+        )
+    }
+
+    static func manifestRequestCodeBody(appID: UInt32, depotID: UInt32, manifestID: UInt64) -> Data {
+        var body = Data()
+        body.append(SteamProtobufMessage.fieldVarint(1, UInt64(appID)))
+        body.append(SteamProtobufMessage.fieldVarint(2, UInt64(depotID)))
+        body.append(SteamProtobufMessage.fieldVarint(3, manifestID))
+        return body
+    }
+
+    static func cdnAuthTokenBody(appID: UInt32, depotID: UInt32, hostName: String) -> Data {
+        var body = Data()
+        body.append(SteamProtobufMessage.fieldVarint(1, UInt64(depotID)))
+        body.append(SteamProtobufMessage.fieldString(2, hostName))
+        body.append(SteamProtobufMessage.fieldVarint(3, UInt64(appID)))
+        return body
+    }
+
+    static func heartbeatReplyPacket(steamID: UInt64, sessionID: UInt32) throws -> Data {
+        let header = SteamCMMessageHeader(steamID: steamID, clientSessionID: sessionID)
+        let body = SteamProtobufMessage.fieldVarint(1, 0)
+        return try SteamCMPacketCodec.encode(
+            messageID: messageClientHeartBeat,
+            header: header,
+            body: body
+        )
+    }
+}

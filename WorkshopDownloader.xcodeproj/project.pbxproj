@@ -17,6 +17,8 @@
 		100000000000000000000011 /* SteamContentDirectoryClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000013 /* SteamContentDirectoryClient.swift */; };
 		100000000000000000000012 /* SteamDepotManifestArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000014 /* SteamDepotManifestArchive.swift */; };
 		100000000000000000000013 /* zipinflate.c in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000017 /* zipinflate.c */; };
+		100000000000000000000014 /* SteamCMProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000015 /* SteamCMProtocol.swift */; };
+		100000000000000000000015 /* SteamCMAnonymousClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000016 /* SteamCMAnonymousClient.swift */; };
 		100000000000000000000008 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000010 /* LaunchScreen.storyboard */; };
 
 		200000000000000000000001 /* WorkshopDownloaderApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/WorkshopDownloaderApp.swift; sourceTree = "<group>"; };
@@ -36,6 +38,8 @@
 		200000000000000000000017 /* zipinflate.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = zipinflate.c; sourceTree = "<group>"; };
 		200000000000000000000018 /* zipinflate.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = zipinflate.h; sourceTree = "<group>"; };
 		200000000000000000000019 /* module.modulemap */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.module-map"; path = module.modulemap; sourceTree = "<group>"; };
+		200000000000000000000015 /* SteamCMProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/Steam/SteamCMProtocol.swift; sourceTree = "<group>"; };
+		200000000000000000000016 /* SteamCMAnonymousClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/Steam/SteamCMAnonymousClient.swift; sourceTree = "<group>"; };
 
 		300000000000000000000001 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 
@@ -64,6 +68,8 @@
 				200000000000000000000012 /* SteamDepotManifest.swift */,
 				200000000000000000000013 /* SteamContentDirectoryClient.swift */,
 				200000000000000000000014 /* SteamDepotManifestArchive.swift */,
+				200000000000000000000015 /* SteamCMProtocol.swift */,
+				200000000000000000000016 /* SteamCMAnonymousClient.swift */,
 			);
 			path = WorkshopDownloader;
 			sourceTree = "<group>";
@@ -151,6 +157,8 @@
 				100000000000000000000011 /* SteamContentDirectoryClient.swift in Sources */,
 				100000000000000000000012 /* SteamDepotManifestArchive.swift in Sources */,
 				100000000000000000000013 /* zipinflate.c in Sources */,
+				100000000000000000000014 /* SteamCMProtocol.swift in Sources */,
+				100000000000000000000015 /* SteamCMAnonymousClient.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

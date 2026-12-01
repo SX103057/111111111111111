@@ -313,6 +313,16 @@ struct ContentView: View {
         downloadedURL = nil
         downloadedDepotURLs = []
         do {
+            downloadProgress = WorkshopDownloadProgress(phase: .resolvingWorkshopDepot)
+            let resolvedWorkshopDepotID = try await SteamCMAnonymousClient()
+                .requestWorkshopDepotID(appID: consumerAppID)
+            let workshopDepotID = resolvedWorkshopDepotID ?? consumerAppID
+            if let resolvedWorkshopDepotID {
+                statusMessage = "Steam AppInfo 已确认 Workshop depot ID：\(resolvedWorkshopDepotID)。"
+            } else {
+                statusMessage = "Steam AppInfo 未设置 workshopdepot，使用 consumer_app_id 作为 depot ID。"
+            }
+
             let documentsDirectory = try FileManager.default.url(
                 for: .documentDirectory,
                 in: .userDomainMask,
@@ -338,7 +348,7 @@ struct ContentView: View {
 
             let urls = try await SteamContentDirectoryClient().downloadAndSaveDepot(
                 appID: consumerAppID,
-                depotID: consumerAppID,
+                depotID: workshopDepotID,
                 manifestID: manifestID,
                 to: itemDirectory,
                 progress: { value in

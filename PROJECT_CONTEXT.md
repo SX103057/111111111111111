@@ -85,9 +85,12 @@
 - `SteamDepotManifestArchive.swift` 与 `Vendor/CZlib/` 已加入；只支持单文件 ZIP 的 stored/DEFLATE 两种方法，限制解压大小，检查 CRC32，拒绝 ZIP64、多文件和加密条目。
 - `SteamContentDirectoryClient.downloadAndParseManifest` 已连接 CDN manifest 获取、ZIP 解包、manifest 解析和 depot/manifest ID 核对；但还未在真实 Steam 网络样本中验证。
 - Steam 内容服务器目录查询和 CDN manifest 候选请求层已加入；目录 GET 显式传入 `cell_id`、`max_servers`、`format=json`，本地筛选符合 AppID 的 `CDN`/`SteamCache` 直连节点，跳过 `use_as_proxy` 节点，按 `weighted_load` 排序、去重。HTTPS 策略：`mandatory` 只用 HTTPS；`optional` 先试 HTTPS 再回退 HTTP；未知值使用 HTTP。没有 request code 时尝试公开路径，遇到 HTTP 401/403 会明确报授权要求，不会绕过限制。
-- 当前 CI 8 项 smoke tests 已通过，覆盖 manifest protobuf parser、目录 JSON 解码与筛选、CDN URL 生成、ZIP stored/DEFLATE 解包、CRC 错误及多条目拒绝。合成测试使用 fixture；另有独立的非阻断真实目录 API probe。
-- 尚未实现匿名 CM、manifest request code、CDN auth token、代理 CDN 路径、chunk 下载/解密/解压/校验/组装。
-- GitHub Actions 已对当前代码完成 Xcode generic iOS 构建、8 项 smoke tests、实时 Steam 目录 probe 和未签名 IPA 上传。每次新增代码后仍必须重新检查新的 Actions 结果。不要把历史构建结果当成当前代码的构建结果。
+- 当前 CI smoke tests 已扩展到 11 项，覆盖 manifest parser、CDN 目录筛选/URL/token 查询参数、Steam CM Protobuf framing、匿名 Logon 字段、service method 请求包、ZIP stored/DEFLATE、CRC 错误和多条目拒绝。合成数据测试不等于 Steam 服务端已接受协议。
+- SteamCMProtocol.swift 已实现 Protobuf 字段解码/编码、Steam Protobuf packet framing、ClientHello、anonymous ClientLogon、service method 包、manifest request code/CDN auth token 请求体和 heartbeat reply。
+- SteamCMAnonymousClient.swift 已实现 Steam CM WebSocket endpoint 获取、连接、匿名 Logon、按 Job ID 匹配 service response，以及 GetManifestRequestCode / GetCDNAuthToken 请求；已增加 WebSocket open 回调等待、连接/接收超时、端点校验。匿名 CM 和授权流程代码已经写入，但截至最近一次完成的在线探测，服务端握手尚未成功验证。
+- SteamContentDirectoryClient.downloadManifestPayload 已支持收到 401/403 后，只有在存在有效 request code 时调用提供的 CDN auth token provider，再有限尝试带 token 的请求。token 不写入日志。
+- 代理 CDN 路径、CMsgMulti/gzip batch、depot key、chunk 下载/解密/解压/校验/组装尚未完成。
+- 最新完成的一次 CI（提交 cd2025848e1d87ce58bf8763d11459fe08d0f955）完成 Xcode 编译、11 项 smoke tests、真实内容目录 probe 和未签名 IPA 打包；但匿名 CM probe 在 3 分钟后超时，日志为 Socket is not connected。后续已有连接时序修正，必须检查最新提交对应 Actions，不能把旧 run 的成功状态当成匿名 CM 成功。
 
 ## 6. Steam UGC 下载的已知真实流程
 
@@ -132,11 +135,11 @@
 
 ## 9. 下一步优先级
 
-1. 找到可公开访问、且 GetPublishedFileDetails 返回 `hcontent_file` 的 Steam Workshop 样本；记录 AppID、PublishedFileID、consumer_app_id 与 manifest 标识的对应关系。
-2. 用该样本测试当前无 request code 的公开 CDN manifest 候选路径，记录 HTTP 状态与响应类型；如返回 401/403，停止并进入匿名 CM 授权研究，不绕过限制。
-3. 用真实 manifest 响应验证它是否为当前支持的单文件 ZIP 格式，再验证 ZIP CRC、SteamPipe protobuf parser、depotID/manifestID 匹配。
-4. 实现匿名 Steam CM WebSocket、Protobuf framing、ClientHello、anonymous Logon、service method 请求/响应和 heartbeat。
-5. 实现 manifest request code / CDN auth token / depot key 的获取，并通过日志隐藏敏感字段。
+1. 用当前公开样本验证最新 CM WebSocket 握手修正：确认连接打开、匿名 LogonResponse 的 EResult 和 session ID。
+2. 验证 GetManifestRequestCode 返回值；如被拒绝或返回 0，记录实际 EResult 并停止，不绕过 Steam 限制。
+3. 验证按实际 CDN host 请求 GetCDNAuthToken，再用真实 token 请求 manifest；日志禁止输出 token、request code 或其他认证字段。
+4. 用真实 manifest 响应验证 ZIP/raw 格式、CRC、SteamPipe parser，以及 depotID/manifestID 是否匹配。
+5. 按实际数据需要实现 CMsgMulti/gzip batch；当前 CM 客户端尚未处理该封包类型。
 6. 实现 VZip / VZstd / ZIP chunk 处理和 Adler32 校验；再加文件组装、SHA-1 验证与路径安全。
 7. 用公开样本端到端验证 UGC，至少覆盖 file_url 与 hcontent_file 两类。
 8. 实现公开工坊搜索、分页、详情与 UI。
@@ -159,6 +162,18 @@
 - ZIP 解包器仍只支持单文件 ZIP 的 stored/DEFLATE，默认解压上限 64 MiB；拒绝 ZIP64、加密、多磁盘、多文件与未知压缩方法。
 - 当前客户端仍跳过 `use_as_proxy` 节点，不实现代理模板；补给站适配器仍为未配置占位。
 - 仓库最新元数据显示 visibility 为 `public`；提交前检查是否含凭据或私有数据。
+### 10.1 最新进度补记（2026-12-01）
+
+- 当前 main 代码 HEAD：`766484b6f8f26f5e67dfdad31b87f838cb3c9bcb`。仓库当前 visibility 为 public。
+- 最新代码工作流：<https://github.com/SX103057/111111111111111/actions/runs/46586218551>，该 run 对应上述 HEAD；本补记生成时仍在执行，不能写成已成功。
+- 上一轮已结束工作流：<https://github.com/SX103057/111111111111111/actions/runs/46585510583>，对应提交 `cd2025848e1d87ce58bf8763d11459fe08d0f955`，overall success；Xcode build succeeded、11 smoke tests passed、live Steam directory probe succeeded，artifact `15456349496`（193,463 bytes，2026-12-08 05:50:45 UTC 到期）。
+- 该上一轮的 non-blocking CM 在线探测并未成功：步骤运行到 3 分钟超时，日志显示 `LIVE CM anonymous request failed: The operation couldn’t be completed. Socket is not connected`。因此不能说匿名 Logon、manifest request code 或 CDN token 已获得。
+- SteamCMAnonymousClient.swift 随后的修正：使用 URLSessionWebSocketDelegate.didOpenWithProtocol 确认 WebSocket 打开后才发送 ClientHello/Logon；open 等待和每次 receive 均有超时；连接失败也会清理 session；CM endpoint 做 URL 结构校验；LogonResponse 要求非零 session ID。
+- SteamCMProtocol.swift 将 iOS OS 类型按 uint32 wire value 编码；IOSUnknown = -600 的枚举值参考 SteamKit 公共枚举。匿名登录不设置用户名、密码、Steam Guard code、refresh token 或 Cookie，也不发送机器硬件 ID。
+- 旧的 no-request-code manifest 路径对样本返回 HTTP 401/403。样本 `646570 / 3677098410` 的 Steam details 返回 visibility=0、banned=0、file_url 为空、hcontent_file 与 consumer_app_id 存在；consumer_app_id=646570。这只能证明样本为公开且未封禁，不保证 depot 访问授权。
+- 未签名 IPA artifact `15456349496` 属于旧提交 `cd202...`（握手等待修正之前），不是当前 HEAD 的 IPA。当前最新 HEAD 的 IPA 需等 run `46586218551` 完成后再获取和检查。
+- 下一步只围绕真实 CM：打开 WebSocket → 匿名 LogonResponse → request code → CDN token → manifest response。任何拒绝必须记录 EResult/HTTP 状态，不绕过授权。即使 manifest 可解析，也仍未代表 chunk 下载已完成。
+
 ## 11. 每次会话结束前必须更新本文件
 
 更新以下内容：

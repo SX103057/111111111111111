@@ -64,7 +64,7 @@ flowchart TD
 - 过滤不支持当前 AppID 的服务器；
 - 优先使用官方返回且适用于该 app 的 CDN/SteamCache；
 - 控制候选服务器数量、并发和超时；
-- 处理 403：如已建立有效匿名会话，按协议请求对应 host 的 CDN auth token，然后有限次数重试；
+- 处理 403：代码已接入有效 request code 后的 CDN auth token provider，但需先通过在线探测确认匿名 CM 能完成授权，再验证 token 和 manifest 请求；
 - 不要硬编码 CDN 域名作为永久唯一来源，也不要伪造 CDN token。
 
 公开目录 HTTP 查询可独立验证，但它并不等于 CM 授权或 manifest 访问已经成功。
@@ -80,7 +80,9 @@ flowchart TD
 - 按请求 Job ID 匹配 service-method response；
 - 收到 EResult 拒绝、超时、关闭时返回明确错误。
 
-第一阶段只实现匿名模式。不得加入密码登录、Steam Guard、refresh token 存储或 Cookie 导入。
+当前代码已加入第一阶段匿名模式：SteamCMProtocol.swift 负责 Protobuf/packet framing，SteamCMAnonymousClient.swift 获取 WebSocket CM 节点、等待连接打开、发送 ClientHello/匿名 Logon、解析 LogonResponse、按 Job ID 匹配 service response，并请求 manifest request code 与 CDN auth token。请求中不包含用户名、密码、Steam Guard、refresh token 或 Cookie；也不发送硬件 machine ID。
+
+**在线状态必须单独看：** 最新已完成 run 46585510583 中，Xcode build 与 11 项 smoke tests 通过，但真实 CM 探测 3 分钟后报 `Socket is not connected`。随后代码增加 didOpen 回调等待、15 秒连接/接收超时和 session cleanup；这些修正对应当前 main HEAD 766484b6f8f26f5e67dfdad31b87f838cb3c9bcb，其 CI run 46586218551 在本次文档更新时仍在执行。匿名登录与授权码仍未被认定为在线成功。
 
 ## 4. Protobuf / Steam Packet framing
 

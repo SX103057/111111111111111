@@ -279,3 +279,11 @@
 - 重要：截至此记录，VZstd 的实现已写入，但还没有通过 smoke tests，更没有通过真实在线 chunk 解压与 Adler32 校验；没有当前 HEAD 的 IPA。
 
 - 后续确认：修复提交 `5b0fcd0...` 触发 Actions run `46592506839`（https://github.com/SX103057/111111111111111/actions/runs/46592506839）。截至 2026-12-01 06:43 UTC，job 仍在执行 Xcode generic iOS build，测试、live probes、IPA 均未开始；当前没有可供验证的新结果。
+
+### 10.12 VZstd smoke-test assertion correction（2026-12-01 06:52 UTC）
+
+- Run `46592506839`（HEAD `5b0fcd0...`）已结束：Xcode generic iOS build **成功**，Homebrew Zstandard 安装成功；16 项 smoke-test executable 已成功编译，但运行时在 `Tests/ManifestParserSmokeTests.swift:55` 的 zero-seeded Adler32 断言失败。后续 live probes、IPA 打包均被跳过。
+- 失败定位：测试 payload 为 `hello`，zero-seeded Adler32 的 A 累加值为 532 (`0x0214`)，B 累加值为 1575 (`0x0627`)，正确组合值是 `0x06270214`；旧断言 `0x06510214` 错误。实现算法本身按 zero-seed 逐字节累加，当前证据指向测试期望值写错，而非解压器失败。
+- 已提交修正：`ccaffed9aec05b879e3d606e23e19360b2875591`，将断言改为 `0x06270214`。
+- 新 CI run：`46593710825`，https://github.com/SX103057/111111111111111/actions/runs/46593710825；本记录时 queued，尚未验证。
+- 下一步：检查该 run 的 smoke tests；若通过，再看真实 Steam 样本 AES→VZstd 解压→CRC32→manifest Adler32 在线验证，最后检查 unsigned IPA。当前仍没有本 HEAD 的 IPA，也没有完成 Workshop 文件下载/组装。

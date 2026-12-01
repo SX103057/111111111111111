@@ -723,7 +723,7 @@ extension SteamContentDirectoryClient {
         }
 
         let chunkStoreDirectory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("WorkshopChunks-\\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("WorkshopChunks-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(
             at: chunkStoreDirectory,
             withIntermediateDirectories: false

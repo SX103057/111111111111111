@@ -574,3 +574,105 @@ struct SteamContentDirectoryClient {
         }
     }
 }
+
+
+/// Executes the verified, single-depot SteamPipe download path.
+/// The caller must supply the depot and manifest identifiers obtained from
+/// an authorized/validated source; hcontent_file alone is not treated as either.
+extension SteamContentDirectoryClient {
+    func downloadAndSaveDepot(
+        appID: UInt32,
+        depotID: UInt32,
+        manifestID: UInt64,
+        to outputDirectory: URL,
+        cmClient: SteamCMAnonymousClient = SteamCMAnonymousClient(),
+        maximumTotalDecodedBytes: UInt64 = 512 * 1024 * 1024,
+        maximumChunkBytes: Int = 64 * 1024 * 1024
+    ) async throws -> [URL] {
+        guard maximumTotalDecodedBytes > 0, maximumChunkBytes > 0 else {
+            throw SteamContentDirectoryError.invalidRequest
+        }
+
+        let requestCode = try await cmClient.requestManifestRequestCode(
+            appID: appID,
+            depotID: depotID,
+            manifestID: manifestID
+        )
+        let manifest = try await downloadAndParseManifest(
+            appID: appID,
+            depotID: depotID,
+            manifestID: manifestID,
+            requestCode: requestCode,
+            cdnAuthTokenProvider: { host in
+                let token = try await cmClient.requestCDNAuthToken(
+                    appID: appID,
+                    depotID: depotID,
+                    hostName: host
+                )
+                return token.query
+            }
+        )
+
+        guard !manifest.filenamesEncrypted else {
+            throw SteamDepotManifestError.invalidFile(
+                "manifest filenames are encrypted; filename decryption is not implemented"
+            )
+        }
+
+        var totalDecodedBytes: UInt64 = 0
+        for chunk in manifest.uniqueChunks {
+            let (next, overflow) = totalDecodedBytes.addingReportingOverflow(UInt64(chunk.uncompressedLength))
+            guard !overflow, next <= maximumTotalDecodedBytes else {
+                throw SteamDepotManifestError.sectionTooLarge(
+                    next > UInt64(Int.max) ? Int.max : Int(next)
+                )
+            }
+            totalDecodedBytes = next
+        }
+
+        let depotKey = try await cmClient.requestDepotDecryptionKey(
+            appID: appID,
+            depotID: depotID
+        )
+
+        var decodedChunks: [Data: Data] = [:]
+        decodedChunks.reserveCapacity(manifest.uniqueChunks.count)
+
+        for chunk in manifest.uniqueChunks {
+            let encrypted = try await downloadChunkPayload(
+                appID: appID,
+                depotID: depotID,
+                chunkIDHex: chunk.idHex,
+                cdnAuthTokenProvider: { host in
+                    let token = try await cmClient.requestCDNAuthToken(
+                        appID: appID,
+                        depotID: depotID,
+                        hostName: host
+                    )
+                    return token.query
+                },
+                maximumChunkBytes: maximumChunkBytes
+            )
+            let decoded = try SteamDepotChunkProcessor.decode(
+                encrypted,
+                depotKey: depotKey,
+                chunk: chunk,
+                maximumOutputBytes: maximumChunkBytes
+            )
+            decodedChunks[chunk.id] = decoded.data
+        }
+
+        // The key is intentionally scoped to this operation and never persisted or logged.
+        var writtenURLs: [URL] = []
+        for file in manifest.files {
+            let url = try SteamDepotFileWriter.write(
+                file: file,
+                decodedChunks: decodedChunks,
+                to: outputDirectory,
+                maximumFileBytes: min(maximumChunkBytes * 4, 256 * 1024 * 1024)
+            )
+            writtenURLs.append(url)
+        }
+        return writtenURLs
+    }
+}

@@ -139,6 +139,25 @@ struct SteamProtobufMessage {
         return nil
     }
 
+    static func allVarints(_ number: Int, in fields: [SteamProtobufField]) throws -> [UInt64] {
+        var values: [UInt64] = []
+        for field in fields where field.number == number {
+            switch field.value {
+            case .varint(let value):
+                values.append(value)
+            case .bytes(let packed):
+                let bytes = [UInt8](packed)
+                var offset = 0
+                while offset < bytes.count {
+                    values.append(try readVarint(bytes, offset: &offset))
+                }
+            default:
+                throw SteamCMProtocolError.malformedProtobuf
+            }
+        }
+        return values
+    }
+
     static func firstFixed64(_ number: Int, in fields: [SteamProtobufField]) -> UInt64? {
         for field in fields where field.number == number {
             if case .fixed64(let value) = field.value {
@@ -297,12 +316,8 @@ enum SteamPICSPayloadParser {
             let fields = try SteamProtobufMessage.decode(body)
             responsePending = SteamProtobufMessage.firstVarint(6, in: fields) == 1
 
-            for field in fields where field.number == 2 {
-                if case .varint(let value) = field.value,
-                   value == UInt64(requestedAppID) {
-                    unknownAppID = true
-                }
-            }
+            unknownAppID = unknownAppID
+                || (try SteamProtobufMessage.allVarints(2, in: fields)).contains(UInt64(requestedAppID))
 
             for field in fields where field.number == 1 {
                 guard case .bytes(let nestedBody) = field.value else {
@@ -345,12 +360,8 @@ enum SteamPICSPayloadParser {
         var token: UInt64?
         var denied = false
 
-        for field in fields where field.number == 4 {
-            if case .varint(let value) = field.value,
-               value == UInt64(requestedAppID) {
-                denied = true
-            }
-        }
+        denied = try SteamProtobufMessage.allVarints(4, in: fields)
+            .contains(UInt64(requestedAppID))
 
         for field in fields where field.number == 3 {
             guard case .bytes(let nestedBody) = field.value else {

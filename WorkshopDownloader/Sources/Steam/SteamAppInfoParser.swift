@@ -49,6 +49,9 @@ enum SteamAppInfoParser {
         guard !payload.contains(0) else {
             throw SteamAppInfoParserError.embeddedNull
         }
+        guard !payload.isEmpty else {
+            throw SteamAppInfoParserError.malformedKeyValues
+        }
         guard let text = String(data: payload, encoding: .utf8) else {
             throw SteamAppInfoParserError.invalidUTF8
         }
@@ -61,27 +64,30 @@ enum SteamAppInfoParser {
         )
         let root = try parser.parse()
 
-        let appInfo: Node
+        let appInfoValues: [String: Node]
         if let wrapped = root["appinfo"] {
-            appInfo = wrapped
+            guard case .object(let values) = wrapped else {
+                throw SteamAppInfoParserError.malformedKeyValues
+            }
+            appInfoValues = values
         } else {
-            appInfo = .object(root)
+            appInfoValues = root
         }
 
-        guard case .object(let appInfoValues) = appInfo,
-              let depotsNode = appInfoValues["depots"] else {
+        guard let depotsNode = appInfoValues["depots"] else {
             return nil
         }
-        guard case .object(let depots) = depotsNode,
-              let workshopNode = depots["workshopdepot"] else {
+        guard case .object(let depots) = depotsNode else {
+            throw SteamAppInfoParserError.malformedKeyValues
+        }
+        guard let workshopNode = depots["workshopdepot"] else {
             return nil
         }
         guard case .scalar(let rawValue) = workshopNode,
-              let value = UInt32(rawValue),
-              value > 0 else {
+              let value = UInt32(rawValue) else {
             throw SteamAppInfoParserError.malformedKeyValues
         }
-        return value
+        return value == 0 ? nil : value
     }
 
     private struct Parser {

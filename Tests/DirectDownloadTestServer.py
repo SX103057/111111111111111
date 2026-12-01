@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""Local-only HTTP fixture server for URLSession direct-download integration tests."""
+
+import argparse
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+FIXTURE_SIZE = 2 * 1024 * 1024
+FIXTURE_BLOCK_SIZE = 32 * 1024
+FIXTURE_BLOCK = bytes((index * 31) & 0xFF for index in range(FIXTURE_BLOCK_SIZE))
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, format, *args):
+        pass
+
+    def do_GET(self):
+        if self.path == "/fixture.bin":
+            self._stream_fixture()
+        elif self.path == "/slow.bin":
+            self._stream_slow()
+        else:
+            self.send_error(404)
+
+    def _begin(self, length):
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(length))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+
+    def _write(self, payload):
+        try:
+            self.wfile.write(payload)
+            self.wfile.flush()
+            return True
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            return False
+
+    def _stream_fixture(self):
+        self._begin(FIXTURE_SIZE)
+        for offset in range(0, FIXTURE_SIZE, FIXTURE_BLOCK_SIZE):
+            if not self._write(FIXTURE_BLOCK):
+                return
+            time.sleep(0.004)
+
+    def _stream_slow(self):
+        total = 64 * 1024 * 1024
+        block = bytes((index * 7) & 0xFF for index in range(64 * 1024))
+        self._begin(total)
+        for _ in range(total // len(block)):
+            if not self._write(block):
+                return
+            time.sleep(0.03)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--port", type=int, default=8765)
+    args = parser.parse_args()
+
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

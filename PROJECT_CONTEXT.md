@@ -224,6 +224,13 @@
 - 当前 Actions run <https://github.com/SX103057/111111111111111/actions/runs/46590942823>，对应 HEAD `a27ddc3...`，记录时仍处于 Xcode generic iOS build；尚未验证 SPM package 能否在 iOS target 成功集成，也尚未得到 live VZstd/Adler32 结果。不能写成解压已通过。
 - 下一步：检查 run `46590942823` 的 Xcode SPM resolve/build、16 tests、真实样本在线 VZstd 解压和 Adler32。若通过，再实现 VZip/LZMA、ZIP chunk 解压与文件组装。
 
+### 10.7 Xcode SPM reference correction（2026-12-01 06:32 UTC）
+
+- 提交 `a27ddc3...` 的 CI run `46590942823` 失败在 Xcode 工程解析阶段，报 `Missing package product 'libzstd'`。原因是 `XCRemoteSwiftPackageReference` 和产品依赖对象已声明，但没有把 package reference 放入 `PBXProject.packageReferences`。
+- 已在提交 `0ad1444d0d8d56403aefb1e7301b7f2be2166d34` 补入 `packageReferences`。对应新 CI run <https://github.com/SX103057/111111111111111/actions/runs/46591100757>，记录时仍在 generic iOS build，尚未确认 package resolve、编译、16 tests 或在线 VZstd probe。
+- 当前 main HEAD：`0ad1444d0d8d56403aefb1e7301b7f2be2166d34`。文档提交 `b1ac7f7...` 已包含 Zstandard BSD 许可文本。
+- 下一步：先确认当前 run 的 SPM resolve 与 Xcode build；再看 16 smoke tests 和真实样本 VZstd 解压/CRC32/manifest Adler32。不要把 AES 成功等同于 VZstd 解压成功。
+
 ## 11. 每次会话结束前必须更新本文件
 
 更新以下内容：

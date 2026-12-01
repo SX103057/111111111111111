@@ -315,3 +315,16 @@ Live PICS probe results:
 - The current diagnostic probe has been expanded to ten public AppIDs (570, 730, 440, 4000, 646570, 252490, 221100, 255710, 294100, 105600); its new CI result is pending.
 
 The same run passed Release build, 27 smoke tests, direct-download progress/cancellation/HTTP 404 checks, live Steam directory and anonymous CM/UGC probes, and unsigned IPA packaging. The IPA is unsigned and has not been installed on a physical device. Live full UGC end-to-end validation still covers only the single known public item documented above.
+
+
+### Latest live validation update (2026-12-02, Actions run 46742813942)
+
+The integrated branch passed its complete CI run (job 142984286321): Xcode 26.6 generic iOS arm64 Release build, 27 smoke tests, local HTTP direct-download progress/cancellation/404 integration checks, live Steam directory, live PICS AppInfo, anonymous CM/UGC probe, and unsigned IPA packaging/upload.
+
+The ten public AppIDs queried through anonymous CM PICS AppInfo were 570, 730, 440, 4000, 646570, 252490, 221100, 255710, 294100 and 105600. All ten returned a nonzero `depots.workshopdepot` equal to the AppID. This is a finite sample only; it does not establish a universal Steam mapping. Keep resolving the field from AppInfo at runtime.
+
+The live full UGC path again succeeded for the single known public item AppID 646570 / PublishedFileID 3677098410, including manifest/chunk processing, chunk decode, file assembly, SHA-1 validation and staged write. Do not generalize this one-item end-to-end result to all Workshop items.
+
+Unsigned IPA artifact ID: `15538182768`; artifact ZIP SHA-256: `a3e7e30d33d1dab0864f332e4d799e040dba8d106d3b09a0c3314930d03339f3`; expires 2026-12-08T20:55:29Z. It has not been installed on a physical iPad. Domestic-network testing remains pending.
+
+Remaining engineering/validation gaps include bounded streaming for HTTP manifest/chunk responses (current response buffering can allocate the full body before post-download size checks), VZd/VSZd delta formats, broader live UGC sample coverage, and physical-device/network tests.

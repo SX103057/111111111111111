@@ -369,3 +369,15 @@
 - 写入多个文件不是整体事务：如果后续文件写入失败，之前已完成的文件可能留在输出目录；后续需要增加临时 staging 目录和整体提交/回滚策略。
 - CI run `46599096661` 对应提交 `965d570...`，截至本记录时仍在 Xcode build 阶段，测试/在线 probe/IPA 尚未完成。结果以 Actions 实际结论为准。
 - 下一步：检查 run `46599096661`。若编译失败，先修复；若通过，新增对 orchestration 的 mock/injected-client 测试，再处理事务式目录写入与 UI 需要的可靠 depot/manifest 标识来源。
+
+
+### 10.20 Staged multi-file depot publishing（2026-12-01 07:42 UTC）
+
+- 已确认 run `46599096661`（代码提交 `965d570...`）最终成功：Xcode Release build、现有 smoke tests、Steam directory/anonymous CM probes、unsigned IPA packaging/upload 全部完成。它验证的是单 depot 编排代码可编译并通过既有测试，不代表该新编排已做完整真实 Workshop 文件端到端下载。
+- 新增 `SteamDepotFileWriter.writeAll(files:decodedChunks:to:maximumFileBytes:fileManager:)`，先检查所有相对路径与重复目标，再在输出根目录内创建唯一 staging 目录，将每个文件完成组装、Adler32/SHA-1 校验并写入 staging；全部准备成功后才逐个 move 到最终路径。若发布 move 中途失败，会删除已发布文件并清理 staging，避免留下已发布的半套 depot 文件。
+- `SteamContentDirectoryClient.downloadAndSaveDepot` 已改用 `writeAll`，不再逐文件直接写入最终目录。
+- 新增 transactional writer smoke test：模拟第二个文件缺少 chunk，验证第一个文件虽然已在 staging 写好，但失败后最终输出目录仍为空；随后验证两文件成功发布。测试总数预期为 23，等待 CI 确认。
+- 新代码提交序列：writer `1ffb71f7e25ed44e9ef5e342318951309c1ee94e`；编排接入 `072e1de7c7d471f5323d59b713a4357a8f9e4d19`；测试 `08f4356111480aa4f0be80dc384c12ec653625c7`；测试读取修正后当前 main HEAD 为 `84aec5cdab79d967411ecd93317b61c18a6816e5`。
+- CI run 对应当前 HEAD 尚待核实。不要将测试预期数量或 staging writer 标为已验证，直到查看 HEAD 对应 Actions 结果。
+- 事务语义边界：这不是文件系统层面的单次原子目录替换；文件会在 commit 阶段逐个 move，若 move 失败会尽力回滚已发布文件。回滚后可能残留已创建的空父目录；进程被强制终止/设备断电也无法保证回滚。输出根目录必须是 app-owned 目录。
+- 下一步：检查 HEAD `84aec5c...` 的 CI。若编译/测试失败，按日志修复；若通过，继续解决 Steam Workshop details 与 depot/manifest ID 的可靠关联，避免把 `hcontent_file` 错当作 depot/manifest ID，并设计真实可调用的单 depot UI流程。

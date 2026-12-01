@@ -379,6 +379,10 @@ enum SteamCMMessageBuilder {
     static let iosUnknownOSType: Int32 = -600
     static let anonymousSteamID: UInt64 = (UInt64(1) << 56) | (UInt64(10) << 52)
 
+    // Use a stable demo identity, not hardware-derived identifiers.
+    // Steam's protocol expects the legacy and nested obfuscated IPv4 fields.
+    static let obfuscatedLoopbackIPv4: UInt32 = 0xC5ADF00C
+
     static func clientHelloPacket() throws -> Data {
         let body = SteamProtobufMessage.fieldVarint(1, protocolVersion)
         return try SteamCMPacketCodec.encode(
@@ -391,11 +395,15 @@ enum SteamCMMessageBuilder {
     static func anonymousLogonPacket() throws -> Data {
         var body = Data()
         body.append(SteamProtobufMessage.fieldVarint(1, protocolVersion))
+        body.append(SteamProtobufMessage.fieldVarint(2, UInt64(obfuscatedLoopbackIPv4)))
         body.append(SteamProtobufMessage.fieldVarint(3, 0))
         body.append(SteamProtobufMessage.fieldVarint(5, clientPackageVersion))
         body.append(SteamProtobufMessage.fieldString(6, "english"))
         body.append(SteamProtobufMessage.fieldVarint(7, UInt64(UInt32(bitPattern: iosUnknownOSType))))
+        let ipAddress = SteamProtobufMessage.fieldVarint(1, UInt64(obfuscatedLoopbackIPv4))
+        body.append(SteamProtobufMessage.fieldBytes(11, ipAddress))
         body.append(SteamProtobufMessage.fieldString(96, "WorkshopDownloader-iOS"))
+        body.append(SteamProtobufMessage.fieldBytes(30, anonymousMachineID()))
         body.append(SteamProtobufMessage.fieldVarint(102, 1))
 
         return try SteamCMPacketCodec.encode(
@@ -403,6 +411,31 @@ enum SteamCMMessageBuilder {
             header: SteamCMMessageHeader(steamID: anonymousSteamID, clientSessionID: 0),
             body: body
         )
+    }
+
+    /// Valve's CMsgClientLogon includes a KeyValue machine_id. This value is
+    /// deterministic and derived only from fixed project strings, not device hardware.
+    static func anonymousMachineID() -> Data {
+        var data = Data()
+        data.append(0) // KEY_VALUE_TYPE_NONE
+        appendNullTerminated("MessageObject", to: &data)
+        appendKeyValueString("BB3", "37a0cdcdc9d094d422995d00871bd5f6767daf2f", to: &data)
+        appendKeyValueString("FF2", "f00a74eb6cc1c52206dbfb2d591e1dc580b24986", to: &data)
+        appendKeyValueString("3B3", "2b25bed915ae9a8cd2921ee4916266fe55c8050f", to: &data)
+        data.append(8) // KEY_VALUE_TYPE_END for MessageObject
+        data.append(8) // KEY_VALUE_TYPE_END for root
+        return data
+    }
+
+    private static func appendKeyValueString(_ key: String, _ value: String, to data: inout Data) {
+        data.append(1) // KEY_VALUE_TYPE_STRING
+        appendNullTerminated(key, to: &data)
+        appendNullTerminated(value, to: &data)
+    }
+
+    private static func appendNullTerminated(_ value: String, to data: inout Data) {
+        data.append(contentsOf: value.utf8)
+        data.append(0)
     }
 
     static func serviceMethodPacket(

@@ -482,8 +482,21 @@ enum ManifestParserSmokeTests {
         precondition(logon.header.clientSessionID == 0)
         let logonFields = try SteamProtobufMessage.decode(logon.body)
         precondition(SteamProtobufMessage.firstVarint(1, in: logonFields) == SteamCMMessageBuilder.protocolVersion)
+        precondition(SteamProtobufMessage.firstVarint(2, in: logonFields) == UInt64(SteamCMMessageBuilder.obfuscatedLoopbackIPv4))
         precondition(SteamProtobufMessage.firstVarint(3, in: logonFields) == 0)
         precondition(SteamProtobufMessage.firstVarint(7, in: logonFields).map { Int32(truncatingIfNeeded: $0) } == -600)
+        guard let ipField = logonFields.first(where: { $0.number == 11 }),
+              case .bytes(let ipAddressBytes) = ipField.value else {
+            preconditionFailure("nested obfuscated IP address is missing")
+        }
+        let ipFields = try SteamProtobufMessage.decode(ipAddressBytes)
+        precondition(SteamProtobufMessage.firstVarint(1, in: ipFields) == UInt64(SteamCMMessageBuilder.obfuscatedLoopbackIPv4))
+        guard let machineField = logonFields.first(where: { $0.number == 30 }),
+              case .bytes(let machineID) = machineField.value else {
+            preconditionFailure("anonymous demo machine ID is missing")
+        }
+        precondition(machineID.count > 20)
+        precondition(machineID.first == 0 && machineID.suffix(2) == Data([8, 8]))
         precondition(SteamProtobufMessage.firstString(6, in: logonFields) == "english")
         precondition(SteamProtobufMessage.firstString(96, in: logonFields) == "WorkshopDownloader-iOS")
         let credentialFields: Set<Int> = [50, 51, 84, 101, 108]

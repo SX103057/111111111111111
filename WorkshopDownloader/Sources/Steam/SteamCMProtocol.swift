@@ -254,6 +254,119 @@ struct SteamProtobufMessage {
     }
 }
 
+struct SteamPICSProductInfoResult {
+    let appInfoBuffer: Data?
+    let missingToken: Bool
+    let unknownAppID: Bool
+}
+
+struct SteamPICSAccessTokenResult {
+    let token: UInt64?
+    let denied: Bool
+}
+
+enum SteamPICSPayloadParser {
+    private static let maximumAccumulatedResponseBytes = 32 * 1024 * 1024
+
+    static func productInfo(
+        responseBodies: [Data],
+        requestedAppID: UInt32
+    ) throws -> SteamPICSProductInfoResult {
+        guard !responseBodies.isEmpty else {
+            throw SteamCMProtocolError.malformedProtobuf
+        }
+
+        var accumulatedBytes = 0
+        var appInfoBuffer: Data?
+        var missingToken = false
+        var unknownAppID = false
+        var responsePending = false
+
+        for body in responseBodies {
+            accumulatedBytes += body.count
+            guard accumulatedBytes <= maximumAccumulatedResponseBytes else {
+                throw SteamCMProtocolError.packetTooLarge
+            }
+
+            let fields = try SteamProtobufMessage.decode(body)
+            responsePending = SteamProtobufMessage.firstVarint(6, in: fields) == 1
+
+            for field in fields where field.number == 2 {
+                if case .varint(let value) = field.value,
+                   value == UInt64(requestedAppID) {
+                    unknownAppID = true
+                }
+            }
+
+            for field in fields where field.number == 1 {
+                guard case .bytes(let nestedBody) = field.value else {
+                    continue
+                }
+                let appFields = try SteamProtobufMessage.decode(nestedBody)
+                let returnedAppID = SteamProtobufMessage.firstVarint(1, in: appFields)
+                guard returnedAppID == UInt64(requestedAppID) else {
+                    continue
+                }
+
+                missingToken = missingToken
+                    || SteamProtobufMessage.firstVarint(3, in: appFields) == 1
+
+                if let buffer = SteamProtobufMessage.firstBytes(5, in: appFields),
+                   !buffer.isEmpty {
+                    if let existing = appInfoBuffer, existing != buffer {
+                        throw SteamCMProtocolError.malformedProtobuf
+                    }
+                    appInfoBuffer = buffer
+                }
+            }
+        }
+
+        guard !responsePending else {
+            throw SteamCMProtocolError.serviceResponseTimedOut
+        }
+        return SteamPICSProductInfoResult(
+            appInfoBuffer: appInfoBuffer,
+            missingToken: missingToken,
+            unknownAppID: unknownAppID
+        )
+    }
+
+    static func accessToken(
+        responseBody: Data,
+        requestedAppID: UInt32
+    ) throws -> SteamPICSAccessTokenResult {
+        let fields = try SteamProtobufMessage.decode(responseBody)
+        var token: UInt64?
+        var denied = false
+
+        for field in fields where field.number == 4 {
+            if case .varint(let value) = field.value,
+               value == UInt64(requestedAppID) {
+                denied = true
+            }
+        }
+
+        for field in fields where field.number == 3 {
+            guard case .bytes(let nestedBody) = field.value else {
+                continue
+            }
+            let appFields = try SteamProtobufMessage.decode(nestedBody)
+            let returnedAppID = SteamProtobufMessage.firstVarint(1, in: appFields)
+            let accessToken = SteamProtobufMessage.firstVarint(2, in: appFields)
+            if returnedAppID == UInt64(requestedAppID),
+               let accessToken,
+               accessToken > 0 {
+                if let existing = token, existing != accessToken {
+                    throw SteamCMProtocolError.malformedProtobuf
+                }
+                token = accessToken
+            }
+        }
+
+        return SteamPICSAccessTokenResult(token: token, denied: denied)
+    }
+}
+
 struct SteamCMMessageHeader {
     var steamID: UInt64?
     var clientSessionID: UInt32?
@@ -451,6 +564,10 @@ enum SteamCMMessageBuilder {
     static let messageMulti = 1
     static let messageClientGetDepotDecryptionKey = 5438
     static let messageClientGetDepotDecryptionKeyResponse = 5439
+    static let messageClientPICSProductInfoRequest = 8903
+    static let messageClientPICSProductInfoResponse = 8904
+    static let messageClientPICSAccessTokenRequest = 8905
+    static let messageClientPICSAccessTokenResponse = 8906
     static let messageClientHeartBeat = 703
     static let messageClientLogOnResponse = 751
     static let messageClientLoggedOff = 757
@@ -559,6 +676,17 @@ enum SteamCMMessageBuilder {
             targetJobName: methodName,
             body: body
         )
+    }
+
+    static func picsProductInfoRequestBody(appID: UInt32, accessToken: UInt64) -> Data {
+        let appInfo = SteamProtobufMessage.fieldVarint(1, UInt64(appID))
+            + SteamProtobufMessage.fieldVarint(2, accessToken)
+            + SteamProtobufMessage.fieldVarint(3, 0)
+        return SteamProtobufMessage.fieldBytes(2, appInfo)
+    }
+
+    static func picsAccessTokenRequestBody(appID: UInt32) -> Data {
+        SteamProtobufMessage.fieldVarint(2, UInt64(appID))
     }
 
     static func depotDecryptionKeyRequestBody(appID: UInt32, depotID: UInt32) -> Data {

@@ -423,3 +423,14 @@
 - 新修订：`SteamDepotFilenameCryptor` 仅剔除 Base64 允许的空白并严格校验标准 Base64 字符；区分 Base64 错误与 AES framing 错误。commit `73438e6b1ee5d43f9a5e318e67da3d46223f3712`。
 - 另在 live probe 加入脱敏诊断：只记录首文件名 UTF-8 字节数、Base64 解码后字节数和前 24 bytes hex，不记录完整文件名或 key。commit `6dce395cbed4df373a48fb44c0115d3c5076c154`。
 - 当前诊断 CI run `46602288998`（commit `73438e6`）进行中；diagnostic-only commit 的 run 需从 Actions 列表刷新确认。下一步查看诊断日志，判定真实 manifest path 是 Base64 内容、是否经过其它包装/编码，或 parser 对字段处理错误。不得盲目放宽解密校验。
+
+
+### 10.25 Real public Workshop depot download end-to-end success (2026-12-01 07:57 UTC)
+
+- Diagnostic CI run `46602309536` (HEAD `6dce395cbed4df373a48fb44c0115d3c5076c154`) completed successfully: Xcode Release build, 24 smoke tests, directory probe, anonymous CM/manifest/depot-key requests, live chunk decoding, and unsigned IPA packaging/upload all passed.
+- Crucially, the live full-depot probe now succeeded: `LIVE WORKSHOP full depot download + chunk decode + file assembly + SHA-1 + staged write succeeded: files=1`. This validates the real sample through encrypted filename handling, chunk fetch/decode, assembly, SHA-1, and staged write. Sample remains AppID/consumerAppID 646570, PublishedFileID 3677098410, one file and one unique chunk.
+- Diagnostic values: filename UTF-8 bytes=65; Base64 decoded bytes=48; prefix hex (sanitized)=39684F5A644C6A54486B4A4977767370483543464B6A6847. These are diagnostics only; no full filename or key was logged. The previously unexplained framing failure is now resolved by the current code path, but this single sample does not prove broad format compatibility.
+- Live chunk remained: raw 4048 bytes; AES/VZstd decode output 4678 bytes; manifest Adler32 `7FAA0C8E`. File assembly, SHA-1 and staged disk publication passed.
+- Artifact: unsigned IPA ID `15463538373`, run URL https://github.com/SX103057/111111111111111/actions/runs/46602309536/artifacts/15463538373 ; archive size 486073 bytes, SHA-256 `7f1a731036beb45343563535824c93419d98c5c156cd4321768b9c28d49f7478`. Unsigned, retention 7 days (expires approx 2026-12-08 UTC).
+- This is the first recorded real end-to-end successful single-file public Workshop depot download/write in the project. Remaining gaps: validate other samples/formats, encrypted path/link edge cases, VZip with a real sample, VZd/VSZd delta support, multi-file and large-depot behavior, true streaming memory limits, downloader queue/resume, and UI progress/cancellation/error UX.
+- Next priority: improve the user-facing download experience and robustness without overstating compatibility; start with progress/cancellation and UI error reporting or additional representative live samples.

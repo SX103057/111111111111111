@@ -314,3 +314,15 @@
 - Apple `COMPRESSION_LZMA` 只支持 XZ 容器中的 LZMA2，不兼容 Steam VZip 的 raw LZMA1。SteamKit 的 VZip/LZMA 参考实现声明为 LGPL-2.1-only；当前仓库没有复制或移植该代码。不能未经许可证评估就直接采用。
 - `VZd` 与 `VSZd` 属于 delta 格式，需要前序源 chunk，不能当作普通独立 VZip/VZstd chunk 解码；两者均未实现。
 - 下一项最小任务：确定一个许可证兼容、可在 iOS 静态链接且支持 raw LZMA1 的实现；先加入 VZip fixture 与解码边界测试，再考虑接入 chunk processor。此之前不要声称 VZip 或完整 Workshop 下载已支持。
+
+
+### 10.15 Initial VZip/LZMA decoder integration（2026-12-01 07:18 UTC）
+
+- 当前代码提交：\`1b9a2623453d2ae4c4da08c031b40ec1352ed135\`。
+- 新增 \`Vendor/CLZMA/\`：从 7-Zip 官方 \`ip7z/7zip\` 仓库固定 revision \`d3296e39e1f1f92c7b41c0c3848e65640428d42d\` 引入 C raw LZMA decoder 及其必要头文件；上游文件标注 Igor Pavlov public domain，项目官网也声明 LZMA SDK 为 public domain。第三方说明已写入 \`THIRD_PARTY_NOTICES.md\`。未复制 SteamKit LGPL 实现。
+- 新增项目自有 C wrapper \`lzma_wrapper.c/.h\` 和 Swift module \`CLZMA\`。wrapper 预检 LZMA properties，限制字典属性大小，并要求解码输出长度精确匹配目标 buffer。
+- \`SteamDepotChunkProcessor.decompressVZip\` 已加入：校验 \`VZa\` header/version、\`zv\` footer、manifest 预期输出长度、输出上限、字典上限，调用 raw LZMA1 解码器，并核验 VZip CRC32。Steam manifest Adler32 仍由后续 chunk pipeline 校验。
+- 新增一个由 Python raw LZMA1 编码生成的 52-byte 测试明文 fixture，新增成功解码/Adler32、错误长度、CRC 损坏和无效 properties 测试。测试数预期由 18 增至 20；尚未通过 CI，不要标记为已验证。
+- 新 CI run：<https://github.com/SX103057/111111111111111/actions/runs/46597243821>，对应当前代码提交。记录时 Xcode generic iOS build 已成功，Homebrew Zstandard 安装步骤仍在执行；smoke tests、在线 probes 和 IPA packaging 尚未开始。
+- 下一步：等待 run \`46597243821\` 完成。若失败，优先读取 Xcode/clang/Swift 编译器的具体错误；若测试失败，确认 VZip fixture 的 LZMA properties、输出长度、CRC32 与 Adler32 期望值。只有 20 项测试通过后，才可称本地 VZip fixture 解码已验证；仍需真实 Steam VZip chunk 验证。
+- 仍未实现：VZd/VSZd delta；ZIP chunk处理；网络chunk下载与解密/解压全流程调度；把 chunk processor 和 assembler 接入真实文件下载；安全落盘/原子写入；用户界面入口；完整 Workshop 文件端到端验证。

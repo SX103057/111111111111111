@@ -691,3 +691,13 @@
 - Unsigned IPA artifact ID `15544319030`, 550,612 bytes; uploaded artifact archive SHA-256 `8727ae3af686209e596e75f41612b9ee2f1ebe7eea5c60c8419d8ef574a35a8d`; expires `2026-12-08T22:11:55Z`. Artifact: https://github.com/SX103057/111111111111111/actions/runs/46755053346/artifacts/15544319030. It is unsigned and has not been installed/tested on a physical iPad.
 - Aggregate regular-file output is now capped at 512 MiB by default, with each file capped at 256 MiB; checked UInt64 accounting rejects an oversized manifest before chunk downloads begin.
 - PR #2 remains Draft and unmerged. Physical-device install/runtime, domestic-network direct-connect, wider real UGC coverage, VZd/VSZd delta formats, and device disk/memory profiling remain outstanding.
+
+
+### 10.53 Bound metadata HTTP response bodies (2026-12-02; CI run 133 pending)
+
+- Review found that the small JSON responses used by Steam's CM directory and GetPublishedFileDetails API were read with `URLSession.data(for:)`, without an explicit response-body cap. The CDN directory/manifest/chunk paths already use incremental bounded reads.
+- Generalized `SteamContentDirectoryClient.boundedResponse` so callers can supply their own typed size-limit error.
+- Steam CM directory JSON now has a 512 KiB cap; Steam Workshop details JSON has a 2 MiB cap. Both use incremental `URLSession.bytes(for:)` reads, reject oversized Content-Length early, and stop chunked/unknown-length responses as soon as the cap is crossed.
+- Extended the local HTTP bounded-response probe to exercise CDN, CM-directory and Workshop-details error types against both Content-Length and chunked oversized fixtures. Added `SteamWorkshopClient.swift` to the smoke-test compile command.
+- Code commits are on the integration branch; latest code/workflow commit `fe0cbb9a4c6e110f1af6b85bd33d1ea2b4a58555`. Actions run 133 / ID `46758810053` is queued; do not treat this hardening as CI-validated until the run completes.
+- Run 127 remains the latest successful validation of the previous code state. PR #2 remains Draft and unmerged.

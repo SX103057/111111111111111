@@ -13,6 +13,7 @@ enum ManifestParserSmokeTests {
         try testFileAssemblyAndSHA1()
         try testFileAssemblyRejectsInvalidChunks()
         try testVerifiedFileWriterAndCollisionProtection()
+        try testTransactionalDepotWriter()
         try testUnsafePathsAreRejected()
         try testTruncatedManifestIsRejected()
         try testCDNManifestCandidateURLs()
@@ -25,7 +26,7 @@ enum ManifestParserSmokeTests {
         try testManifestZIPStoredAndDeflated()
         try testManifestZIPRejectsCorruptCRC()
         try testManifestZIPRejectsMultipleEntries()
-        print("SteamDepotManifestParser, chunk decode dispatch, VZip/VZstd, verified file writer, CDN directory/auth query, Steam CM framing/Multi and ZIP archive: 22 smoke tests passed")
+        print("SteamDepotManifestParser, chunk decode dispatch, VZip/VZstd, verified transactional file writer, CDN directory/auth query, Steam CM framing/Multi and ZIP archive: 23 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -80,6 +81,57 @@ enum ManifestParserSmokeTests {
         } catch SteamDepotManifestError.invalidFile {
             // Expected: existing files are never overwritten.
         }
+    }
+
+    private static func testTransactionalDepotWriter() throws {
+        let firstPayload = Data("first".utf8)
+        let secondPayload = Data("second".utf8)
+        let firstChunk = SteamDepotChunk(
+            id: Data(repeating: 0xA1, count: 20),
+            checksum: SteamDepotChunkProcessor.adler32ZeroSeed(firstPayload),
+            offset: 0,
+            compressedLength: UInt32(firstPayload.count),
+            uncompressedLength: UInt32(firstPayload.count)
+        )
+        let secondChunk = SteamDepotChunk(
+            id: Data(repeating: 0xB2, count: 20),
+            checksum: SteamDepotChunkProcessor.adler32ZeroSeed(secondPayload),
+            offset: 0,
+            compressedLength: UInt32(secondPayload.count),
+            uncompressedLength: UInt32(secondPayload.count)
+        )
+        let firstFile = SteamDepotManifestFile(
+            path: "one/first.txt", size: UInt64(firstPayload.count), flags: 0,
+            contentSHA1: Data(), linkTarget: nil, chunks: [firstChunk]
+        )
+        let secondFile = SteamDepotManifestFile(
+            path: "two/second.txt", size: UInt64(secondPayload.count), flags: 0,
+            contentSHA1: Data(), linkTarget: nil, chunks: [secondChunk]
+        )
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("WorkshopTransactionTest-\\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        do {
+            _ = try SteamDepotFileWriter.writeAll(
+                files: [firstFile, secondFile],
+                decodedChunks: [firstChunk.id: firstPayload],
+                to: root
+            )
+            preconditionFailure("transaction published files despite a missing chunk")
+        } catch SteamDepotManifestError.invalidFile {
+            let remaining = try FileManager.default.contentsOfDirectory(atPath: root.path)
+            precondition(remaining.isEmpty, "failed staging left published files behind")
+        }
+
+        let written = try SteamDepotFileWriter.writeAll(
+            files: [firstFile, secondFile],
+            decodedChunks: [firstChunk.id: firstPayload, secondChunk.id: secondPayload],
+            to: root
+        )
+        precondition(written.count == 2)
+        precondition(try Data(contentsOf: root.appendingPathComponent("one/first.txt")) == firstPayload)
+        precondition(try Data(contentsOf: root.appendingPathComponent("two/second.txt")) == secondPayload)
     }
 
     private static func testFileAssemblyAndSHA1() throws {

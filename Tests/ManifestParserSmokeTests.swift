@@ -132,7 +132,7 @@ enum ManifestParserSmokeTests {
             SteamCMPacketCodec.encode(
                 messageID: SteamCMMessageBuilder.messageMulti,
                 header: SteamCMMessageHeader(),
-                body: rawMultiBody
+                body: Data(rawMultiBody)
             )
         )
         let rawExpanded = try SteamCMPacketCodec.expandMulti(rawMultiPacket)
@@ -153,7 +153,7 @@ enum ManifestParserSmokeTests {
             SteamCMPacketCodec.encode(
                 messageID: SteamCMMessageBuilder.messageMulti,
                 header: SteamCMMessageHeader(),
-                body: gzipMultiBody
+                body: Data(gzipMultiBody)
             )
         )
         let gzipExpanded = try SteamCMPacketCodec.expandMulti(gzipMultiPacket)

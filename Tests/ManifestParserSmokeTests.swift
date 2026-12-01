@@ -564,6 +564,70 @@ enum ManifestParserSmokeTests {
             let remaining = try FileManager.default.contentsOfDirectory(atPath: badRoot.path)
             precondition(remaining.isEmpty, "failed disk-backed assembly left staged output behind")
         }
+
+        // A chunk-store entry must be a regular file, not a symlink to an
+        // arbitrary file outside the private temporary chunk directory.
+        let symlinkStore = FileManager.default.temporaryDirectory
+            .appendingPathComponent("WorkshopChunkSymlink-\\(UUID().uuidString)", isDirectory: true)
+        let outsideChunk = FileManager.default.temporaryDirectory
+            .appendingPathComponent("WorkshopOutsideChunk-\\(UUID().uuidString).bin")
+        let symlinkRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("WorkshopSymlinkWriter-\\(UUID().uuidString)", isDirectory: true)
+        defer {
+            try? FileManager.default.removeItem(at: symlinkStore)
+            try? FileManager.default.removeItem(at: outsideChunk)
+            try? FileManager.default.removeItem(at: symlinkRoot)
+        }
+        try FileManager.default.createDirectory(at: symlinkStore, withIntermediateDirectories: false)
+        try first.write(to: outsideChunk)
+        try FileManager.default.createSymbolicLink(
+            at: symlinkStore.appendingPathComponent(firstChunk.idHex),
+            withDestinationURL: outsideChunk
+        )
+        let symlinkFile = SteamDepotManifestFile(
+            path: "symlink.txt",
+            size: 2,
+            flags: 0,
+            contentSHA1: Data(),
+            linkTarget: nil,
+            chunks: [firstChunk]
+        )
+        do {
+            _ = try SteamDepotFileWriter.writeAll(
+                files: [symlinkFile],
+                chunkDirectoryURL: symlinkStore,
+                to: symlinkRoot
+            )
+            preconditionFailure("disk-backed writer followed a symlinked chunk")
+        } catch SteamDepotManifestError.invalidFile {
+            let remaining = try FileManager.default.contentsOfDirectory(atPath: symlinkRoot.path)
+            precondition(remaining.isEmpty, "symlink rejection left staged output behind")
+            let outsideBytes = try Data(contentsOf: outsideChunk)
+            precondition(outsideBytes == first, "symlink rejection modified the external target")
+        }
+
+        // Cancellation during disk-backed assembly must remove staging output.
+        let cancelledRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("WorkshopDiskCancelled-\\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: cancelledRoot) }
+        var diskCancellationChecks = 0
+        do {
+            _ = try SteamDepotFileWriter.writeAll(
+                files: [file],
+                chunkDirectoryURL: chunkDirectory,
+                to: cancelledRoot,
+                cancellationCheck: {
+                    diskCancellationChecks += 1
+                    if diskCancellationChecks == 4 {
+                        throw CancellationError()
+                    }
+                }
+            )
+            preconditionFailure("cancelled disk-backed write unexpectedly succeeded")
+        } catch is CancellationError {
+            let remaining = try FileManager.default.contentsOfDirectory(atPath: cancelledRoot.path)
+            precondition(remaining.isEmpty, "cancelled disk-backed write left staging output behind")
+        }
     }
 
     private static func testDepotDownloadProgressValues() throws {

@@ -780,11 +780,16 @@ extension SteamContentDirectoryClient {
             completedUnits: 0,
             totalUnits: manifest.files.count
         ))
+        // Cap at 256 MiB without multiplying an arbitrarily large caller-supplied
+        // chunk limit (which could overflow Int before min() is evaluated).
+        let maximumFileBytes = maximumChunkBytes > (256 * 1024 * 1024) / 4
+            ? 256 * 1024 * 1024
+            : maximumChunkBytes * 4
         let savedURLs = try SteamDepotFileWriter.writeAll(
             files: manifest.files,
             chunkDirectoryURL: chunkStoreDirectory,
             to: outputDirectory,
-            maximumFileBytes: min(maximumChunkBytes * 4, 256 * 1024 * 1024),
+            maximumFileBytes: maximumFileBytes,
             cancellationCheck: { try Task.checkCancellation() }
         )
         await progress?(.init(

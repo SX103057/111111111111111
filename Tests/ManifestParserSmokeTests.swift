@@ -38,6 +38,9 @@ enum ManifestParserSmokeTests {
         if CommandLine.arguments.contains("--live-anonymous-cm-manifest-probe") {
             try await runLiveAnonymousCMManifestProbe()
         }
+        if CommandLine.arguments.contains("--live-pics-appinfo-probe") {
+            try await runLivePICSAppInfoProbe()
+        }
         if let value = argumentValue(after: "--direct-download-probe"),
            let url = URL(string: value) {
             try await runDirectDownloadProbe(url)
@@ -982,6 +985,23 @@ enum ManifestParserSmokeTests {
         )
         precondition(limited.count == 1)
         precondition(limited[0].vHost == "cache-b.example.test")
+    }
+
+    private static func runLivePICSAppInfoProbe() async throws {
+        let appID: UInt32 = 646570
+        do {
+            let depotID = try await SteamCMAnonymousClient { message in
+                print("LIVE PICS: \(message)")
+            }.requestWorkshopDepotID(appID: appID)
+
+            if let depotID {
+                print("LIVE PICS AppInfo probe succeeded: appID=\(appID), workshopDepotID=\(depotID)")
+            } else {
+                print("LIVE PICS AppInfo probe succeeded: appID=\(appID), workshopdepot is absent/zero; consumer_app_id fallback applies")
+            }
+        } catch {
+            print("LIVE PICS AppInfo probe failed: \(error.localizedDescription)")
+        }
     }
 
     private static func runLiveAnonymousCMManifestProbe() async throws {

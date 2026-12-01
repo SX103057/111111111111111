@@ -9,6 +9,7 @@ enum SteamCMProtocolError: LocalizedError {
     case notProtobufPacket
     case invalidWebSocketMessage
     case noCMServers
+    case directoryResponseTooLarge(Int)
     case anonymousLogonRejected(Int32, String?)
     case serviceMethodRejected(String, Int32, String?)
     case requestTimedOut
@@ -38,6 +39,8 @@ enum SteamCMProtocolError: LocalizedError {
             return "Steam CM returned a non-binary WebSocket message."
         case .noCMServers:
             return "Steam did not return any usable CM WebSocket servers."
+        case .directoryResponseTooLarge(let size):
+            return "Steam CM directory response exceeded the 512 KiB safety limit (observed at least \(size) bytes)."
         case .anonymousLogonRejected(let result, let message):
             return Self.failureMessage("Steam anonymous CM logon was rejected", result, message)
         case .serviceMethodRejected(let method, let result, let message):

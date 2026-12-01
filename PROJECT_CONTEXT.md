@@ -587,3 +587,12 @@
 - 新 unsigned IPA artifact ID `15531712998`，artifact ZIP 539,829 bytes，SHA-256 `ba525e14a0c61bcd8b860f0c118e1b56956e539026a3e20b2bc07cbcbeaf5240`，创建于 2026-12-01 19:50:25 UTC，到期 2026-12-08 19:50:23 UTC。Artifact 是未签名 IPA，未在真实 iPad 安装/运行。
 - 本次 CI 是整合分支验证，不等于 main 已包含 PICS 改动；尚未合并。PR #1 是旧的 diverged feature branch，保留作为历史草稿，不可盲目合并。应为当前整合分支建立新的 PR 指向 main，并在审查后再决定是否合并。
 - 测试仍只有一个在线公开样本 AppID 646570 / PublishedFileID 3677098410；不能泛化所有游戏。VZd/VSZd 等尚未支持格式、真实 iPad 实测、国内网络实测仍是缺口。
+
+
+### 10.42 新整合 PR #2 已建立并确认可合并（2026-12-02）
+
+- 新 Draft PR #2：<https://github.com/SX103057/111111111111111/pull/2>，标题 `Integrate Steam PICS Workshop depot resolution`，base `main`，head `feat/pics-workshop-depot-integrated`。
+- PR 创建后 GitHub 首次返回 mergeable=false（计算中）；随后重新读取 PR API，状态为 open/draft，`mergeable=true`、`mergeable_state=clean`。compare 显示整合分支 ahead 4、behind 0，无分叉。
+- PR #2 head SHA：`9c4b7a62c5ad19889da959c37b74555cf7bdad35`；base SHA：`d86cbe7c192041e4ed411e3bf51e6da179427cbb`；10 files changed。PR 未合并，保持 draft，等待进一步审查/确认。
+- 旧 PR #1 保持未关闭状态，不影响 PR #2；不要误将旧 PR #1 当作当前可合并分支。
+- CI run 105 验证的是代码 HEAD `02037ef...`，之后只更新了 README / PROJECT_CONTEXT 文档；因此功能代码与 CI 验证完全一致，PR head 的后续提交不改变已验证的应用代码。

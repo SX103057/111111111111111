@@ -515,3 +515,20 @@
 - Direct `file_url` path now has macOS loopback integration coverage for progress, exact payload, destination path, and cancellation cleanup. Physical iPad runtime testing remains outstanding.
 - Next priority: audit progress event ordering and user-facing state transitions in `ContentView.swift`; then consider queue/persistence. Do not implement resumability as universal: direct URLSession downloads can use resume data when supported, while SteamPipe UGC needs separate chunk checkpointing.
 
+### 10.34 Workshop `workshopdepot` mapping gap identified; PICS protocol researched and documented（2026-12-01 13:48 UTC）
+
+- Important compatibility caveat: `GetPublishedFileDetails`'s `hcontent_file` is the manifest identifier, not a depot ID. The current UI passes `consumer_app_id` as both `appID` and `depotID`; the known sample works, but this is not proof for every game's Workshop depot.
+- SteamRE/DepotDownloader's UGC implementation checks AppInfo `depots.workshopdepot`; if nonzero, it uses that as the Workshop depot ID, otherwise it keeps its default depot ID. This is why blind `consumer_app_id == depotID` assumptions are unsafe. Public source: https://github.com/SteamRE/DepotDownloader/blob/master/DepotDownloader/ContentDownloader.cs.
+- Existing `SteamCMAnonymousClient` currently only supports unified ContentServerDirectory service calls and the depot-key EMsg. It does not implement PICS AppInfo. PICS is a separate CM message path: ProductInfo request/response EMsg 8903/8904 and access-token request/response 8905/8906.
+- Protocol research confirms ProductInfo response is potentially multipart (`response_pending`); app entries can contain `missing_token`, `sha`, inline `buffer`, etc. If token is missing, the client must request an app access token and retry only with a token actually issued by Steam. Unknown/denied app IDs or missing data must not be treated as public metadata.
+- Inline PICS AppInfo buffer is NUL-terminated text KeyValues/VDF, not JSON or depot manifest protobuf. A bounded parser needs escaped/quoted and unquoted tokens, braces, comments, maximum size/depth/node limits, and must extract the nested `depots.workshopdepot` key—not scan for arbitrary integer values.
+- New protocol documentation added at `docs/STEAM_UGC_PROTOCOL.md` section 12, commit `0baf272c264d5255504225119bdda9df94759703`. References in that document include SteamKit PICS API, protobuf definitions, SteamRE/DepotDownloader mapping behavior, and independent Steam protocol notes.
+- Implementation status: PICS request/response/token handling and KeyValues parser are NOT implemented. Known sample `646570 / 3677098410` still validates current consumerAppID-as-depot behavior for that one sample only. Existing manifest parser already hard-fails if embedded manifest depot ID does not match the requested depot ID.
+- Recommended next implementation task: add PICS support as an isolated layer with synthetic protobuf/VDF fixtures first, handle multipart response and token retry with hard bounds, then run one public AppInfo live metadata probe before wiring its resolved workshopdepot into the existing separate appID/depotID parameters. Never guess alternate depot IDs or try a list of IDs until one is authorized.
+
+### 10.35 UI cleanup and final-progress-order assertions pending CI confirmation（2026-12-01 13:45 UTC）
+
+- UI commit `638b32d26878af854594d7fe22ba25c446f4ec86` moves `defer { isDownloading = false; activeDownloadTask = nil }` before the early guards in both direct and UGC download functions. This prevents a missing URL/metadata early return from leaving a stale active task that blocks later downloads.
+- Test commit `e01b9e8a637fc0683069ba747917e9130deef805` strengthens the local direct-download integration probe to require the final progress event to be `.completed`, catching late queued byte-progress callbacks that might regress the UI after completion.
+- CI run `46659712684` (run 92) tests code HEAD `e01b9e8a637fc0683069ba747917e9130deef805`; last checked at 2026-12-01 13:45 UTC it was pending/queued. No result should be claimed until it starts and completes.
+

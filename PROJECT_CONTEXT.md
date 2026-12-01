@@ -287,3 +287,17 @@
 - 已提交修正：`ccaffed9aec05b879e3d606e23e19360b2875591`，将断言改为 `0x06270214`。
 - 新 CI run：`46593710825`，https://github.com/SX103057/111111111111111/actions/runs/46593710825；本记录时 queued，尚未验证。
 - 下一步：检查该 run 的 smoke tests；若通过，再看真实 Steam 样本 AES→VZstd 解压→CRC32→manifest Adler32 在线验证，最后检查 unsigned IPA。当前仍没有本 HEAD 的 IPA，也没有完成 Workshop 文件下载/组装。
+
+
+### 10.13 Steam depot file assembly and SHA-1 verification（2026-12-01 07:04 UTC）
+
+- 上一阶段 run `46593710825`（HEAD `ccaffed9...`）已完整成功：Xcode Release build、16 smoke tests、Steam CDN directory、匿名 CM、真实 manifest/chunk/depot-key、AES 解密、VZstd 解压、长度/CRC32/manifest Adler32 校验、unsigned IPA 打包和上传均通过。
+- 该 run 的真实在线样本：AppID `646570`，manifest 1 file / 1 unique chunk；chunk raw 4048 bytes，AES 解密为 VZstd 容器 4030 bytes，解压为 4678 bytes；CRC32 与 manifest Adler32（`7FAA0C8E`）验证通过。仍只代表该单一样本。
+- 成功 artifact：ID `15460218193`，名称 `WorkshopDownloader-unsigned-IPA`，artifact 压缩包 427409 bytes，有效期至 `2026-12-08T06:53:16Z`；下载链接 https://github.com/SX103057/111111111111111/actions/runs/46593710825/artifacts/15460218193。注意 427409 是 artifact ZIP 大小，不是 IPA 内部大小。
+- 新增纯函数式 `SteamDepotFileAssembler.assemble(file:decodedChunks:maximumFileBytes:)`：依据每个 chunk 的 offset 排序并组装完整文件；验证 decoded length、Steam zero-seeded Adler32、chunk 连续覆盖（拒绝 gap/overlap）、文件总长度及 SHA-1；拒绝将符号链接当普通文件组装；默认单文件上限 256 MiB。当前仅返回 Data，不负责网络下载或落盘。
+- 新增 2 项 smoke tests：乱序 chunk 组装 + SHA-1 验证；错误 Adler32 / gap 拒绝。测试总数由 16 增至 18。实现提交 `a720da43e58608bfc6f7827ae83b35469c6323a4`，测试提交 `fb7cb7f911e6ea16461626c6da11fc3c3ef29916`。
+- 新 CI run `46595150224`（实现提交）处于 in_progress；随后测试提交触发 `46595153981`，当前 pending，最终应以 HEAD `fb7cb7f...` 的 run 为准。尚未确认 assembler 编译/测试通过；不要把文件组装写成已验证。
+- 当前 HEAD（代码提交）`fb7cb7f911e6ea16461626c6da11fc3c3ef29916`；本上下文文档提交本身会在其后更新 HEAD。
+- 仍未实现：VZip/LZMA；chunk下载队列/并发与重试；将 assembler 接入真实 chunk 下载；完整文件落盘；目录创建与文件安全策略；大文件流式处理；真实完整 Workshop 文件端到端验证；UI入口集成。当前不能宣称已完成完整 Workshop 下载。
+- 下一步：检查 run `46595153981` 的 Xcode build 与 18 smoke tests；通过后，再实现可控内存/临时文件策略的文件写入层和真实单文件端到端下载验证。VZip/LZMA 需要独立格式研究与测试，不能假定所有项目只使用 VZstd。
+- 已知警告：GitHub Actions `actions/checkout@v4` 和 `actions/upload-artifact@v4` 使用的 Node.js 20 将被强制升级到 Node.js 24，属于 CI action runtime deprecation warning，不是本次编译/测试失败原因。

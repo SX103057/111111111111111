@@ -74,6 +74,7 @@ private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelega
     private let lock = NSLock()
 
     private var continuation: CheckedContinuation<URL, Error>?
+    private var completedResult: Result<URL, Error>?
     private var completedFileURL: URL?
     private var storedError: Error?
 
@@ -94,8 +95,19 @@ private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelega
 
     func install(_ continuation: CheckedContinuation<URL, Error>) {
         lock.lock()
-        self.continuation = continuation
+        let result = completedResult
+        if result != nil {
+            completedResult = nil
+        } else {
+            self.continuation = continuation
+        }
         lock.unlock()
+
+        // The task may finish (including cancellation) before the continuation is installed.
+        // In that case, deliver the already-recorded result now instead of losing the callback.
+        if let result {
+            continuation.resume(with: result)
+        }
     }
 
     func urlSession(
@@ -161,29 +173,33 @@ private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelega
         didCompleteWithError error: Error?
     ) {
         lock.lock()
-        let continuation = self.continuation
-        self.continuation = nil
         let fileURL = completedFileURL
+        completedFileURL = nil
         let failure = storedError ?? error
+        storedError = nil
         lock.unlock()
 
-        guard let continuation else {
-            if let fileURL {
-                try? fileManager.removeItem(at: fileURL)
-            }
-            return
-        }
-
+        let result: Result<URL, Error>
         if let failure {
             if let fileURL {
                 try? fileManager.removeItem(at: fileURL)
             }
-            continuation.resume(throwing: failure)
+            result = .failure(failure)
         } else if let fileURL {
-            continuation.resume(returning: fileURL)
+            result = .success(fileURL)
         } else {
-            continuation.resume(throwing: WorkshopSourceError.invalidResponse)
+            result = .failure(WorkshopSourceError.invalidResponse)
         }
+
+        lock.lock()
+        let continuation = self.continuation
+        self.continuation = nil
+        if continuation == nil {
+            completedResult = result
+        }
+        lock.unlock()
+
+        continuation?.resume(with: result)
     }
 
     private static func uniqueDestination(

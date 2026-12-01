@@ -180,6 +180,27 @@ enum ManifestParserSmokeTests {
         let noDepotResult = try SteamAppInfoParser.workshopDepotID(from: Data(noDepot.utf8))
         precondition(noDepotResult == nil)
 
+        // A similarly named key outside depots must never be mistaken for the Workshop depot.
+        let unrelatedDepot = """
+        "appinfo" {
+            "common" { "workshopdepot" "999999" }
+            "depots" { "228980" { "name" "Other Depot" } }
+        }
+        """
+        let unrelatedDepotResult = try SteamAppInfoParser.workshopDepotID(from: Data(unrelatedDepot.utf8))
+        precondition(unrelatedDepotResult == nil)
+
+        // workshopdepot must be a scalar UInt32, not a nested object or arbitrary text.
+        let malformedDepot = """
+        "appinfo" { "depots" { "workshopdepot" { "id" "646571" } } }
+        """
+        do {
+            _ = try SteamAppInfoParser.workshopDepotID(from: Data(malformedDepot.utf8))
+            preconditionFailure("nested workshopdepot values must be rejected")
+        } catch SteamAppInfoParserError.malformedKeyValues {
+            // Expected.
+        }
+
         // Braces are tokens too; object-heavy AppInfo must obey the same parser budget.
         let tokenFlood = "\"appinfo\" { \"depots\" { "
             + (0..<100_001).map { "\"depot-\($0)\" { }" }.joined(separator: " ")

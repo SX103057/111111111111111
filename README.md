@@ -6,13 +6,17 @@
 
 当前版本已建立可由 Xcode 构建的 iOS App、SwiftUI 界面、Steam 公开条目详情查询，以及对 Steam 返回 `file_url` 的基本下载支持。
 
-**当前仍不是完整工坊浏览器。** 需要用户输入 AppID 和 PublishedFileID；仅当 Steam 返回可用的 `file_url` 时才提供直接下载。返回 `hcontent_file` 的完整 UGC 下载、匿名 CM 会话、request code/CDN token、chunk 下载/解压/校验、关键词搜索、分页、下载队列和补给站接入仍未完成。Steam CDN 目录、公开 manifest 请求候选、单文件 ZIP 解包和 Depot Manifest 解析层已写入并通过合成数据 CI 测试，但尚未用真实 Steam manifest/CDN 完成网络验证。补给站 API 的请求路径、参数、响应结构和使用限制需要先依据可验证资料确认，不能把 APK 中发现的历史接口地址直接当作稳定的公开 API。
+**当前仍不是完整工坊浏览器。** 需要用户输入 AppID 和 PublishedFileID；仅当 Steam 返回可用的 `file_url` 时才提供直接下载。返回 `hcontent_file` 的完整 UGC 下载、匿名 CM 会话、request code/CDN token、chunk 下载/解压/校验、关键词搜索、分页、下载队列和补给站接入仍未完成。
+
+Steam 内容服务器目录查询已经通过真实在线探测：GitHub Actions 于 2026-12-01 对 appID 570、cellID 0 请求目录，成功解码并筛选出 11 个服务器，类型均为 `SteamCache`，HTTPS 支持均为 `mandatory`。8 项 smoke tests 也通过，覆盖目录 JSON 字段、AppID/代理/服务器类型过滤、负载排序、HTTPS 选择，以及 manifest parser 和 ZIP 解包。**这只验证了目录 API，不代表任何 manifest URL 可访问，也不代表 UGC 文件可下载。**
+
+当前已加入 CDN manifest 候选请求、单文件 ZIP 解包和 Depot Manifest 解析，但真实 Steam manifest 响应格式、授权流程和 chunk 下载仍未验证。补给站 API 的请求路径、参数、响应结构和使用限制需要先依据可验证资料确认，不能把 APK 中发现的历史接口地址直接当作稳定的公开 API。
 
 ## 当前设计方向
 
 - 原生 SwiftUI，不将 Android APK 或 Android 专用二进制直接移植到 iOS。
 - 首版以匿名访问为目标，不要求用户提供 Steam 账号或密码。
-- 数据源通过 `WorkshopSource` 协议隔离，优先验证补给站路径。
+- 数据源通过 `WorkshopSource` 协议隔离；Steam 与补给站分别适配，补给站接口核实后再接入。
 - 下载任务与数据源解耦；后续再加入任务状态、校验、解压和文件导出。
 - 优先验证国内网络直连可用性，不预先承诺所有网络环境均可直连。
 
@@ -30,8 +34,8 @@ WorkshopDownloader/
   Core/Manifest/                Depot Manifest 与 ZIP 容器解析
 Vendor/CZlib/                   raw DEFLATE zlib C 包装
 
-Tests/                           Manifest parser / CDN / ZIP smoke tests
-docs/PROJECT_CONTEXT.md            长期项目记忆与开发约定
+Tests/                           Manifest parser / CDN directory / ZIP smoke tests
+PROJECT_CONTEXT.md               长期项目记忆与开发约定
 docs/STEAM_UGC_PROTOCOL.md         UGC/SteamPipe 协议与实现路线
 THIRD_PARTY_NOTICES.md             上游许可与第三方说明
 .github/workflows/ios-build.yml GitHub Actions 构建流程
@@ -60,7 +64,7 @@ xcodebuild \
 
 ## 后续工作顺序
 
-1. 完成 Steam 内容服务器目录查询与 CDN manifest 下载。
+1. 用可公开访问的 hcontent_file 样本测试 CDN manifest 请求，确认真实响应状态、内容包装格式与 ZIP/manifest 解析；遇到 401/403 必须停止，不绕过限制。
 2. 实现匿名 Steam CM WebSocket、Protobuf framing 和授权码/token 获取。
 3. 实现 VZip / VZstd / ZIP chunk 处理、校验和安全文件组装。
 4. 用公开样本完成真实 UGC 端到端验证。

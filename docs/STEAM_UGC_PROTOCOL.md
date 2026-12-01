@@ -50,16 +50,24 @@ flowchart TD
 - SteamPipe 内容服务器目录：\`IContentServerDirectoryService/GetServersForSteamPipe/v1/\`
 - Steam CM WebSocket：\`wss://{endpoint}/cmsocket/\`
 
-内容服务器响应包含类型、host/vhost、https_support、load、weighted_load、allowed_app_ids、是否代理等字段。客户端需要：
+内容服务器目录响应包含类型、host/vhost、https_support、load、weighted_load、allowed_app_ids、use_as_proxy 等字段。当前 Swift 客户端使用 GET，并显式传入 `cell_id`、`max_servers` 与 `format=json`；收到响应后再按 AppID、服务器类型（`CDN` / `SteamCache`）、`use_as_proxy` 和有效 vhost 过滤，按 `weighted_load` 排序并去重。
+
+当前 endpoint 选择策略：
+- `mandatory`：只使用 HTTPS；
+- `optional`：先尝试 HTTPS，再回退 HTTP；
+- 未知或空值：使用 HTTP；
+- 仅将实际响应中符合 appID 的直接 CDN/SteamCache 节点作为候选；目前仍跳过 `use_as_proxy` 节点。
+
+**真实目录验证记录（2026-12-01）：** GitHub Actions 对 appID 570、cellID 0、最多 20 个服务器执行真实请求，解析出 11 个符合条件的服务器，全部为 `SteamCache`，且 `https_support=mandatory`。这证明该请求参数、JSON 响应解码和这组服务器过滤流程有效；尚未验证真实 manifest URL、CDN token、request code 或 chunk 下载。CI 的实时探测步骤是 non-blocking（`continue-on-error`），因此以后必须查看日志中的 `LIVE Steam directory probe succeeded`，不能只凭 workflow 总体 success 判断在线探测成功。
+
+客户端需要继续做到：
 - 过滤不支持当前 AppID 的服务器；
 - 优先使用官方返回且适用于该 app 的 CDN/SteamCache；
-- 按 \`https_support\` 选择 HTTPS/HTTP endpoint；
 - 控制候选服务器数量、并发和超时；
 - 处理 403：如已建立有效匿名会话，按协议请求对应 host 的 CDN auth token，然后有限次数重试；
 - 不要硬编码 CDN 域名作为永久唯一来源，也不要伪造 CDN token。
 
-公开目录 HTTP 查询可先独立实现和测试，但它并不等于 CM 授权已经成功。
-
+公开目录 HTTP 查询可独立验证，但它并不等于 CM 授权或 manifest 访问已经成功。
 ## 3. Steam CM 匿名会话
 
 匿名会话不是 Steam 用户登录：

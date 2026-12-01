@@ -84,10 +84,10 @@
 - Depot manifest 解析器已加入，解析 SteamPipe 容器与必要的 Protobuf 字段。
 - `SteamDepotManifestArchive.swift` 与 `Vendor/CZlib/` 已加入；只支持单文件 ZIP 的 stored/DEFLATE 两种方法，限制解压大小，检查 CRC32，拒绝 ZIP64、多文件和加密条目。
 - `SteamContentDirectoryClient.downloadAndParseManifest` 已连接 CDN manifest 获取、ZIP 解包、manifest 解析和 depot/manifest ID 核对；但还未在真实 Steam 网络样本中验证。
-- Steam 内容服务器目录查询和 CDN manifest 候选请求层已加入；当前只选符合 AppID 的 `CDN`/`SteamCache` 直连节点，暂时跳过 `use_as_proxy` 节点；按 `https_support` 生成 HTTP(S) 候选 URL。没有 request code 时尝试公开路径，遇到 HTTP 401/403 会明确报授权要求，不会绕过限制。
-- 当前 CI 7 项 smoke tests 已通过，覆盖 manifest protobuf parser、CDN URL 生成、ZIP stored/DEFLATE 解包、CRC 错误及多条目拒绝；测试使用合成数据，不是真实 Steam 服务端数据。
+- Steam 内容服务器目录查询和 CDN manifest 候选请求层已加入；目录 GET 显式传入 `cell_id`、`max_servers`、`format=json`，本地筛选符合 AppID 的 `CDN`/`SteamCache` 直连节点，跳过 `use_as_proxy` 节点，按 `weighted_load` 排序、去重。HTTPS 策略：`mandatory` 只用 HTTPS；`optional` 先试 HTTPS 再回退 HTTP；未知值使用 HTTP。没有 request code 时尝试公开路径，遇到 HTTP 401/403 会明确报授权要求，不会绕过限制。
+- 当前 CI 8 项 smoke tests 已通过，覆盖 manifest protobuf parser、目录 JSON 解码与筛选、CDN URL 生成、ZIP stored/DEFLATE 解包、CRC 错误及多条目拒绝。合成测试使用 fixture；另有独立的非阻断真实目录 API probe。
 - 尚未实现匿名 CM、manifest request code、CDN auth token、代理 CDN 路径、chunk 下载/解密/解压/校验/组装。
-- GitHub Actions 曾对前一版 Xcode 工程构建成功并上传未签名 IPA；每次新增代码后必须重新检查新的 Actions 结果。不要把历史构建结果当成当前代码的构建结果。
+- GitHub Actions 已对当前代码完成 Xcode generic iOS 构建、8 项 smoke tests、实时 Steam 目录 probe 和未签名 IPA 上传。每次新增代码后仍必须重新检查新的 Actions 结果。不要把历史构建结果当成当前代码的构建结果。
 
 ## 6. Steam UGC 下载的已知真实流程
 
@@ -132,9 +132,9 @@
 
 ## 9. 下一步优先级
 
-1. 用真实 Steam 内容目录 API 响应验证 JSON 字段、CDN 过滤和 HTTPS 支持分支。
-2. 用可公开访问的 Steam 样本请求 manifest，验证是否为当前单文件 ZIP 包装格式；403 必须明确停止。
-3. 用真实 manifest 验证 ZIP 解包、SteamPipe protobuf parser 和 depot/manifest ID 匹配。
+1. 找到可公开访问、且 GetPublishedFileDetails 返回 `hcontent_file` 的 Steam Workshop 样本；记录 AppID、PublishedFileID、consumer_app_id 与 manifest 标识的对应关系。
+2. 用该样本测试当前无 request code 的公开 CDN manifest 候选路径，记录 HTTP 状态与响应类型；如返回 401/403，停止并进入匿名 CM 授权研究，不绕过限制。
+3. 用真实 manifest 响应验证它是否为当前支持的单文件 ZIP 格式，再验证 ZIP CRC、SteamPipe protobuf parser、depotID/manifestID 匹配。
 4. 实现匿名 Steam CM WebSocket、Protobuf framing、ClientHello、anonymous Logon、service method 请求/响应和 heartbeat。
 5. 实现 manifest request code / CDN auth token / depot key 的获取，并通过日志隐藏敏感字段。
 6. 实现 VZip / VZstd / ZIP chunk 处理和 Adler32 校验；再加文件组装、SHA-1 验证与路径安全。
@@ -145,18 +145,20 @@
 
 ## 10. 最近一次验证快照（2026-12-01）
 
-- 当前 main HEAD：`15766e98f75d3970b8c560887f3d0d9271d88984`。
-- 最新代码提交：`4fa9e6070e14320eead41e123f22fca7ff634021`（ZIP 解包与 C zlib 模块）；其后 `15766e98f75d3970b8c560887f3d0d9271d88984` 修正多条目 ZIP 负面测试样例。
-- 最新代码验证 Actions：<https://github.com/SX103057/111111111111111/actions/runs/46581400794>，对应提交 `15766e98f75d3970b8c560887f3d0d9271d88984`，结果 `success`。
-- 验证结果：Xcode generic iOS device 构建成功；`SteamDepotManifestParser, CDN URL builder and ZIP archive: 7 smoke tests passed`；未签名 IPA 打包和上传成功。
-- 最新 Artifact：`15455186934`，名称 `WorkshopDownloader-unsigned-IPA`，artifact ZIP 152,805 bytes，创建于 2026-12-01 05:14:39 UTC，到期时间 2026-12-08 05:14:38 UTC。
-- 已下载并检查该 artifact 的 IPA：文件大小 155,737 bytes；SHA-256 `0ccbd5270dd92234e1a1cf8aa8b324095e886deafa17335b9a76d9bdc0efbba8`；Bundle ID `com.sx103057.workshopdownloader`；MinimumOSVersion `16.0`；UIDeviceFamily `[1,2]`；Mach-O arm64；包含编译后的 LaunchScreen；文件共享与原位打开均开启。IPA 未签名。
-- 构建日志中的 `AppIntents` metadata skipped 警告是因为 App 未使用 AppIntents.framework，不影响本次成功构建。
-- 7 项 smoke tests 使用合成 manifest 容器、模拟 CDN server 与合成 ZIP fixture；没有对真实 Steam 目录/manifest/CDN 完成端到端网络测试。
-- 当前 ZIP 解包器仅支持单文件 ZIP 的 stored/DEFLATE，默认解压上限 64 MiB；拒绝 ZIP64、加密、多磁盘、多文件与未知压缩方法。
-- 当前 Steam CDN 客户端暂时跳过 `use_as_proxy` 节点，不实现代理模板；尚无匿名 CM、manifest request code、CDN auth token、chunk 下载/解密/解压/校验/组装。
+- 最近一次 CI 验证的代码提交：`9f64f24e358cad353b09de68499ab05f21818aca`。本文件之后可能有仅修改文档的 commit；每次开发前必须重新从 GitHub 读取 `main` ref，不要依赖这里的 SHA 作为当前分支 HEAD。
+- 最新代码验证 Actions：<https://github.com/SX103057/111111111111111/actions/runs/46582608689>，对应代码提交 `9f64f24e358cad353b09de68499ab05f21818aca`，结果 `success`。
+- Actions 步骤结果：Xcode generic iOS device 构建成功；8 项 smoke tests 通过；实时 Steam 内容目录 probe 成功；未签名 IPA 打包和上传成功。
+- 实时目录 probe 日志：appID=570、cellID=0、最多请求 20 个，返回 11 个通过筛选的服务器，类型全部为 `SteamCache`，`https_support` 全部为 `mandatory`。没有把 CDN 主机名写入日志。它只验证目录 API 与 JSON 解码，不验证 manifest 路径。
+- 新增目录 JSON fixture 测试覆盖：CDN/SteamCache 类型筛选、AppID 限制、代理节点排除、空/空白 vhost 排除、weighted_load 排序、结果数量限制，以及 mandatory/optional HTTPS 分支。
+- Steam API 请求当前显式添加 `format=json`；响应解码和筛选逻辑抽成 `SteamContentDirectoryClient.decodeServers`，方便 fixture 测试。
+- 最新 Artifact：`15455363245`，名称 `WorkshopDownloader-unsigned-IPA`，artifact ZIP 152,803 bytes，创建于 2026-12-01 05:24:20 UTC，到期时间 2026-12-08 05:24:18 UTC。
+- 已下载并检查本次 IPA：`/mnt/data/WorkshopDownloader-0.1.1-live-directory-unsigned.ipa`，文件大小 156,003 bytes；SHA-256 `b8ec405f3e6fe24639a441b233c38bb76b177c14baec482652d705a4f7d58665`；Bundle ID `com.sx103057.workshopdownloader`；版本 `0.1.0 (1)`；MinimumOSVersion `16.0`；UIDeviceFamily `[1,2]`；Mach-O CPU type arm64；未包含 `_CodeSignature`，属于未签名 IPA；文件共享与原位打开均开启。
+- 构建日志中的 `AppIntents` metadata skipped 警告因 App 不依赖 AppIntents.framework，不影响构建。GitHub Actions 依赖另有 Node.js/punycode/url.parse deprecation warnings；不属于 App 运行时错误。
+- 中间尝试的 Actions run `46582449941` 因我写入的 YAML `run:` 字段引用格式错误而立即失败、未创建 job；随后在 commit `9f64f24...` 修为 block scalar，并由上述成功 workflow 验证。
+- 当前仍未真实验证 Steam CDN manifest 响应格式、request code/CDN auth token、匿名 CM、chunk 下载/解密/解压/校验/组装。`downloadManifestPayload` 的 64 MiB 限制目前是在 `URLSession.data(for:)` 完整缓冲后检查，不是流式内存上限；后续应改为流式或 delegate 限制。
+- ZIP 解包器仍只支持单文件 ZIP 的 stored/DEFLATE，默认解压上限 64 MiB；拒绝 ZIP64、加密、多磁盘、多文件与未知压缩方法。
+- 当前客户端仍跳过 `use_as_proxy` 节点，不实现代理模板；补给站适配器仍为未配置占位。
 - 仓库最新元数据显示 visibility 为 `public`；提交前检查是否含凭据或私有数据。
-
 ## 11. 每次会话结束前必须更新本文件
 
 更新以下内容：

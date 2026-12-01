@@ -273,7 +273,8 @@ struct SteamContentDirectoryClient {
             var components = URLComponents()
             components.scheme = endpoint.scheme
             components.host = server.vHost
-            components.port = endpoint.port
+            let defaultPort = endpoint.scheme == "https" ? 443 : 80
+            components.port = endpoint.port == defaultPort ? nil : endpoint.port
             components.path = path
             return components.url
         }

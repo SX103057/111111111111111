@@ -1056,7 +1056,7 @@ enum ManifestParserSmokeTests {
         // Probe several public Steam apps to check whether Workshop depot IDs
         // are always identical to the consumer app ID. Results are diagnostic:
         // access denial or unavailable AppInfo is reported, never bypassed.
-        let appIDs: [UInt32] = [570, 730, 440, 4000, 646570]
+        let appIDs: [UInt32] = [570, 730, 440, 4000, 646570, 252490, 221100, 255710, 294100, 105600]
         var successes = 0
 
         for appID in appIDs {

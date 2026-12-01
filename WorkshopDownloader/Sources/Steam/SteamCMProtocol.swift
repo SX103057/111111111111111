@@ -19,6 +19,8 @@ enum SteamCMProtocolError: LocalizedError {
     case manifestRequestCodeUnavailable
     case invalidAuthToken
     case depotKeyRejected(Int32)
+    case picsAccessDenied(UInt32)
+    case picsAppInfoUnavailable(UInt32)
 
     var errorDescription: String? {
         switch self {
@@ -56,6 +58,10 @@ enum SteamCMProtocolError: LocalizedError {
             return "Steam returned an invalid CDN authorization token."
         case .depotKeyRejected(let result):
             return "Steam refused the depot decryption key request (EResult=\(result))."
+        case .picsAccessDenied(let appID):
+            return "Steam did not issue a public AppInfo access token for AppID \(appID)."
+        case .picsAppInfoUnavailable(let appID):
+            return "Steam did not return usable public AppInfo metadata for AppID \(appID)."
         }
     }
 

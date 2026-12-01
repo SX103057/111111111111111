@@ -32,12 +32,12 @@ struct SteamCMCDNAuthToken {
     let expirationEpochSeconds: UInt64
 }
 
-struct SteamCMAnonymousClient {
+struct SteamCMAnonymousClient: Sendable {
     private let maximumCMServers = 5
     private let serviceRequestTimeout = 15.0
-    private let diagnosticLog: (String) -> Void
+    private let diagnosticLog: @Sendable (String) -> Void
 
-    init(diagnosticLog: @escaping (String) -> Void = { _ in }) {
+    init(diagnosticLog: @escaping @Sendable (String) -> Void = { _ in }) {
         self.diagnosticLog = diagnosticLog
     }
 
@@ -46,6 +46,7 @@ struct SteamCMAnonymousClient {
         depotID: UInt32,
         manifestID: UInt64
     ) async throws -> UInt64 {
+        try Task.checkCancellation()
         let body = SteamCMMessageBuilder.manifestRequestCodeBody(
             appID: appID,
             depotID: depotID,
@@ -67,6 +68,7 @@ struct SteamCMAnonymousClient {
         appID: UInt32,
         depotID: UInt32
     ) async throws -> Data {
+        try Task.checkCancellation()
         let requestBody = SteamCMMessageBuilder.depotDecryptionKeyRequestBody(
             appID: appID,
             depotID: depotID
@@ -78,6 +80,7 @@ struct SteamCMAnonymousClient {
 
         var failures: [String] = []
         for (index, endpoint) in servers.prefix(maximumCMServers).enumerated() {
+            try Task.checkCancellation()
             do {
                 let response = try await performServiceMethod(
                     methodName: "ClientGetDepotDecryptionKey",
@@ -101,7 +104,10 @@ struct SteamCMAnonymousClient {
                 }
                 diagnosticLog("Steam granted a 32-byte depot key for the requested depot.")
                 return key
+            } catch is CancellationError {
+                throw CancellationError()
             } catch let error as SteamCMProtocolError {
+                if Task.isCancelled { throw CancellationError() }
                 switch error {
                 case .anonymousLogonRejected, .depotKeyRejected, .serviceMethodRejected:
                     throw error
@@ -110,6 +116,7 @@ struct SteamCMAnonymousClient {
                     diagnosticLog("Depot-key request candidate \(index + 1) failed: \(error.localizedDescription)")
                 }
             } catch {
+                if Task.isCancelled { throw CancellationError() }
                 failures.append("candidate \(index + 1): transport error")
                 diagnosticLog("Depot-key request candidate \(index + 1) failed with a transport error.")
             }
@@ -126,6 +133,7 @@ struct SteamCMAnonymousClient {
         depotID: UInt32,
         hostName: String
     ) async throws -> SteamCMCDNAuthToken {
+        try Task.checkCancellation()
         let body = SteamCMMessageBuilder.cdnAuthTokenBody(
             appID: appID,
             depotID: depotID,
@@ -154,6 +162,7 @@ struct SteamCMAnonymousClient {
         methodName: String,
         requestBody: Data
     ) async throws -> Data {
+        try Task.checkCancellation()
         let servers = try await loadCMServers()
         guard !servers.isEmpty else {
             throw SteamCMProtocolError.noCMServers
@@ -163,6 +172,7 @@ struct SteamCMAnonymousClient {
         diagnosticLog("CM directory returned \(servers.count) WebSocket endpoints; probing \(candidates.count) candidates.")
         var attemptFailures: [String] = []
         for (index, endpoint) in candidates.enumerated() {
+            try Task.checkCancellation()
             do {
                 diagnosticLog("CM candidate \(index + 1): connecting.")
                 return try await performServiceMethod(
@@ -171,7 +181,10 @@ struct SteamCMAnonymousClient {
                     endpoint: endpoint,
                     candidateNumber: index + 1
                 )
+            } catch is CancellationError {
+                throw CancellationError()
             } catch let error as SteamCMProtocolError {
+                if Task.isCancelled { throw CancellationError() }
                 switch error {
                 case .anonymousLogonRejected, .serviceMethodRejected,
                      .manifestRequestCodeUnavailable, .invalidAuthToken:
@@ -181,6 +194,7 @@ struct SteamCMAnonymousClient {
                     diagnosticLog("CM candidate \(index + 1) failed: \(error.localizedDescription)")
                 }
             } catch {
+                if Task.isCancelled { throw CancellationError() }
                 attemptFailures.append("attempt \(index + 1): transport error")
                 diagnosticLog("CM candidate \(index + 1) failed with a transport error.")
             }
@@ -280,6 +294,7 @@ struct SteamCMAnonymousClient {
         responseMessageID: Int = SteamCMMessageBuilder.messageServiceMethodResponse,
         targetJobName: String? = nil
     ) async throws -> Data {
+        try Task.checkCancellation()
         guard let webSocketURL = URL(string: "wss://\(endpoint)/cmsocket/") else {
             throw SteamCMProtocolError.noCMServers
         }
@@ -303,19 +318,21 @@ struct SteamCMAnonymousClient {
             session.invalidateAndCancel()
         }
 
-        socket.resume()
-        try await connectionGate.wait(timeout: serviceRequestTimeout) {
-            socket.cancel(with: .goingAway, reason: nil)
-        }
-        diagnosticLog("CM candidate \(candidateNumber): WebSocket handshake opened.")
+        return try await withTaskCancellationHandler(operation: {
+            socket.resume()
+            try await connectionGate.wait(timeout: serviceRequestTimeout) {
+                socket.cancel(with: .goingAway, reason: nil)
+            }
+            try Task.checkCancellation()
+            diagnosticLog("CM candidate \(candidateNumber): WebSocket handshake opened.")
 
-        do {
             try await socket.send(.data(SteamCMMessageBuilder.clientHelloPacket()))
             diagnosticLog("CM candidate \(candidateNumber): ClientHello sent.")
             try await socket.send(.data(SteamCMMessageBuilder.anonymousLogonPacket()))
             diagnosticLog("CM candidate \(candidateNumber): anonymous ClientLogon sent.")
 
             let sessionContext = try await receiveAnonymousLogon(socket)
+            try Task.checkCancellation()
             diagnosticLog("CM candidate \(candidateNumber): anonymous LogonResponse accepted.")
             let jobID: UInt64 = 1
             let requestPacket = try SteamCMMessageBuilder.clientRequestPacket(
@@ -330,18 +347,19 @@ struct SteamCMAnonymousClient {
             )
             try await socket.send(.data(requestPacket))
 
-            return try await receiveServiceResponse(
+            let response = try await receiveServiceResponse(
                 socket,
                 methodName: methodName,
                 jobID: jobID,
                 expectedResponseMessageID: responseMessageID,
                 sessionContext: sessionContext
             )
-        } catch let error as SteamCMProtocolError {
-            throw error
-        } catch {
-            throw error
-        }
+            try Task.checkCancellation()
+            return response
+        }, onCancel: {
+            socket.cancel(with: .goingAway, reason: nil)
+            session.invalidateAndCancel()
+        })
     }
 
     private func receiveAnonymousLogon(_ socket: URLSessionWebSocketTask) async throws -> SteamCMSessionContext {

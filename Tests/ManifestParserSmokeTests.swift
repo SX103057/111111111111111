@@ -153,6 +153,8 @@ enum ManifestParserSmokeTests {
         }) else {
             preconditionFailure("ZIP end record not found")
         }
+        archive[endOffset + 8] = 2
+        archive[endOffset + 9] = 0
         archive[endOffset + 10] = 2
         archive[endOffset + 11] = 0
 

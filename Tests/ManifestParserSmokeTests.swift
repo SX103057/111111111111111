@@ -127,7 +127,7 @@ enum ManifestParserSmokeTests {
         uncompressedMultiBody.append(contentsOf: lengthPrefix)
         uncompressedMultiBody.append(nestedPacket)
 
-        let rawMultiBody = fieldVarint(1, 0) + fieldBytes(2, uncompressedMultiBody)
+        let rawMultiBody = fieldVarint(1, 0) + fieldBytes(2, Array(uncompressedMultiBody))
         let rawMultiPacket = try SteamCMPacketCodec.decode(
             SteamCMPacketCodec.encode(
                 messageID: SteamCMMessageBuilder.messageMulti,
@@ -148,7 +148,7 @@ enum ManifestParserSmokeTests {
             preconditionFailure("GZIP Multi fixture is invalid base64")
         }
         let gzipMultiBody = fieldVarint(1, UInt64(uncompressedMultiBody.count))
-            + fieldBytes(2, gzipBytes)
+            + fieldBytes(2, Array(gzipBytes))
         let gzipMultiPacket = try SteamCMPacketCodec.decode(
             SteamCMPacketCodec.encode(
                 messageID: SteamCMMessageBuilder.messageMulti,

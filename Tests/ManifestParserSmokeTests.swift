@@ -344,7 +344,9 @@ enum ManifestParserSmokeTests {
             let consumerAppID = UInt32(consumerRaw ?? "") ?? appID
             print("LIVE WORKSHOP mapping: consumerAppID=\(consumerAppID), manifestIDPresent=true")
 
-            let cmClient = SteamCMAnonymousClient()
+            let cmClient = SteamCMAnonymousClient { message in
+                print("LIVE CM: \(message)")
+            }
             do {
                 let requestCode = try await cmClient.requestManifestRequestCode(
                     appID: consumerAppID,

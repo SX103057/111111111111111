@@ -11,6 +11,20 @@ private struct SteamCMDirectoryResponse: Decodable {
 private struct SteamCMServerDTO: Decodable {
     let endpoint: String
     let type: String
+    let dc: String
+
+    enum CodingKeys: String, CodingKey {
+        case endpoint
+        case type
+        case dc
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        endpoint = try values.decode(String.self, forKey: .endpoint)
+        type = try values.decode(String.self, forKey: .type)
+        dc = try values.decodeIfPresent(String.self, forKey: .dc) ?? ""
+    }
 }
 
 struct SteamCMCDNAuthToken {
@@ -19,8 +33,13 @@ struct SteamCMCDNAuthToken {
 }
 
 struct SteamCMAnonymousClient {
-    private let maximumCMServers = 3
+    private let maximumCMServers = 5
     private let serviceRequestTimeout = 15.0
+    private let diagnosticLog: (String) -> Void
+
+    init(diagnosticLog: @escaping (String) -> Void = { _ in }) {
+        self.diagnosticLog = diagnosticLog
+    }
 
     func requestManifestRequestCode(
         appID: UInt32,
@@ -82,13 +101,17 @@ struct SteamCMAnonymousClient {
             throw SteamCMProtocolError.noCMServers
         }
 
+        let candidates = Array(servers.prefix(maximumCMServers))
+        diagnosticLog("CM directory returned \(servers.count) WebSocket endpoints; probing \(candidates.count) candidates.")
         var attemptFailures: [String] = []
-        for (index, endpoint) in servers.prefix(maximumCMServers).enumerated() {
+        for (index, endpoint) in candidates.enumerated() {
             do {
+                diagnosticLog("CM candidate \(index + 1): connecting.")
                 return try await performServiceMethod(
                     methodName: methodName,
                     requestBody: requestBody,
-                    endpoint: endpoint
+                    endpoint: endpoint,
+                    candidateNumber: index + 1
                 )
             } catch let error as SteamCMProtocolError {
                 switch error {
@@ -97,9 +120,11 @@ struct SteamCMAnonymousClient {
                     throw error
                 default:
                     attemptFailures.append("attempt \(index + 1): \(error.localizedDescription)")
+                    diagnosticLog("CM candidate \(index + 1) failed: \(error.localizedDescription)")
                 }
             } catch {
                 attemptFailures.append("attempt \(index + 1): transport error")
+                diagnosticLog("CM candidate \(index + 1) failed with a transport error.")
             }
         }
 
@@ -140,9 +165,9 @@ struct SteamCMAnonymousClient {
         }
 
         var seen = Set<String>()
-        return decoded.response.serverlist
+        let websocketEndpoints: [(endpoint: String, region: String)] = decoded.response.serverlist
             .filter { $0.type.lowercased() == "websockets" }
-            .compactMap { server -> String? in
+            .compactMap { server -> (String, String)? in
                 let value = server.endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !value.isEmpty,
                       let components = URLComponents(string: "wss://\(value)/cmsocket/"),
@@ -158,14 +183,41 @@ struct SteamCMAnonymousClient {
                       seen.insert(value.lowercased()).inserted else {
                     return nil
                 }
-                return value
+                let region = server.dc.isEmpty ? host : server.dc
+                return (value, region)
             }
+
+        // Interleave data-centre groups so one unreachable region does not
+        // consume every attempt before a different region is tried.
+        var regionOrder: [String] = []
+        var regionQueues: [String: [String]] = [:]
+        for server in websocketEndpoints {
+            if regionQueues[server.region] == nil {
+                regionOrder.append(server.region)
+                regionQueues[server.region] = []
+            }
+            regionQueues[server.region, default: []].append(server.endpoint)
+        }
+
+        var ordered: [String] = []
+        while ordered.count < websocketEndpoints.count {
+            var appended = false
+            for region in regionOrder {
+                guard var queue = regionQueues[region], !queue.isEmpty else { continue }
+                ordered.append(queue.removeFirst())
+                regionQueues[region] = queue
+                appended = true
+            }
+            if !appended { break }
+        }
+        return ordered
     }
 
     private func performServiceMethod(
         methodName: String,
         requestBody: Data,
-        endpoint: String
+        endpoint: String,
+        candidateNumber: Int
     ) async throws -> Data {
         guard let webSocketURL = URL(string: "wss://\(endpoint)/cmsocket/") else {
             throw SteamCMProtocolError.noCMServers
@@ -194,12 +246,16 @@ struct SteamCMAnonymousClient {
         try await connectionGate.wait(timeout: serviceRequestTimeout) {
             socket.cancel(with: .goingAway, reason: nil)
         }
+        diagnosticLog("CM candidate \(candidateNumber): WebSocket handshake opened.")
 
         do {
             try await socket.send(.data(SteamCMMessageBuilder.clientHelloPacket()))
+            diagnosticLog("CM candidate \(candidateNumber): ClientHello sent.")
             try await socket.send(.data(SteamCMMessageBuilder.anonymousLogonPacket()))
+            diagnosticLog("CM candidate \(candidateNumber): anonymous ClientLogon sent.")
 
             let sessionContext = try await receiveAnonymousLogon(socket)
+            diagnosticLog("CM candidate \(candidateNumber): anonymous LogonResponse accepted.")
             let jobID: UInt64 = 1
             let servicePacket = try SteamCMMessageBuilder.serviceMethodPacket(
                 methodName: methodName,
@@ -317,7 +373,9 @@ struct SteamCMAnonymousClient {
         let message = try await receiveMessageWithTimeout(socket)
         switch message {
         case .data(let data):
-            return try SteamCMPacketCodec.decode(data)
+            let packet = try SteamCMPacketCodec.decode(data)
+            diagnosticLog("CM received EMsg=\(packet.messageID), bodyBytes=\(packet.body.count).")
+            return packet
         case .string:
             throw SteamCMProtocolError.invalidWebSocketMessage
         @unknown default:

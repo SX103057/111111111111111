@@ -710,3 +710,13 @@
 - Current next security/reliability review target: `DownloadManager`'s direct URLSessionDownloadTask. It currently downloads into the URLSession temporary location and only checks/moves after completion; no configured maximum response size. Add a size cap, progress-callback cancellation path, final temp-file size check, cleanup, and local integration test for both declared and unknown length if feasible. Important limitation: URLSessionDownloadTask buffers to temporary storage; delegate-based cancellation is best-effort and not as precise as the incremental byte-reader used for small API/manifest/chunk response bodies.
 - Workflow experience notes for future assistant work: do not assume GitHub API tree/commit calls succeed; verify commit SHA and branch head after each write. Rapid sequential pushes can cancel CI due `cancel-in-progress`; batch changes, then run CI and inspect job steps/logs/artifact. CI pass validates the tested commit SHA only, not later edits, IPA signing, installation, device runtime, or network behavior in the user's location. Keep all claims scoped to the test evidence.
 - Avoid repeatedly rebuilding project summaries without code progress. Preferred cycle: inspect source and tests -> identify concrete risk -> implement narrowly -> add fixture/test -> batch commit -> verify CI -> record the exact SHA/run/artifact -> move to the next issue.
+
+### 10.56 Direct URL downloads now stream to a bounded app-owned staging file (2026-12-02; CI pending)
+
+- Replaced the `URLSessionDownloadTask` delegate in `DownloadManager` with a `URLSessionDataTask`/`URLSessionDataDelegate` implementation.
+- HTTP response status is validated before accepting the body. A positive `expectedContentLength` above the configured cap is rejected before body delivery.
+- Each received Data callback is checked with overflow-safe cumulative byte accounting before it is written to the app-owned staging file. The buffer that would cross the cap is not written, and the task is cancelled.
+- Successful responses close and move the staging file into Downloads only after completion. HTTP errors, network errors, cancellation and size-limit errors remove the staging file. The default direct-file limit remains 256 MiB.
+- Integration tests now assert that known-length/chunked oversize failures, HTTP 404, and cancellation do not leave hidden staging files. Existing byte-progress/content verification stays in place.
+- This bounds the app-owned staging file to the configured cap. It does not promise a hard limit on URLSession's internal networking buffers or the transient Data callback size.
+- Must not call this change CI-validated until the new Actions run completes and its exact tested SHA is confirmed.

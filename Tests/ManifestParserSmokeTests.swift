@@ -164,6 +164,7 @@ enum ManifestParserSmokeTests {
 
     @MainActor
     private static func runDirectDownloadCancellationProbe(_ remoteURL: URL) async throws {
+        let stagingFilesBefore = try directDownloadStagingFiles()
         let fileName = "WorkshopDownloader-cancelled-\(UUID().uuidString).bin"
         let manager = DownloadManager()
         var receivedBytes: Int64 = 0
@@ -204,11 +205,30 @@ enum ManifestParserSmokeTests {
             !FileManager.default.fileExists(atPath: partialURL.path),
             "cancelled direct download left a published partial file"
         )
+        let stagingFilesAfter = try directDownloadStagingFiles()
+        precondition(stagingFilesAfter == stagingFilesBefore, "cancelled download left a staging file")
         print("DIRECT DOWNLOAD cancellation + no-partial-file verification succeeded")
+    }
+
+    private static func directDownloadStagingFiles() throws -> Set<String> {
+        let documentsDirectory = try FileManager.default.url(
+            for: .documentDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        )
+        let downloadsDirectory = documentsDirectory.appendingPathComponent("Downloads", isDirectory: true)
+        guard FileManager.default.fileExists(atPath: downloadsDirectory.path) else { return [] }
+        let urls = try FileManager.default.contentsOfDirectory(
+            at: downloadsDirectory,
+            includingPropertiesForKeys: nil
+        )
+        return Set(urls.filter { $0.lastPathComponent.hasPrefix(".workshop-download-") }.map(\.path))
     }
 
     @MainActor
     private static func runDirectDownloadLimitProbe(_ baseURL: URL) async throws {
+        let stagingFilesBefore = try directDownloadStagingFiles()
         let manager = DownloadManager(maximumDirectDownloadBytes: 1024)
         for path in ["oversized-known.bin", "oversized-chunked.bin"] {
             let remoteURL = baseURL.appendingPathComponent(path)
@@ -222,6 +242,8 @@ enum ManifestParserSmokeTests {
                 preconditionFailure("size-limit rejection surfaced only as generic cancellation: \(path)")
             }
         }
+        let stagingFilesAfter = try directDownloadStagingFiles()
+        precondition(stagingFilesAfter == stagingFilesBefore, "size-limited direct download left a staging file")
         print("DIRECT DOWNLOAD size-limit rejection succeeded: Content-Length and chunked bodies")
     }
     private static func testSteamAppInfoWorkshopDepotParser() throws {
@@ -397,6 +419,7 @@ enum ManifestParserSmokeTests {
 
     @MainActor
     private static func runDirectDownloadHTTPErrorProbe(_ remoteURL: URL) async throws {
+        let stagingFilesBefore = try directDownloadStagingFiles()
         let fileName = "WorkshopDownloader-http-error-\(UUID().uuidString).bin"
         do {
             _ = try await DownloadManager().download(
@@ -421,6 +444,8 @@ enum ManifestParserSmokeTests {
             !FileManager.default.fileExists(atPath: partialURL.path),
             "HTTP error response left a file in Downloads"
         )
+        let stagingFilesAfter = try directDownloadStagingFiles()
+        precondition(stagingFilesAfter == stagingFilesBefore, "HTTP error left a staging file")
         print("DIRECT DOWNLOAD HTTP 404 rejection + cleanup succeeded")
     }
 

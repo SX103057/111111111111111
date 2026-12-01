@@ -78,23 +78,29 @@ enum DirectDownloadError: Error, LocalizedError {
     }
 }
 
-private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+private final class DownloadProgressDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let handler: @MainActor @Sendable (Int64, Int64?) -> Void
     private let fileManager: FileManager
     private let downloadsDirectory: URL
+    private let stagingFileURL: URL
     private let suggestedFileName: String?
     private let fallbackFileName: String
     private let maximumBytes: Int64
     private let lock = NSLock()
 
+    private var fileHandle: FileHandle?
+    private var receivedBytes: Int64 = 0
+    private var expectedBytes: Int64?
+    private var httpResponse: HTTPURLResponse?
     private var continuation: CheckedContinuation<URL, Error>?
     private var completedResult: Result<URL, Error>?
-    private var completedFileURL: URL?
     private var storedError: Error?
 
     init(
         fileManager: FileManager,
         downloadsDirectory: URL,
+        stagingFileURL: URL,
+        fileHandle: FileHandle,
         suggestedFileName: String?,
         fallbackFileName: String,
         maximumBytes: Int64,
@@ -102,6 +108,8 @@ private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelega
     ) {
         self.fileManager = fileManager
         self.downloadsDirectory = downloadsDirectory
+        self.stagingFileURL = stagingFileURL
+        self.fileHandle = fileHandle
         self.suggestedFileName = suggestedFileName
         self.fallbackFileName = fallbackFileName
         self.maximumBytes = maximumBytes
@@ -119,8 +127,7 @@ private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelega
         }
         lock.unlock()
 
-        // The task may finish (including cancellation) before the continuation is installed.
-        // Deliver a saved result now rather than losing the callback and suspending forever.
+        // A very fast response can finish before the continuation is installed.
         if let result {
             continuation.resume(with: result)
         }
@@ -128,76 +135,79 @@ private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelega
 
     func urlSession(
         _ session: URLSession,
-        downloadTask: URLSessionDownloadTask,
-        didWriteData bytesWritten: Int64,
-        totalBytesWritten: Int64,
-        totalBytesExpectedToWrite: Int64
+        dataTask: URLSessionDataTask,
+        didReceive response: URLResponse,
+        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
     ) {
-        let expected = totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite : nil
-        if totalBytesWritten > maximumBytes || (expected.map { $0 > maximumBytes } ?? false) {
-            lock.lock()
-            if storedError == nil {
-                storedError = DirectDownloadError.sizeLimitExceeded(maximumBytes: maximumBytes)
-            }
-            lock.unlock()
-            downloadTask.cancel()
+        guard let response = response as? HTTPURLResponse else {
+            record(error: WorkshopSourceError.invalidResponse)
+            completionHandler(.cancel)
             return
         }
-        Task { @MainActor [handler] in
-            handler(totalBytesWritten, expected)
+        guard (200..<300).contains(response.statusCode) else {
+            record(error: WorkshopSourceError.httpStatus(response.statusCode))
+            completionHandler(.cancel)
+            return
         }
+
+        let expected = response.expectedContentLength > 0 ? response.expectedContentLength : nil
+        if let expected, expected > maximumBytes {
+            record(error: DirectDownloadError.sizeLimitExceeded(maximumBytes: maximumBytes))
+            completionHandler(.cancel)
+            return
+        }
+
+        lock.lock()
+        httpResponse = response
+        expectedBytes = expected
+        lock.unlock()
+
+        Task { @MainActor [handler] in
+            handler(0, expected)
+        }
+        completionHandler(.allow)
     }
 
     func urlSession(
         _ session: URLSession,
-        downloadTask: URLSessionDownloadTask,
-        didFinishDownloadingTo location: URL
+        dataTask: URLSessionDataTask,
+        didReceive data: Data
     ) {
-        do {
-            guard let httpResponse = downloadTask.response as? HTTPURLResponse else {
-                throw WorkshopSourceError.invalidResponse
+        var progressValue: (Int64, Int64?)?
+        var shouldCancel = false
+
+        lock.lock()
+        if storedError != nil {
+            shouldCancel = true
+        } else {
+            let incomingBytes = Int64(data.count)
+            let (nextTotal, overflow) = receivedBytes.addingReportingOverflow(incomingBytes)
+            if overflow || nextTotal > maximumBytes {
+                storedError = DirectDownloadError.sizeLimitExceeded(maximumBytes: maximumBytes)
+                shouldCancel = true
+            } else if let fileHandle {
+                do {
+                    // Reject a callback before writing any bytes that exceed the configured cap.
+                    try fileHandle.write(contentsOf: data)
+                    receivedBytes = nextTotal
+                    progressValue = (receivedBytes, expectedBytes)
+                } catch {
+                    storedError = error
+                    shouldCancel = true
+                }
+            } else {
+                storedError = WorkshopSourceError.invalidResponse
+                shouldCancel = true
             }
-            guard (200..<300).contains(httpResponse.statusCode) else {
-                throw WorkshopSourceError.httpStatus(httpResponse.statusCode)
+        }
+        lock.unlock()
+
+        if shouldCancel {
+            dataTask.cancel()
+        } else if let progressValue {
+            Task { @MainActor [handler] in
+                handler(progressValue.0, progressValue.1)
             }
-
-            // Delegate progress callbacks are best-effort; verify the completed temporary file too.
-            let attributes = try fileManager.attributesOfItem(atPath: location.path)
-            guard let fileSize = attributes[.size] as? NSNumber, fileSize.int64Value >= 0 else {
-                throw WorkshopSourceError.invalidResponse
-            }
-            guard fileSize.int64Value <= maximumBytes else {
-                throw DirectDownloadError.sizeLimitExceeded(maximumBytes: maximumBytes)
-            }
-
-            try fileManager.createDirectory(
-                at: downloadsDirectory,
-                withIntermediateDirectories: true
-            )
-
-            let candidateName = suggestedFileName
-                ?? httpResponse.suggestedFilename
-                ?? fallbackFileName
-            let safeName = URL(fileURLWithPath: candidateName)
-                .lastPathComponent
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            let finalName = safeName.isEmpty ? UUID().uuidString : safeName
-            let destinationURL = Self.uniqueDestination(
-                for: finalName,
-                in: downloadsDirectory,
-                fileManager: fileManager
-            )
-
-            try fileManager.moveItem(at: location, to: destinationURL)
-
-            lock.lock()
-            completedFileURL = destinationURL
-            lock.unlock()
-        } catch {
-            try? fileManager.removeItem(at: location)
-            lock.lock()
-            if storedError == nil { storedError = error }
-            lock.unlock()
         }
     }
 
@@ -207,24 +217,60 @@ private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelega
         didCompleteWithError error: Error?
     ) {
         lock.lock()
-        let fileURL = completedFileURL
-        completedFileURL = nil
-        let failure = storedError ?? error
-        storedError = nil
+        let handle = fileHandle
+        fileHandle = nil
+        let response = httpResponse
+        lock.unlock()
+
+        var closeError: Error?
+        do {
+            try handle?.close()
+        } catch {
+            closeError = error
+        }
+
+        lock.lock()
+        let failure = storedError ?? error ?? closeError
         lock.unlock()
 
         let result: Result<URL, Error>
         if let failure {
-            if let fileURL {
-                try? fileManager.removeItem(at: fileURL)
-            }
+            try? fileManager.removeItem(at: stagingFileURL)
             result = .failure(failure)
-        } else if let fileURL {
-            result = .success(fileURL)
+        } else if response != nil {
+            do {
+                let candidateName = suggestedFileName
+                    ?? response?.suggestedFilename
+                    ?? fallbackFileName
+                let safeName = URL(fileURLWithPath: candidateName)
+                    .lastPathComponent
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let finalName = safeName.isEmpty ? UUID().uuidString : safeName
+                let destinationURL = Self.uniqueDestination(
+                    for: finalName,
+                    in: downloadsDirectory,
+                    fileManager: fileManager
+                )
+                try fileManager.moveItem(at: stagingFileURL, to: destinationURL)
+                result = .success(destinationURL)
+            } catch {
+                try? fileManager.removeItem(at: stagingFileURL)
+                result = .failure(error)
+            }
         } else {
+            try? fileManager.removeItem(at: stagingFileURL)
             result = .failure(WorkshopSourceError.invalidResponse)
         }
+        complete(result)
+    }
 
+    private func record(error: Error) {
+        lock.lock()
+        if storedError == nil { storedError = error }
+        lock.unlock()
+    }
+
+    private func complete(_ result: Result<URL, Error>) {
         lock.lock()
         let continuation = self.continuation
         self.continuation = nil
@@ -232,7 +278,6 @@ private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelega
             completedResult = result
         }
         lock.unlock()
-
         continuation?.resume(with: result)
     }
 
@@ -241,7 +286,7 @@ private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelega
         in directory: URL,
         fileManager: FileManager
     ) -> URL {
-        var candidate = directory.appendingPathComponent(fileName)
+        let candidate = directory.appendingPathComponent(fileName)
         guard fileManager.fileExists(atPath: candidate.path) else {
             return candidate
         }
@@ -251,8 +296,7 @@ private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelega
         let uniqueName = fileExtension.isEmpty
             ? "\(baseName)-\(UUID().uuidString)"
             : "\(baseName)-\(UUID().uuidString).\(fileExtension)"
-        candidate = directory.appendingPathComponent(uniqueName)
-        return candidate
+        return directory.appendingPathComponent(uniqueName)
     }
 }
 
@@ -271,7 +315,7 @@ struct DownloadManager {
         self.maximumDirectDownloadBytes = max(0, maximumDirectDownloadBytes)
     }
 
-    /// Downloads a resolved file URL into the app's Documents/Downloads directory.
+    /// Streams the response into a bounded staging file in Documents/Downloads.
     /// This method does not bypass source authentication, access controls, or rate limits.
     func download(
         from remoteURL: URL,
@@ -290,10 +334,31 @@ struct DownloadManager {
             "Downloads",
             isDirectory: true
         )
+        try fileManager.createDirectory(
+            at: downloadsDirectory,
+            withIntermediateDirectories: true
+        )
+
+        let stagingFileURL = downloadsDirectory.appendingPathComponent(
+            ".workshop-download-\(UUID().uuidString).part"
+        )
+        guard fileManager.createFile(atPath: stagingFileURL.path, contents: nil) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+
+        let fileHandle: FileHandle
+        do {
+            fileHandle = try FileHandle(forWritingTo: stagingFileURL)
+        } catch {
+            try? fileManager.removeItem(at: stagingFileURL)
+            throw error
+        }
 
         let progressDelegate = DownloadProgressDelegate(
             fileManager: fileManager,
             downloadsDirectory: downloadsDirectory,
+            stagingFileURL: stagingFileURL,
+            fileHandle: fileHandle,
             suggestedFileName: suggestedFileName,
             fallbackFileName: remoteURL.lastPathComponent,
             maximumBytes: maximumDirectDownloadBytes
@@ -305,10 +370,10 @@ struct DownloadManager {
             ))
         }
 
-        // Keep the task-specific delegate alive until the completion continuation resolves.
+        // Keep the task-specific delegate alive until its continuation resolves.
         defer { withExtendedLifetime(progressDelegate) {} }
 
-        let task = session.downloadTask(with: URLRequest(url: remoteURL))
+        let task = session.dataTask(with: URLRequest(url: remoteURL))
         task.delegate = progressDelegate
 
         let destinationURL = try await withTaskCancellationHandler {

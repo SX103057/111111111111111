@@ -12,6 +12,7 @@ enum ManifestParserSmokeTests {
         try testRawChunkDecodeAndChecksum()
         try testFileAssemblyAndSHA1()
         try testFileAssemblyRejectsInvalidChunks()
+        try testVerifiedFileWriterAndCollisionProtection()
         try testUnsafePathsAreRejected()
         try testTruncatedManifestIsRejected()
         try testCDNManifestCandidateURLs()
@@ -24,7 +25,7 @@ enum ManifestParserSmokeTests {
         try testManifestZIPStoredAndDeflated()
         try testManifestZIPRejectsCorruptCRC()
         try testManifestZIPRejectsMultipleEntries()
-        print("SteamDepotManifestParser, chunk decode dispatch, VZip/VZstd, CDN directory/auth query, Steam CM framing/Multi and ZIP archive: 21 smoke tests passed")
+        print("SteamDepotManifestParser, chunk decode dispatch, VZip/VZstd, verified file writer, CDN directory/auth query, Steam CM framing/Multi and ZIP archive: 22 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -37,6 +38,48 @@ enum ManifestParserSmokeTests {
 
 
 
+
+
+    private static func testVerifiedFileWriterAndCollisionProtection() throws {
+        let payload = Data("hello".utf8)
+        let chunk = SteamDepotChunk(
+            id: Data(repeating: 0xD4, count: 20),
+            checksum: SteamDepotChunkProcessor.adler32ZeroSeed(payload),
+            offset: 0,
+            compressedLength: UInt32(payload.count),
+            uncompressedLength: UInt32(payload.count)
+        )
+        let file = SteamDepotManifestFile(
+            path: "nested/hello.txt",
+            size: UInt64(payload.count),
+            flags: 0,
+            contentSHA1: Data(),
+            linkTarget: nil,
+            chunks: [chunk]
+        )
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("WorkshopWriterTest-\\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let written = try SteamDepotFileWriter.write(
+            file: file,
+            decodedChunks: [chunk.id: payload],
+            to: root
+        )
+        precondition(written.lastPathComponent == "hello.txt")
+        precondition(try Data(contentsOf: written) == payload)
+
+        do {
+            _ = try SteamDepotFileWriter.write(
+                file: file,
+                decodedChunks: [chunk.id: payload],
+                to: root
+            )
+            preconditionFailure("writer overwrote an existing destination")
+        } catch SteamDepotManifestError.invalidFile {
+            // Expected: existing files are never overwritten.
+        }
+    }
 
     private static func testFileAssemblyAndSHA1() throws {
         let first = Data("he".utf8)

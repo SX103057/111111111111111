@@ -231,6 +231,13 @@
 - 当前 main HEAD：`0ad1444d0d8d56403aefb1e7301b7f2be2166d34`。文档提交 `b1ac7f7...` 已包含 Zstandard BSD 许可文本。
 - 下一步：先确认当前 run 的 SPM resolve 与 Xcode build；再看 16 smoke tests 和真实样本 VZstd 解压/CRC32/manifest Adler32。不要把 AES 成功等同于 VZstd 解压成功。
 
+### 10.8 Smoke-test module map path correction（2026-12-01 06:34 UTC）
+
+- 最新 run `46591100757`：Xcode generic iOS build **成功**，随后 smoke test 失败；日志明确为 standalone `swiftc` 通过仓库内 `Vendor/Zstd/module.modulemap` 找不到 `zstd.h`。这不是 iOS app target 的 Xcode 编译错误，App target 已通过编译。
+- 原因：Homebrew 的 `zstd.h` 位于 `$ZSTD_PREFIX/include`，但仓库 module map 的 `header "zstd.h"` 是相对 module map 文件目录解析；将该目录加入普通 `-I` 并不能修复此 module map 的头文件相对路径。
+- 已修改 CI standalone smoke test：在 `$RUNNER_TEMP` 临时生成 module map，并通过 `-Xcc -fmodule-map-file=...` 指向它；`-I "$ZSTD_PREFIX/include"` 提供头文件搜索路径；不再把 `Vendor/Zstd` 当作模块搜索路径。App 仍通过 SPM package `meta/zstd` 提供 `libzstd` module。
+- 此次修正尚未提交/验证。下一步提交后观察 standalone tests；若继续失败，依据新日志处理。真实 VZstd 在线 probe 仍未执行。
+
 ## 11. 每次会话结束前必须更新本文件
 
 更新以下内容：

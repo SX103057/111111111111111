@@ -50,9 +50,16 @@ jobs:
           clang -Wall -Wextra -Werror -I Vendor/CZlib \
             -c Vendor/CZlib/zipinflate.c \
             -o "$RUNNER_TEMP/zipinflate.o"
+          cat > "$RUNNER_TEMP/libzstd.modulemap" <<'MODULEMAP'
+          module libzstd [system] {
+              header "zstd.h"
+              link "zstd"
+              export *
+          }
+          MODULEMAP
           swiftc -parse-as-library \
+            -Xcc -fmodule-map-file="$RUNNER_TEMP/libzstd.modulemap" \
             -I Vendor/CZlib \
-            -I Vendor/Zstd \
             -I "$ZSTD_PREFIX/include" \
             WorkshopDownloader/Core/Manifest/SteamDepotManifest.swift \
             WorkshopDownloader/Core/Manifest/SteamDepotManifestArchive.swift \

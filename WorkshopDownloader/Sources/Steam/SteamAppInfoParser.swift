@@ -177,12 +177,12 @@ enum SteamAppInfoParser {
             let character = characters[offset]
             if character == "{" {
                 offset += 1
-                tokenCount += 1
+                try recordToken()
                 return .openBrace
             }
             if character == "}" {
                 offset += 1
-                tokenCount += 1
+                try recordToken()
                 return .closeBrace
             }
 
@@ -193,14 +193,18 @@ enum SteamAppInfoParser {
                 value = try readUnquotedString()
             }
 
-            tokenCount += 1
-            guard tokenCount <= maximumTokens else {
-                throw SteamAppInfoParserError.malformedKeyValues
-            }
+            try recordToken()
             guard value.utf8.count <= maximumTokenLength else {
                 throw SteamAppInfoParserError.malformedKeyValues
             }
             return .value(value)
+        }
+
+        private mutating func recordToken() throws {
+            tokenCount += 1
+            guard tokenCount <= maximumTokens else {
+                throw SteamAppInfoParserError.malformedKeyValues
+            }
         }
 
         private mutating func readQuotedString() throws -> String {

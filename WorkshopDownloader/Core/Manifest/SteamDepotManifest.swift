@@ -971,7 +971,8 @@ enum SteamDepotFileAssembler {
     static func assemble(
         file: SteamDepotManifestFile,
         decodedChunks: [Data: Data],
-        maximumFileBytes: Int = 256 * 1024 * 1024
+        maximumFileBytes: Int = 256 * 1024 * 1024,
+        cancellationCheck: (() throws -> Void)? = nil
     ) throws -> Data {
         guard maximumFileBytes >= 0,
               file.size <= UInt64(maximumFileBytes),
@@ -1006,6 +1007,7 @@ enum SteamDepotFileAssembler {
         var expectedOffset: UInt64 = 0
 
         for chunk in orderedChunks {
+            try cancellationCheck?()
             guard let bytes = decodedChunks[chunk.id] else {
                 throw SteamDepotManifestError.invalidFile("missing decoded chunk \\(chunk.idHex) for \\(file.path)")
             }
@@ -1034,6 +1036,7 @@ enum SteamDepotFileAssembler {
         guard expectedOffset == file.size else {
             throw SteamDepotManifestError.invalidFile("chunks do not cover the complete file: \\(file.path)")
         }
+        try cancellationCheck?()
         try verifySHA1(output, expected: file.contentSHA1, path: file.path)
         return output
     }
@@ -1065,7 +1068,8 @@ enum SteamDepotFileWriter {
         decodedChunks: [Data: Data],
         to directoryURL: URL,
         maximumFileBytes: Int = 256 * 1024 * 1024,
-        fileManager: FileManager = .default
+        fileManager: FileManager = .default,
+        cancellationCheck: (() throws -> Void)? = nil
     ) throws -> [URL] {
         let root = directoryURL.standardizedFileURL
         try ensureDirectory(root, fileManager: fileManager)
@@ -1073,6 +1077,7 @@ enum SteamDepotFileWriter {
         var relativePaths: [String] = []
         var seenPaths = Set<String>()
         for file in files {
+            try cancellationCheck?()
             let path = try file.safeRelativePath()
             guard seenPaths.insert(path).inserted else {
                 throw SteamDepotManifestError.invalidFile("duplicate output path: \\(path)")
@@ -1091,16 +1096,19 @@ enum SteamDepotFileWriter {
         var published: [URL] = []
         do {
             for file in files {
+                try cancellationCheck?()
                 _ = try write(
                     file: file,
                     decodedChunks: decodedChunks,
                     to: staging,
                     maximumFileBytes: maximumFileBytes,
-                    fileManager: fileManager
+                    fileManager: fileManager,
+                    cancellationCheck: cancellationCheck
                 )
             }
 
             for path in relativePaths {
+                try cancellationCheck?()
                 let components = path.split(separator: "/").map(String.init)
                 guard let filename = components.last else {
                     throw SteamDepotManifestError.unsafePath(path)
@@ -1136,12 +1144,14 @@ enum SteamDepotFileWriter {
         decodedChunks: [Data: Data],
         to directoryURL: URL,
         maximumFileBytes: Int = 256 * 1024 * 1024,
-        fileManager: FileManager = .default
+        fileManager: FileManager = .default,
+        cancellationCheck: (() throws -> Void)? = nil
     ) throws -> URL {
         let contents = try SteamDepotFileAssembler.assemble(
             file: file,
             decodedChunks: decodedChunks,
-            maximumFileBytes: maximumFileBytes
+            maximumFileBytes: maximumFileBytes,
+            cancellationCheck: cancellationCheck
         )
         let relativePath = try file.safeRelativePath()
         let root = directoryURL.standardizedFileURL
@@ -1159,13 +1169,16 @@ enum SteamDepotFileWriter {
         }
 
         let destination = parent.appendingPathComponent(filename, isDirectory: false)
+        try cancellationCheck?()
         guard !itemExists(at: destination, fileManager: fileManager) else {
             throw SteamDepotManifestError.invalidFile("destination already exists: \\(relativePath)")
         }
 
         let temporary = parent.appendingPathComponent(".workshop-\\(UUID().uuidString).tmp")
         do {
+            try cancellationCheck?()
             try contents.write(to: temporary, options: .atomic)
+            try cancellationCheck?()
             try fileManager.moveItem(at: temporary, to: destination)
         } catch {
             try? fileManager.removeItem(at: temporary)

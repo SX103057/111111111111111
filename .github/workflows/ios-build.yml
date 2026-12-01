@@ -78,6 +78,24 @@ jobs:
             -o "$RUNNER_TEMP/manifest-parser-tests"
           "$RUNNER_TEMP/manifest-parser-tests"
 
+      - name: Validate direct-download progress and cancellation with local HTTP server
+        run: |
+          set -euo pipefail
+          PORT=8765
+          python3 Tests/DirectDownloadTestServer.py --port "$PORT" &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if curl -fsS --max-time 2 "http://127.0.0.1:$PORT/fixture.bin" -o /dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS --max-time 2 "http://127.0.0.1:$PORT/fixture.bin" -o /dev/null
+          "$RUNNER_TEMP/manifest-parser-tests" \
+            --direct-download-probe "http://127.0.0.1:$PORT/fixture.bin" \
+            --direct-download-cancel-probe "http://127.0.0.1:$PORT/slow.bin"
+
       - name: Probe Steam live content-server directory (non-blocking)
         continue-on-error: true
         run: |

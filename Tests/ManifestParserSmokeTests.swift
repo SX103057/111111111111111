@@ -539,7 +539,8 @@ enum ManifestParserSmokeTests {
             to: root
         )
         precondition(written.count == 1)
-        precondition(try Data(contentsOf: written[0]) == Data("hello".utf8))
+        let writtenBytes = try Data(contentsOf: written[0])
+        precondition(writtenBytes == Data("hello".utf8))
 
         let badRoot = FileManager.default.temporaryDirectory
             .appendingPathComponent("WorkshopDiskWriterRollback-\(UUID().uuidString)", isDirectory: true)

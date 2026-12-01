@@ -65,51 +65,147 @@ struct WorkshopDownloadProgress: Equatable, Sendable {
     }
 }
 
-private final class DownloadProgressDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     private let handler: @MainActor @Sendable (Int64, Int64?) -> Void
-    private let observationLock = NSLock()
-    private var observations: [NSKeyValueObservation] = []
+    private let fileManager: FileManager
+    private let downloadsDirectory: URL
+    private let suggestedFileName: String?
+    private let fallbackFileName: String
+    private let lock = NSLock()
 
-    init(handler: @escaping @MainActor @Sendable (Int64, Int64?) -> Void) {
+    private var continuation: CheckedContinuation<URL, Error>?
+    private var completedFileURL: URL?
+    private var storedError: Error?
+
+    init(
+        fileManager: FileManager,
+        downloadsDirectory: URL,
+        suggestedFileName: String?,
+        fallbackFileName: String,
+        handler: @escaping @MainActor @Sendable (Int64, Int64?) -> Void
+    ) {
+        self.fileManager = fileManager
+        self.downloadsDirectory = downloadsDirectory
+        self.suggestedFileName = suggestedFileName
+        self.fallbackFileName = fallbackFileName
         self.handler = handler
         super.init()
     }
 
-    func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
-        // The async download(for:delegate:) API accepts URLSessionTaskDelegate.
-        // Observe task byte counters instead of relying on URLSessionDownloadDelegate callbacks,
-        // which are not part of that async API's documented delegate contract.
-        let receivedObservation = task.observe(\.countOfBytesReceived, options: [.initial, .new]) { [handler] observedTask, _ in
-            let received = observedTask.countOfBytesReceived
-            let expectedCount = observedTask.countOfBytesExpectedToReceive
-            let expected = expectedCount > 0 ? expectedCount : nil
-            Task { @MainActor in
-                handler(received, expected)
-            }
-        }
-
-        let expectedObservation = task.observe(\.countOfBytesExpectedToReceive, options: [.initial, .new]) { [handler] observedTask, _ in
-            let received = observedTask.countOfBytesReceived
-            let expectedCount = observedTask.countOfBytesExpectedToReceive
-            let expected = expectedCount > 0 ? expectedCount : nil
-            Task { @MainActor in
-                handler(received, expected)
-            }
-        }
-
-        observationLock.lock()
-        observations.forEach { $0.invalidate() }
-        observations = [receivedObservation, expectedObservation]
-        observationLock.unlock()
+    func install(_ continuation: CheckedContinuation<URL, Error>) {
+        lock.lock()
+        self.continuation = continuation
+        lock.unlock()
     }
 
-    deinit {
-        observationLock.lock()
-        observations.forEach { $0.invalidate() }
-        observations.removeAll()
-        observationLock.unlock()
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didWriteData bytesWritten: Int64,
+        totalBytesWritten: Int64,
+        totalBytesExpectedToWrite: Int64
+    ) {
+        let expected = totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite : nil
+        Task { @MainActor [handler] in
+            handler(totalBytesWritten, expected)
+        }
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didFinishDownloadingTo location: URL
+    ) {
+        do {
+            guard let httpResponse = downloadTask.response as? HTTPURLResponse else {
+                throw WorkshopSourceError.invalidResponse
+            }
+            guard (200..<300).contains(httpResponse.statusCode) else {
+                throw WorkshopSourceError.httpStatus(httpResponse.statusCode)
+            }
+
+            try fileManager.createDirectory(
+                at: downloadsDirectory,
+                withIntermediateDirectories: true
+            )
+
+            let candidateName = suggestedFileName
+                ?? httpResponse.suggestedFilename
+                ?? fallbackFileName
+            let safeName = URL(fileURLWithPath: candidateName)
+                .lastPathComponent
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let finalName = safeName.isEmpty ? UUID().uuidString : safeName
+            let destinationURL = uniqueDestination(
+                for: finalName,
+                in: downloadsDirectory,
+                fileManager: fileManager
+            )
+
+            try fileManager.moveItem(at: location, to: destinationURL)
+
+            lock.lock()
+            completedFileURL = destinationURL
+            lock.unlock()
+        } catch {
+            try? fileManager.removeItem(at: location)
+            lock.lock()
+            storedError = error
+            lock.unlock()
+        }
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        didCompleteWithError error: Error?
+    ) {
+        lock.lock()
+        let continuation = self.continuation
+        self.continuation = nil
+        let fileURL = completedFileURL
+        let failure = storedError ?? error
+        lock.unlock()
+
+        guard let continuation else {
+            if let fileURL {
+                try? fileManager.removeItem(at: fileURL)
+            }
+            return
+        }
+
+        if let failure {
+            if let fileURL {
+                try? fileManager.removeItem(at: fileURL)
+            }
+            continuation.resume(throwing: failure)
+        } else if let fileURL {
+            continuation.resume(returning: fileURL)
+        } else {
+            continuation.resume(throwing: WorkshopSourceError.invalidResponse)
+        }
+    }
+
+    private static func uniqueDestination(
+        for fileName: String,
+        in directory: URL,
+        fileManager: FileManager
+    ) -> URL {
+        var candidate = directory.appendingPathComponent(fileName)
+        guard fileManager.fileExists(atPath: candidate.path) else {
+            return candidate
+        }
+
+        let baseName = candidate.deletingPathExtension().lastPathComponent
+        let fileExtension = candidate.pathExtension
+        let uniqueName = fileExtension.isEmpty
+            ? "\(baseName)-\(UUID().uuidString)"
+            : "\(baseName)-\(UUID().uuidString).\(fileExtension)"
+        candidate = directory.appendingPathComponent(uniqueName)
+        return candidate
     }
 }
+
 struct DownloadManager {
     private let session: URLSession
     private let fileManager: FileManager

@@ -722,8 +722,14 @@ extension SteamContentDirectoryClient {
             totalDecodedBytes = next
         }
 
-        var decodedChunks: [Data: Data] = [:]
-        decodedChunks.reserveCapacity(manifest.uniqueChunks.count)
+        let chunkStoreDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("WorkshopChunks-\\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: chunkStoreDirectory,
+            withIntermediateDirectories: false
+        )
+        defer { try? FileManager.default.removeItem(at: chunkStoreDirectory) }
+
         await progress?(.init(
             phase: .downloadingChunks,
             completedUnits: 0,
@@ -755,7 +761,11 @@ extension SteamContentDirectoryClient {
                 chunk: chunk,
                 maximumOutputBytes: maximumChunkBytes
             )
-            decodedChunks[chunk.id] = decoded.data
+            guard chunk.id.count == 20 else {
+                throw SteamDepotManifestError.invalidFile("invalid chunk identifier")
+            }
+            let chunkFileURL = chunkStoreDirectory.appendingPathComponent(chunk.idHex, isDirectory: false)
+            try decoded.data.write(to: chunkFileURL, options: .atomic)
             await progress?(.init(
                 phase: .downloadingChunks,
                 completedUnits: index + 1,
@@ -772,7 +782,7 @@ extension SteamContentDirectoryClient {
         ))
         let savedURLs = try SteamDepotFileWriter.writeAll(
             files: manifest.files,
-            decodedChunks: decodedChunks,
+            chunkDirectoryURL: chunkStoreDirectory,
             to: outputDirectory,
             maximumFileBytes: min(maximumChunkBytes * 4, 256 * 1024 * 1024),
             cancellationCheck: { try Task.checkCancellation() }

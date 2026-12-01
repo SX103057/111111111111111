@@ -41,6 +41,10 @@ enum ManifestParserSmokeTests {
         if CommandLine.arguments.contains("--live-pics-appinfo-probe") {
             try await runLivePICSAppInfoProbe()
         }
+        if let value = argumentValue(after: "--bounded-response-probe"),
+           let url = URL(string: value) {
+            try await runBoundedResponseProbe(url)
+        }
         if let value = argumentValue(after: "--direct-download-probe"),
            let url = URL(string: value) {
             try await runDirectDownloadProbe(url)
@@ -66,6 +70,29 @@ enum ManifestParserSmokeTests {
             return nil
         }
         return CommandLine.arguments[index + 1]
+    }
+
+    private static func runBoundedResponseProbe(_ baseURL: URL) async throws {
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+
+        for path in ["oversized-known.bin", "oversized-chunked.bin"] {
+            let url = baseURL.appendingPathComponent(path)
+            var request = URLRequest(url: url, timeoutInterval: 10)
+            request.httpMethod = "GET"
+            do {
+                _ = try await SteamContentDirectoryClient.boundedResponse(
+                    for: request,
+                    using: session,
+                    maximumBytes: 1024,
+                    tooLarge: SteamContentDirectoryError.responseTooLarge
+                )
+                preconditionFailure("oversized response was accepted: \(path)")
+            } catch SteamContentDirectoryError.responseTooLarge(let observedBytes) {
+                precondition(observedBytes > 1024, "oversized response did not cross the configured limit")
+            }
+        }
+        print("BOUNDED HTTP response checks succeeded: Content-Length and chunked bodies stopped above 1024 bytes")
     }
 
     @MainActor

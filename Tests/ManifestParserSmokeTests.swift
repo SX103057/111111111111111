@@ -16,7 +16,7 @@ enum ManifestParserSmokeTests {
         try testManifestZIPStoredAndDeflated()
         try testManifestZIPRejectsCorruptCRC()
         try testManifestZIPRejectsMultipleEntries()
-        print("SteamDepotManifestParser, CDN directory/auth query, Steam CM framing/Multi and ZIP archive: 12 smoke tests passed")
+        print("SteamDepotManifestParser, CDN directory/auth query, Steam CM framing/Multi and ZIP archive: 13 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()

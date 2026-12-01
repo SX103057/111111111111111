@@ -174,6 +174,20 @@
 - 未签名 IPA artifact `15456349496` 属于旧提交 `cd202...`（握手等待修正之前），不是当前 HEAD 的 IPA。当前最新 HEAD 的 IPA 需等 run `46586218551` 完成后再获取和检查。
 - 下一步只围绕真实 CM：打开 WebSocket → 匿名 LogonResponse → request code → CDN token → manifest response。任何拒绝必须记录 EResult/HTTP 状态，不绕过授权。即使 manifest 可解析，也仍未代表 chunk 下载已完成。
 
+### 10.2 最新进度补记（2026-12-01 06:20 UTC）
+
+- 当前 main HEAD：`c249a2d0f4ab3c3585da4fc3580cc6b0e34f9bf1`。
+- Actions：<https://github.com/SX103057/111111111111111/actions/runs/46589520852>，结果 success；Xcode generic iOS 构建成功，公开 Steam 样本在线探测完成，unsigned IPA 已上传。
+- 真实样本：AppID/consumerAppID `646570`，PublishedFileID `3677098410`；Steam details 返回 `result=1`、`visibility=0`、`banned=0`、`file_url` 为空、`hcontent_file` 存在。
+- CM 日志确认：WebSocket 打开、ClientHello/匿名 ClientLogon 发送成功，收到 EMsg.Multi，成功解出 LogonResponse，匿名登录被接受；manifest request code 已授权。
+- 真实 CDN manifest HTTP 成功，响应 458 bytes，ZIP magic `504B0304`；单文件 ZIP 解包、SteamPipe manifest 解析成功，1 个文件、1 个 unique chunk，depotID/manifestID 匹配。
+- 真实 chunk CDN 请求成功，返回 4048 bytes；manifest 的 compressedLength=4048、uncompressedLength=4678。数据前缀不是可识别明文格式，推测需要 depot key 解密，但尚未实际解密。
+- 新增官方 `ClientGetDepotDecryptionKey` EMsg 5438/5439 请求。真实匿名 CM 收到 EMsg 5439，Steam 返回 EResult=1，depot ID 匹配，返回 32-byte depot key。key value 没有写入日志或持久化。该结果证明 Steam 在该公开样本上允许匿名会话取得 depot key；不代表其他 depot 均可取得。
+- 当前 smoke test runner 调用了 13 个测试函数；旧输出文字仍显示 12，已在本次文档提交中修正为 13。CI run 46589520852 的日志打印仍是 12，因此修正后的显示数字要等下一轮 CI 确认。
+- Artifact `15458053345`，ZIP 226,599 bytes，创建于 2026-12-01 06:20:20 UTC，到期 2026-12-08 06:20:17 UTC。IPA 已下载检查：`/mnt/data/wdipa-depotkey/WorkshopDownloader-unsigned.ipa`，230,056 bytes，SHA-256 `186c1355a907dc84f8d0d43a4fbb2637281bfd7c2f4dbf4674ea886599de550b`；Bundle ID `com.sx103057.workshopdownloader`，MinimumOSVersion 16.0，UIDeviceFamily 支持 iPhone/iPad，Mach-O arm64，未签名（无 `_CodeSignature`），文件共享与原位打开开启。
+- 当前仍未实现：AES 解密、VZip/VZstd/ZIP chunk 解压、Adler32/文件 SHA-1 校验、按 chunk offset 组装文件、将 UGC 流程接入 App UI。chunk 只完成网络下载，不能说 MOD 文件已下载完成。
+- 下一项最小任务：基于官方 depot key 对刚下载的公开样本 chunk 做 AES 解密并仅输出解密后格式标识/长度；不输出 key。然后再决定 LZMA/Zstd 依赖方案。
+
 ## 11. 每次会话结束前必须更新本文件
 
 更新以下内容：

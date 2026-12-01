@@ -6,11 +6,11 @@
 
 当前版本已建立可由 Xcode 构建的 iOS App、SwiftUI 界面、Steam 公开条目详情查询，以及对 Steam 返回 `file_url` 的基本下载支持。
 
-**当前仍不是完整工坊浏览器。** 需要用户输入 AppID 和 PublishedFileID；仅当 Steam 返回可用的 `file_url` 时，现有 UI 才能走基本直链下载。`hcontent_file` 的 UGC 路径正在接入：匿名 CM、manifest request code、CDN auth token 的代码已经加入，但真实匿名 CM 连接尚未验证成功；chunk 下载/解压/校验、关键词搜索、分页、下载队列和补给站接入仍未完成。
+**当前仍不是完整工坊浏览器。** 现有 UI 仍以手动输入 AppID 和 PublishedFileID 为主，只有 `file_url` 路径已接入基本下载。`hcontent_file` 的底层匿名 CM、manifest request code、CDN token、manifest、chunk 和 depot key 已对一个公开样本完成真实在线验证；chunk 解密/解压/校验/组装尚未完成，UI 也尚未接入这条完整 UGC 流程。关键词搜索、分页、下载队列和补给站接入仍未完成。
 
 Steam 内容服务器目录查询已经通过真实在线探测：GitHub Actions 于 2026-12-01 对 appID 570、cellID 0 请求目录，成功解码并筛选出 11 个服务器，类型均为 `SteamCache`，HTTPS 支持均为 `mandatory`。11 项 smoke tests 也通过（截至提交 `cd202...`），覆盖目录 JSON 字段、AppID/代理/服务器类型过滤、负载排序、HTTPS 选择、Steam CM packet framing/匿名登录字段、manifest parser 和 ZIP 解包。**这只验证了目录 API，不代表任何 manifest URL 可访问，也不代表 UGC 文件可下载。**
 
-当前已加入 CDN manifest 候选请求、单文件 ZIP 解包、Depot Manifest 解析、匿名 CM 登录与 manifest/CDN token 请求代码；但真实 CM 握手尚未验证（上一轮在线探测报 `Socket is not connected`），真实 Steam manifest 响应格式和 chunk 下载也仍未验证。补给站 API 的请求路径、参数、响应结构和使用限制需要先依据可验证资料确认，不能把 APK 中发现的历史接口地址直接当作稳定的公开 API。
+当前已加入 CDN manifest/chunk 请求、单文件 ZIP 解包、Depot Manifest 解析、匿名 CM、manifest request code/CDN token 和 depot key 请求。真实样本已经验证 manifest、chunk 与 32-byte depot key 获取；chunk AES 解密和后续解压校验仍未实现。补给站 API 的请求路径、参数、响应结构和使用限制需要先依据可验证资料确认，不能把 APK 中发现的历史接口地址直接当作稳定的公开 API。
 
 ## 当前设计方向
 
@@ -64,11 +64,10 @@ xcodebuild \
 
 ## 后续工作顺序
 
-1. 用可公开访问的 hcontent_file 样本完成匿名 Steam CM WebSocket 握手、LogonResponse 和 session ID 验证。
-2. 真实调用 manifest request code 与 CDN auth token，再测试 CDN manifest 响应；遇到 EResult/HTTP 401/403 必须准确停止，不绕过限制。
-3. 确认真实 manifest 内容包装格式与 ZIP/manifest 解析。
-4. 实现 VZip / VZstd / ZIP chunk 处理、校验和安全文件组装。
-5. 用公开样本完成真实 UGC 端到端验证。
+1. 实现 Steam depot key 的 AES 解密，并用真实公开样本验证解密后的 chunk magic。
+2. 实现 VZip/VZstd/ZIP 解压、原始长度和 Adler32 校验。
+3. 按 manifest offset 组装文件并验证 SHA-1。
+4. 将 UGC 下载链路接入 App UI，完成公开样本端到端下载。
 5. 实现 Steam Community 公开工坊列表、关键词搜索、分页和版本详情。
 6. 核实补给站接口的公开文档、许可、访问限制及响应结构，再决定是否接入。
 7. 实现下载队列、进度、断点续传（确认服务端支持后）、校验与 ZIP 解压。

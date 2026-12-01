@@ -80,7 +80,9 @@ flowchart TD
 - 按请求 Job ID 匹配 service-method response；
 - 收到 EResult 拒绝、超时、关闭时返回明确错误。
 
-当前代码已加入第一阶段匿名模式：SteamCMProtocol.swift 负责 Protobuf/packet framing，SteamCMAnonymousClient.swift 获取 WebSocket CM 节点、等待连接打开、发送 ClientHello/匿名 Logon、解析 LogonResponse、按 Job ID 匹配 service response，并请求 manifest request code 与 CDN auth token。请求中不包含用户名、密码、Steam Guard、refresh token 或 Cookie；也不发送硬件 machine ID。
+当前代码已加入匿名 CM：获取 WebSocket 节点、等待连接打开、发送 ClientHello/匿名 Logon、处理 EMsg.Multi/gzip、解析 LogonResponse、heartbeat、按 Job ID 匹配响应，并调用 manifest request code、CDN auth token 和 depot decryption key 请求。匿名请求不包含 Steam 用户密码、Steam Guard、refresh token 或 Cookie；机器标识是固定演示值，不读取设备硬件 ID。
+
+**真实在线验证（2026-12-01）：** Actions run `46589060114` 证明公开样本匿名 Logon 被接受、manifest request code 获批、CDN manifest 成功下载并解析、chunk 下载成功。后续 run `46589520852` 又确认 EMsg 5439 返回成功，depot key 长度 32 bytes。key 不写日志。以上仅针对样本 `646570 / 3677098410`，不能外推到其他 depot。
 
 **在线状态必须单独看：** 最新已完成 run 46585510583 中，Xcode build 与 11 项 smoke tests 通过，但真实 CM 探测 3 分钟后报 `Socket is not connected`。随后代码增加 didOpen 回调等待、15 秒连接/接收超时和 session cleanup；这些修正对应当前 main HEAD 766484b6f8f26f5e67dfdad31b87f838cb3c9bcb，其 CI run 46586218551 在本次文档更新时仍在执行。匿名登录与授权码仍未被认定为在线成功。
 
@@ -124,10 +126,6 @@ Depot Manifest 由带 magic 与长度前缀的 section 组成：
 - 提供安全相对路径校验函数。
 
 **它没有实现：**
-- manifest HTTP 下载；
-- CM 握手或授权；
-- CDN auth token；
-- depot key；
 - AES 文件名解密；
 - AES chunk 解密；
 - VZip / VZstd / ZIP 解压；
@@ -146,9 +144,11 @@ Steam manifest 响应在进入 depot manifest parser 前可能有 ZIP 容器包�
 - 不把 ZIP 内部路径写入文件系统，提取结果仅保留在内存；
 - 解包后再交给 depot manifest container parser，并核对 depot ID 与 manifest ID。
 
-当前测试使用本地合成 ZIP fixture，不代表已验证真实 Steam CDN 的 manifest 响应格式；必须用公开可访问样本确认后，才能宣称这一层适配了真实 CDN。
+除本地合成 ZIP fixture 外，真实公开样本 `646570 / 3677098410` 已返回 458-byte ZIP manifest；当前解包器成功提取并解析为 1 个文件、1 个 unique chunk，且 depot/manifest ID 匹配。
 
 ## 7. Chunk 处理要求
+
+**当前真实样本结果：** 已下载一个 4048-byte chunk，manifest 预期解压长度 4678 bytes；通过 EMsg 5438/5439 的官方请求已获得匹配 depot 的 32-byte key。chunk 数据仍未解密，故尚未确认压缩格式或完成内容校验。
 
 参考上游实现和 SteamPipe 格式，可能遇到：
 - 已解压原始数据；

@@ -236,3 +236,50 @@ SteamKit 项目文件声明其许可证为 LGPL-2.1-only。当前项目没有复
 - The two VZip tests use a synthetic raw LZMA1 fixture generated with a known LZMA1 configuration. They prove this decoder path can decode that fixture and reject wrong output length, CRC corruption, and invalid properties. They do not prove that a real Steam VZip chunk has been decoded.
 - The live Steam sample still returned a VZstd chunk, not VZip: encrypted chunk 4048 bytes, decrypted VZstd container 4030 bytes, decompressed output 4678 bytes, manifest Adler32 7FAA0C8E. The VZip decoder has not yet been tested against a real Steam payload.
 - Delta formats VZd and VSZd, ZIP chunks, and complete multi-chunk Workshop file download remain unsupported/unverified.
+
+## 12. Workshop AppID / DepotID mapping and PICS AppInfo（2026-12-01）
+
+### Why this matters
+
+The PublishedFile details response exposes `consumer_app_id` and `hcontent_file`. The latter is the manifest identifier; it is not itself a depot ID. The current sample happened to work with `appID = depotID = consumer_app_id`, but that is not sufficient evidence that every game's Workshop depot uses that same ID.
+
+SteamRE/DepotDownloader's public UGC path reads the app's `depots.workshopdepot` value. If this value is nonzero, it uses that value as the depot ID for the Workshop manifest; otherwise it retains the requested default depot ID. See the upstream logic in [ContentDownloader.cs](https://github.com/SteamRE/DepotDownloader/blob/master/DepotDownloader/ContentDownloader.cs). This project treats that source as protocol research, not copied implementation.
+
+### PICS AppInfo retrieval is a separate CM protocol path
+
+The existing anonymous CM code currently implements:
+- `ContentServerDirectory.GetManifestRequestCode#1`
+- `ContentServerDirectory.GetCDNAuthToken#1`
+- `ClientGetDepotDecryptionKey`
+
+It does **not** currently implement Steam PICS AppInfo. PICS is not another ContentServerDirectory service method. The relevant CM message IDs are:
+- `ClientPICSProductInfoRequest` / response: 8903 / 8904
+- `ClientPICSAccessTokenRequest` / response: 8905 / 8906
+
+The product-info request contains repeated app entries (appid, access_token, deprecated only_public flag). Its response can contain repeated app-info entries, unknown app IDs, and `response_pending`; the client must continue receiving matching response packets until the server says the response is complete. An app-info entry exposes appid, change number, missing-token flag, SHA, inline buffer and size.
+
+PICS access-token requests have repeated app IDs. The response contains app access-token entries and denied app IDs. If a product-info response says `missing_token`, the client must request a token and retry only using a token the server actually returned; it must never fabricate a token or treat an unknown/denied app as public metadata.
+
+The inline AppInfo buffer is NUL-terminated text KeyValues (VDF), not JSON and not the binary depot manifest. A safe parser must bound input bytes, nesting depth and node count; support quoted/unquoted tokens, escapes, braces and comments; reject malformed/truncated values; and read only the nested `depots.workshopdepot` integer needed for mapping. It must not search the entire text for a matching number, because other depot IDs may appear in unrelated fields.
+
+Protocol references used for this investigation:
+- [SteamKit SteamApps PICSGetProductInfo API](https://github.com/SteamRE/SteamKit/blob/master/SteamKit2/SteamKit2/Steam/Handlers/SteamApps/SteamApps.cs)
+- [PICS protobuf request/response definitions](https://docs.rs/steam-protobuf/latest/src/steam_protobuf/protobufs/steammessages_clientserver_appinfo.rs.html)
+- [Independent Steam manifest protocol notes](https://github.com/pixl27/steammanifest/blob/main/re/PROTOCOL.md)
+
+### Required mapping behavior before broad compatibility claims
+
+1. Keep `consumer_app_id` as the app context passed to Steam CM methods.
+2. Resolve `workshopdepot` from public AppInfo when it is available and parseable.
+3. Use the resolved Workshop depot ID for manifest request code, manifest fetch, depot key and chunk requests.
+4. If the app reports `workshopdepot = 0` or omits it in an otherwise valid AppInfo response, use the documented default `consumer_app_id` mapping.
+5. If AppInfo is unavailable, malformed, token-denied or unresolved, do not claim the mapping is proven. The existing consumerAppID-as-depot fallback is currently validated only by the single public sample `646570 / 3677098410`.
+6. Always verify the returned manifest's embedded depot ID equals the selected depot ID before downloading chunks. A mismatch is a hard error, not a reason to try guessed IDs.
+
+### Current implementation status
+
+- Current UI passes `consumerAppID` as both `appID` and `depotID`.
+- The known public sample succeeds with that mapping, but other apps have not been validated.
+- PICS AppInfo retrieval, PICS token requests, multipart response handling and a bounded KeyValues parser are not implemented.
+- Next engineering task for this area: implement/test the PICS flow separately, prove it with a harmless public AppInfo fixture and one public app metadata probe, then wire the resolved depot ID into the existing already-separated `appID`/`depotID` arguments.
+

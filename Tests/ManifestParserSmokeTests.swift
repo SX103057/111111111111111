@@ -808,7 +808,13 @@ enum ManifestParserSmokeTests {
                         print("LIVE MANIFEST parsed but depot/manifest identifiers did not match")
                         return
                     }
-                    print("LIVE MANIFEST parse succeeded: files=\(parsedManifest.files.count), uniqueChunks=\(parsedManifest.uniqueChunks.count), zipWrapped=\(zipWrapped)")
+                    print("LIVE MANIFEST parse succeeded: files=\(parsedManifest.files.count), uniqueChunks=\(parsedManifest.uniqueChunks.count), zipWrapped=\(zipWrapped), filenamesEncrypted=\(parsedManifest.filenamesEncrypted)")
+                    if let firstFile = parsedManifest.files.first, parsedManifest.filenamesEncrypted {
+                        let nameBytes = Data(firstFile.path.utf8)
+                        let decodedName = Data(base64Encoded: firstFile.path.filter { !$0.isWhitespace })
+                        let prefix = nameBytes.prefix(24).map { String(format: "%02X", $0) }.joined()
+                        print("LIVE MANIFEST filename diagnostic: utf8Bytes=\(nameBytes.count), base64DecodedBytes=\(decodedName?.count ?? 0), prefixHex=\(prefix)")
+                    }
 
                     if let firstChunk = parsedManifest.uniqueChunks.first {
                         do {

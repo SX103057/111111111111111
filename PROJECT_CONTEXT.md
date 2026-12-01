@@ -326,3 +326,13 @@
 - 新 CI run：<https://github.com/SX103057/111111111111111/actions/runs/46597243821>，对应当前代码提交。记录时 Xcode generic iOS build 已成功，Homebrew Zstandard 安装步骤仍在执行；smoke tests、在线 probes 和 IPA packaging 尚未开始。
 - 下一步：等待 run \`46597243821\` 完成。若失败，优先读取 Xcode/clang/Swift 编译器的具体错误；若测试失败，确认 VZip fixture 的 LZMA properties、输出长度、CRC32 与 Adler32 期望值。只有 20 项测试通过后，才可称本地 VZip fixture 解码已验证；仍需真实 Steam VZip chunk 验证。
 - 仍未实现：VZd/VSZd delta；ZIP chunk处理；网络chunk下载与解密/解压全流程调度；把 chunk processor 和 assembler 接入真实文件下载；安全落盘/原子写入；用户界面入口；完整 Workshop 文件端到端验证。
+
+
+### 10.16 VZip synthetic fixture and online pipeline CI success（2026-12-01 07:20 UTC）
+
+- Code HEAD 1b9a2623453d2ae4c4da08c031b40ec1352ed135 对应 Actions run 46597243821，结果 success。Xcode Release generic iOS build 成功；20 项 smoke tests 通过；live Steam directory probe 成功；匿名 CM Logon 成功；manifest request code granted；authenticated manifest fetch 成功（458 bytes ZIP）；manifest parse 成功（1 file / 1 unique chunk）；chunk fetch 成功（4048 bytes）；depot key 请求成功（32 bytes，key 未输出）；AES 解密为 VZstd 成功；VZstd 解压、长度、CRC32、manifest Adler32 校验成功（4678 bytes，Adler32 7FAA0C8E）；unsigned IPA 打包和上传成功。
+- VZip/LZMA 新增两项 smoke tests 使用合成 raw LZMA1 fixture（52-byte 明文），成功解码并核对 zero-seeded Adler32；同时拒绝错误长度、CRC32 损坏与非法 LZMA properties。这是合成 fixture 验证，不是真实 Steam VZip chunk 验证。
+- 最新 unsigned IPA artifact：ID 15461349558，链接 https://github.com/SX103057/111111111111111/actions/runs/46597243821/artifacts/15461349558，artifact ZIP 427,243 bytes，SHA-256 af7892f4cf7e245224e80a9821a26fb1436ccb4ec2c91188f15917388f8fb0d8，有效期至 2026-12-08T07:19:47Z。这是 unsigned IPA，仍需用户自行签名安装。
+- 最新代码提交仍为 1b9a2623453d2ae4c4da08c031b40ec1352ed135；其后仅有本次协议文档和上下文文档更新，不触发 CI。
+- 不能据此声称完整 Steam Workshop 文件下载已完成。当前 VZip processor 尚未接入真实 chunk 下载流程；真实在线样本返回的是 VZstd，不是 VZip。VZd/VSZd delta、ZIP chunks、chunk 下载队列、文件组装器接入、完整文件安全落盘、UI入口和完整多文件/多chunk端到端验证仍未完成。
+- 下一项最小任务：将 chunk processor（raw/VZip/VZstd/ZIP）统一成可测试入口，接入已验证的 chunk AES 解密与 manifest checksum；再将其与 assembler 串联，先做单文件单chunk真实样本完整文件输出及 SHA-1 验证。必须保留对未知/不支持格式的明确失败，不可静默保存损坏文件。

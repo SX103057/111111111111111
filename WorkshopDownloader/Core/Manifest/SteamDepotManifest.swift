@@ -132,11 +132,23 @@ enum SteamDepotFilenameCryptor {
     static func decrypt(_ encryptedName: String, depotKey: Data) throws -> String {
         guard depotKey.count == kCCKeySizeAES256,
               !encryptedName.isEmpty,
-              encryptedName.utf8.count <= maximumEncryptedNameBytes,
-              let encryptedBytes = Data(base64Encoded: encryptedName),
-              encryptedBytes.count >= 32,
+              encryptedName.utf8.count <= maximumEncryptedNameBytes else {
+            throw SteamDepotManifestError.invalidFile("encrypted filename or depot key exceeds allowed bounds")
+        }
+
+        let compactBase64 = encryptedName.filter { !$0.isWhitespace }
+        guard compactBase64.unicodeScalars.allSatisfy({ scalar in
+            let value = scalar.value
+            return (value >= 65 && value <= 90)
+                || (value >= 97 && value <= 122)
+                || (value >= 48 && value <= 57)
+                || value == 43 || value == 47 || value == 61
+        }), let encryptedBytes = Data(base64Encoded: compactBase64) else {
+            throw SteamDepotManifestError.invalidFile("encrypted filename is not standard Base64")
+        }
+        guard encryptedBytes.count >= 32,
               (encryptedBytes.count - kCCBlockSizeAES128).isMultiple(of: kCCBlockSizeAES128) else {
-            throw SteamDepotManifestError.invalidFile("encrypted filename has invalid Base64 or AES framing")
+            throw SteamDepotManifestError.invalidFile("encrypted filename has invalid AES block framing")
         }
 
         let clear = try SteamDepotChunkProcessor.decryptAES256CBCWithEncryptedIV(

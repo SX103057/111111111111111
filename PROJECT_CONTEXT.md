@@ -81,7 +81,8 @@
 - \`WorkshopSource\` 与 \`WorkshopRepository\` 已建立数据源抽象。
 - 补给站适配器仍为未配置占位，不应显示成“已接入”。
 - Steam 返回 \`hcontent_file\` 时，界面可识别它是 UGC manifest 路径，但完整 SteamPipe 下载仍未完成。
-- Depot manifest 解析器本次新增；它只解析容器与必要的 Protobuf 字段，不负责下载、认证、解密、解压或组装。
+- Depot manifest 解析器已加入并通过 3 个合成样例 smoke tests；它只解析容器与必要的 Protobuf 字段，不负责下载、认证、解密、解压或组装。
+- Steam 内容服务器目录查询和 CDN manifest 候选请求层已加入；当前尝试的是不带 request code 的公开路径，遇到 HTTP 401/403 会明确报授权要求，不会绕过限制。尚未实现匿名 CM、request code、CDN token、ZIP manifest 解包或 chunk 下载。
 - GitHub Actions 曾对前一版 Xcode 工程构建成功并上传未签名 IPA；每次新增代码后必须重新检查新的 Actions 结果。不要把历史构建结果当成当前代码的构建结果。
 
 ## 6. Steam UGC 下载的已知真实流程
@@ -138,7 +139,17 @@
 9. 完成下载队列、取消、暂停策略、断点续传、ZIP 解压、导出与文件管理。
 10. 在真实 iPad 与用户实际网络环境做最终验收。
 
-## 10. 每次会话结束前必须更新本文件
+## 10. 最近一次验证快照（2026-12-01）
+
+- 当前 main HEAD（本次内容目录代码提交之前的已验证基线）：`29b9e63d142c858b4c32c0ac7d7bdbb2a7e55c91`。
+- 最近一次成功 Actions：<https://github.com/SX103057/111111111111111/actions/runs/46579989172>。
+- 结果：Xcode 构建成功、3 个 manifest parser smoke tests 通过、未签名 IPA 打包与上传成功。
+- Artifact：`15454795937`，`WorkshopDownloader-unsigned-IPA`，113,811 bytes（artifact ZIP），到期时间 2026-12-08 05:02:15 UTC。
+- 该次 IPA 的 App Bundle ID：`com.sx103057.workshopdownloader`；最低系统 iOS 16.0；支持 iPhone/iPad；可执行架构 arm64；未签名。
+- 构建日志中的 `AppIntents` metadata skipped 警告是因为 App 未使用 AppIntents.framework，不影响本次成功构建。
+- Parser smoke tests 使用合成的 manifest 容器，不是 Steam 真实下载样本；不能声称已完成 UGC 网络下载。
+
+## 11. 每次会话结束前必须更新本文件
 
 更新以下内容：
 - 当前代码已经实现什么；

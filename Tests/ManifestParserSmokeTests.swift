@@ -6,7 +6,8 @@ enum ManifestParserSmokeTests {
         try testValidManifestAndUnknownFields()
         try testUnsafePathsAreRejected()
         try testTruncatedManifestIsRejected()
-        print("SteamDepotManifestParser: 3 smoke tests passed")
+        try testCDNManifestCandidateURLs()
+        print("SteamDepotManifestParser and CDN URL builder: 4 smoke tests passed")
     }
 
     private static func testValidManifestAndUnknownFields() throws {
@@ -90,6 +91,38 @@ enum ManifestParserSmokeTests {
         }
 
         precondition(chunkID.count == 20)
+    }
+
+
+    private static func testCDNManifestCandidateURLs() throws {
+        let server = SteamCDNServer(
+            type: "CDN",
+            sourceID: 1,
+            cellID: 0,
+            host: "cache.example.invalid",
+            vHost: "cache.example.invalid",
+            weightedLoad: 0.2,
+            httpsSupport: "optional",
+            allowedAppIDs: [123]
+        )
+        let urls = SteamContentDirectoryClient.manifestCandidateURLs(
+            server: server,
+            depotID: 456,
+            manifestID: 789,
+            requestCode: 999
+        )
+        precondition(urls.count == 2)
+        precondition(urls[0].absoluteString == "https://cache.example.invalid/depot/456/manifest/789/5/999")
+        precondition(urls[1].absoluteString == "http://cache.example.invalid/depot/456/manifest/789/5/999")
+
+        let appLimitedServer = SteamCDNServer(
+            type: "CDN",
+            host: "other.example.invalid",
+            vHost: "other.example.invalid",
+            httpsSupport: "mandatory",
+            allowedAppIDs: [999]
+        )
+        precondition(!appLimitedServer.supports(appID: 123))
     }
 
     private static func testTruncatedManifestIsRejected() throws {

@@ -3,6 +3,11 @@ name: iOS Build
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "README.md"
+      - "PROJECT_CONTEXT.md"
+      - "THIRD_PARTY_NOTICES.md"
+      - "docs/**"
   workflow_dispatch:
 
 concurrency:
@@ -40,6 +45,7 @@ jobs:
           set -euo pipefail
           swiftc -parse-as-library \
             WorkshopDownloader/Core/Manifest/SteamDepotManifest.swift \
+            WorkshopDownloader/Sources/Steam/SteamContentDirectoryClient.swift \
             Tests/ManifestParserSmokeTests.swift \
             -o "$RUNNER_TEMP/manifest-parser-tests"
           "$RUNNER_TEMP/manifest-parser-tests"

@@ -1,0 +1,281 @@
+import Foundation
+
+struct SteamCDNServer: Decodable, Hashable {
+    let type: String
+    let sourceID: Int
+    let cellID: Int
+    let host: String
+    let vHost: String
+    let weightedLoad: Double
+    let httpsSupport: String
+    let allowedAppIDs: [UInt32]
+    let useAsProxy: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case type
+        case sourceID = "source_id"
+        case cellID = "cell_id"
+        case host
+        case vHost = "vhost"
+        case weightedLoad = "weighted_load"
+        case httpsSupport = "https_support"
+        case allowedAppIDs = "allowed_app_ids"
+        case useAsProxy = "use_as_proxy"
+    }
+
+    init(
+        type: String,
+        sourceID: Int = 0,
+        cellID: Int = 0,
+        host: String,
+        vHost: String,
+        weightedLoad: Double = 0,
+        httpsSupport: String = "",
+        allowedAppIDs: [UInt32] = [],
+        useAsProxy: Bool = false
+    ) {
+        self.type = type
+        self.sourceID = sourceID
+        self.cellID = cellID
+        self.host = host
+        self.vHost = vHost
+        self.weightedLoad = weightedLoad
+        self.httpsSupport = httpsSupport
+        self.allowedAppIDs = allowedAppIDs
+        self.useAsProxy = useAsProxy
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        type = try values.decodeIfPresent(String.self, forKey: .type) ?? ""
+        sourceID = try values.decodeIfPresent(Int.self, forKey: .sourceID) ?? 0
+        cellID = try values.decodeIfPresent(Int.self, forKey: .cellID) ?? 0
+        host = try values.decodeIfPresent(String.self, forKey: .host) ?? ""
+        vHost = try values.decodeIfPresent(String.self, forKey: .vHost) ?? host
+        weightedLoad = try values.decodeIfPresent(Double.self, forKey: .weightedLoad) ?? 0
+        httpsSupport = try values.decodeIfPresent(String.self, forKey: .httpsSupport) ?? ""
+        allowedAppIDs = try values.decodeIfPresent([UInt32].self, forKey: .allowedAppIDs) ?? []
+        useAsProxy = try values.decodeIfPresent(Bool.self, forKey: .useAsProxy) ?? false
+    }
+
+    func supports(appID: UInt32) -> Bool {
+        allowedAppIDs.isEmpty || allowedAppIDs.contains(appID)
+    }
+
+    var directRequestEndpoints: [(scheme: String, port: Int)] {
+        switch httpsSupport.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "mandatory":
+            return [("https", 443)]
+        case "optional":
+            return [("https", 443), ("http", 80)]
+        default:
+            return [("http", 80)]
+        }
+    }
+}
+
+private struct SteamContentServerDirectoryEnvelope: Decodable {
+    let response: SteamContentServerDirectoryResponse
+}
+
+private struct SteamContentServerDirectoryResponse: Decodable {
+    let servers: [SteamCDNServer]
+}
+
+enum SteamContentDirectoryError: LocalizedError {
+    case invalidRequest
+    case invalidResponse
+    case httpStatus(Int)
+    case noContentServers
+    case manifestAuthorizationRequired
+    case responseTooLarge(Int)
+    case requestFailed(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidRequest:
+            return "无法生成 Steam 内容服务器目录请求。"
+        case .invalidResponse:
+            return "Steam 内容服务器目录响应格式无效。"
+        case .httpStatus(let status):
+            return "Steam 内容服务器返回 HTTP 状态码：\(status)。"
+        case .noContentServers:
+            return "Steam 没有返回适用于该 AppID 的直连 CDN 服务器。"
+        case .manifestAuthorizationRequired:
+            return "Steam CDN 拒绝了公开 manifest 请求（HTTP 401/403）；需要有效的 Steam 授权信息，当前版本不会绕过此限制。"
+        case .responseTooLarge(let size):
+            return "Steam manifest 响应超过大小限制：\(size) bytes。"
+        case .requestFailed(let detail):
+            return "Steam 内容请求失败：\(detail)"
+        }
+    }
+}
+
+/// Queries Steam's public SteamPipe content-server directory and constructs
+/// candidate URLs for public manifest retrieval.
+///
+/// This first-stage client intentionally does not:
+/// - establish a Steam CM session;
+/// - request a manifest request code or CDN auth token;
+/// - rewrite proxy CDN paths;
+/// - unzip or parse the returned manifest payload.
+///
+/// A 401/403 is surfaced as an authorization requirement, not bypassed.
+struct SteamContentDirectoryClient {
+    private let session: URLSession
+    private let directoryURL = URL(string: "https://api.steampowered.com/IContentServerDirectoryService/GetServersForSteamPipe/v1/")!
+    private let maximumManifestBytes: Int
+
+    init(
+        session: URLSession = .shared,
+        maximumManifestBytes: Int = 64 * 1024 * 1024
+    ) {
+        self.session = session
+        self.maximumManifestBytes = max(1, maximumManifestBytes)
+    }
+
+    func loadServers(
+        for appID: UInt32,
+        cellID: UInt32 = 0,
+        maximumServers: UInt32 = 20
+    ) async throws -> [SteamCDNServer] {
+        var components = URLComponents(url: directoryURL, resolvingAgainstBaseURL: false)
+        components?.queryItems = [
+            URLQueryItem(name: "cell_id", value: String(cellID)),
+            URLQueryItem(name: "max_servers", value: String(maximumServers))
+        ]
+        guard let url = components?.url else {
+            throw SteamContentDirectoryError.invalidRequest
+        }
+
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+
+        let (data, response) = try await session.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw SteamContentDirectoryError.invalidResponse
+        }
+        guard (200..<300).contains(httpResponse.statusCode) else {
+            throw SteamContentDirectoryError.httpStatus(httpResponse.statusCode)
+        }
+
+        let decoded: SteamContentServerDirectoryEnvelope
+        do {
+            decoded = try JSONDecoder().decode(SteamContentServerDirectoryEnvelope.self, from: data)
+        } catch {
+            throw SteamContentDirectoryError.invalidResponse
+        }
+
+        let filtered = decoded.response.servers
+            .filter { server in
+                let supportedType = server.type == "CDN" || server.type == "SteamCache"
+                return supportedType
+                    && !server.useAsProxy
+                    && !server.vHost.isEmpty
+                    && server.supports(appID: appID)
+            }
+            .sorted { left, right in
+                if left.weightedLoad == right.weightedLoad {
+                    return left.vHost < right.vHost
+                }
+                return left.weightedLoad < right.weightedLoad
+            }
+
+        var seenHosts = Set<String>()
+        let unique = filtered.filter { seenHosts.insert($0.vHost.lowercased()).inserted }
+        guard !unique.isEmpty else {
+            throw SteamContentDirectoryError.noContentServers
+        }
+        return Array(unique.prefix(Int(maximumServers)))
+    }
+
+    func downloadManifestPayload(
+        appID: UInt32,
+        depotID: UInt32,
+        manifestID: UInt64,
+        requestCode: UInt64? = nil
+    ) async throws -> Data {
+        let servers = try await loadServers(for: appID)
+        var sawAuthorizationFailure = false
+        var lastHTTPStatus: Int?
+        var lastTransportError: Error?
+
+        for server in servers {
+            let urls = Self.manifestCandidateURLs(
+                server: server,
+                depotID: depotID,
+                manifestID: manifestID,
+                requestCode: requestCode
+            )
+
+            for url in urls {
+                var request = URLRequest(
+                    url: url,
+                    cachePolicy: .reloadIgnoringLocalCacheData,
+                    timeoutInterval: 25
+                )
+                request.httpMethod = "GET"
+                request.setValue("application/octet-stream", forHTTPHeaderField: "Accept")
+
+                do {
+                    let (data, response) = try await session.data(for: request)
+                    guard let httpResponse = response as? HTTPURLResponse else {
+                        throw SteamContentDirectoryError.invalidResponse
+                    }
+
+                    if (200..<300).contains(httpResponse.statusCode) {
+                        guard data.count <= maximumManifestBytes else {
+                            throw SteamContentDirectoryError.responseTooLarge(data.count)
+                        }
+                        return data
+                    }
+
+                    if httpResponse.statusCode == 401 || httpResponse.statusCode == 403 {
+                        sawAuthorizationFailure = true
+                    } else {
+                        lastHTTPStatus = httpResponse.statusCode
+                    }
+                } catch let error as SteamContentDirectoryError {
+                    throw error
+                } catch {
+                    lastTransportError = error
+                }
+            }
+        }
+
+        if sawAuthorizationFailure {
+            throw SteamContentDirectoryError.manifestAuthorizationRequired
+        }
+        if let lastHTTPStatus {
+            throw SteamContentDirectoryError.httpStatus(lastHTTPStatus)
+        }
+        throw SteamContentDirectoryError.requestFailed(
+            lastTransportError?.localizedDescription ?? "所有 CDN 候选服务器均未响应。"
+        )
+    }
+
+    static func manifestCandidateURLs(
+        server: SteamCDNServer,
+        depotID: UInt32,
+        manifestID: UInt64,
+        requestCode: UInt64? = nil
+    ) -> [URL] {
+        let suffix: String
+        if let requestCode, requestCode > 0 {
+            suffix = "/\(requestCode)"
+        } else {
+            suffix = ""
+        }
+
+        let path = "/depot/\(depotID)/manifest/\(manifestID)/5\(suffix)"
+        return server.directRequestEndpoints.compactMap { endpoint in
+            var components = URLComponents()
+            components.scheme = endpoint.scheme
+            components.host = server.vHost
+            components.port = endpoint.port
+            components.path = path
+            return components.url
+        }
+    }
+}

@@ -379,3 +379,8 @@ Actions run 127 (2026-12-02 UTC) passed the generic iOS arm64 Release build, all
 The aggregate output-budget acceptance/rejection assertions are included in the disk-backed writer smoke test. The downloader now rejects a manifest whose aggregate regular-file output exceeds 512 MiB by default, before fetching chunks; individual files remain capped at 256 MiB.
 
 Unsigned IPA artifact: `15544319030` (550,612 bytes; uploaded archive SHA-256 `8727ae3af686209e596e75f41612b9ee2f1ebe7eea5c60c8419d8ef574a35a8d`). It is not signed or physically installed. The live UGC test is one public sample, not broad compatibility proof.
+
+
+## Follow-up — bound Steam metadata API responses (CI pending)
+
+The Steam CM directory response is now capped at 512 KiB and the GetPublishedFileDetails response at 2 MiB. Both share the incremental bounded-response reader already used for CDN directory, manifest and chunk traffic; known oversized Content-Length responses are rejected early and chunked/unknown-length responses stop once the cap is crossed. The local HTTP integration probe now exercises all three error types against both oversized fixture styles. This code is committed, but its Actions run 133 (`46758810053`) is still pending and must pass before it is considered validated.

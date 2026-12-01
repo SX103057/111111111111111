@@ -88,7 +88,9 @@ enum SteamContentDirectoryError: LocalizedError {
     case httpStatus(Int)
     case noContentServers
     case manifestAuthorizationRequired
+    case chunkAuthorizationRequired
     case responseTooLarge(Int)
+    case chunkResponseTooLarge(Int)
     case requestFailed(String)
 
     var errorDescription: String? {
@@ -103,8 +105,12 @@ enum SteamContentDirectoryError: LocalizedError {
             return "Steam 没有返回适用于该 AppID 的直连 CDN 服务器。"
         case .manifestAuthorizationRequired:
             return "Steam CDN 拒绝了公开 manifest 请求（HTTP 401/403）；需要有效的 Steam 授权信息，当前版本不会绕过此限制。"
+        case .chunkAuthorizationRequired:
+            return "Steam CDN 拒绝了 chunk 请求（HTTP 401/403）；当前没有可用的官方 CDN 授权信息。"
         case .responseTooLarge(let size):
             return "Steam manifest 响应超过大小限制：\(size) bytes。"
+        case .chunkResponseTooLarge(let size):
+            return "Steam chunk 响应超过大小限制：\(size) bytes。"
         case .requestFailed(let detail):
             return "Steam 内容请求失败：\(detail)"
         }
@@ -353,6 +359,131 @@ struct SteamContentDirectoryClient {
         )
     }
 
+    /// Downloads one SteamPipe chunk. A CDN auth token is requested only after
+    /// the server returns 401/403 and only through the supplied official CM provider.
+    func downloadChunkPayload(
+        appID: UInt32,
+        depotID: UInt32,
+        chunkIDHex: String,
+        cdnAuthTokenProvider: ((String) async throws -> String)? = nil,
+        maximumChunkBytes: Int = 64 * 1024 * 1024
+    ) async throws -> Data {
+        guard maximumChunkBytes > 0,
+              chunkIDHex.count == 40,
+              chunkIDHex.allSatisfy({ $0.isHexDigit }) else {
+            throw SteamContentDirectoryError.invalidRequest
+        }
+
+        let servers = try await loadServers(for: appID)
+        var sawAuthorizationFailure = false
+        var lastHTTPStatus: Int?
+        var lastTransportError: Error?
+        var lastAuthProviderError: Error?
+
+        for server in servers {
+            var authTokenRequested = false
+            for url in Self.chunkCandidateURLs(
+                server: server,
+                depotID: depotID,
+                chunkIDHex: chunkIDHex
+            ) {
+                do {
+                    let (data, response) = try await session.data(for: Self.resourceRequest(url))
+                    guard let http = response as? HTTPURLResponse else {
+                        throw SteamContentDirectoryError.invalidResponse
+                    }
+                    if (200..<300).contains(http.statusCode) {
+                        guard data.count <= maximumChunkBytes else {
+                            throw SteamContentDirectoryError.chunkResponseTooLarge(data.count)
+                        }
+                        return data
+                    }
+                    guard http.statusCode == 401 || http.statusCode == 403 else {
+                        lastHTTPStatus = http.statusCode
+                        continue
+                    }
+
+                    sawAuthorizationFailure = true
+                    guard !authTokenRequested, let cdnAuthTokenProvider else {
+                        continue
+                    }
+                    authTokenRequested = true
+
+                    do {
+                        let query = try await cdnAuthTokenProvider(server.host)
+                        let authenticatedURLs = Self.chunkCandidateURLs(
+                            server: server,
+                            depotID: depotID,
+                            chunkIDHex: chunkIDHex,
+                            authQuery: query
+                        )
+                        guard authenticatedURLs.contains(where: { $0.query != nil }) else {
+                            throw SteamContentDirectoryError.invalidRequest
+                        }
+
+                        for authenticatedURL in authenticatedURLs {
+                            do {
+                                let (authenticatedData, authenticatedResponse) = try await session.data(
+                                    for: Self.resourceRequest(authenticatedURL)
+                                )
+                                guard let authenticatedHTTP = authenticatedResponse as? HTTPURLResponse else {
+                                    throw SteamContentDirectoryError.invalidResponse
+                                }
+                                if (200..<300).contains(authenticatedHTTP.statusCode) {
+                                    guard authenticatedData.count <= maximumChunkBytes else {
+                                        throw SteamContentDirectoryError.chunkResponseTooLarge(authenticatedData.count)
+                                    }
+                                    return authenticatedData
+                                }
+                                if authenticatedHTTP.statusCode == 401 || authenticatedHTTP.statusCode == 403 {
+                                    sawAuthorizationFailure = true
+                                } else {
+                                    lastHTTPStatus = authenticatedHTTP.statusCode
+                                }
+                            } catch let error as SteamContentDirectoryError {
+                                throw error
+                            } catch {
+                                lastTransportError = error
+                            }
+                        }
+                    } catch {
+                        lastAuthProviderError = error
+                    }
+                } catch let error as SteamContentDirectoryError {
+                    throw error
+                } catch {
+                    lastTransportError = error
+                }
+            }
+        }
+
+        if let lastAuthProviderError {
+            throw SteamContentDirectoryError.requestFailed(
+                "CDN auth token could not be obtained: \(lastAuthProviderError.localizedDescription)"
+            )
+        }
+        if sawAuthorizationFailure {
+            throw SteamContentDirectoryError.chunkAuthorizationRequired
+        }
+        if let lastHTTPStatus {
+            throw SteamContentDirectoryError.httpStatus(lastHTTPStatus)
+        }
+        throw SteamContentDirectoryError.requestFailed(
+            lastTransportError?.localizedDescription ?? "所有 CDN 候选服务器均未响应。"
+        )
+    }
+
+    private static func resourceRequest(_ url: URL) -> URLRequest {
+        var request = URLRequest(
+            url: url,
+            cachePolicy: .reloadIgnoringLocalCacheData,
+            timeoutInterval: 30
+        )
+        request.httpMethod = "GET"
+        request.setValue("application/octet-stream", forHTTPHeaderField: "Accept")
+        return request
+    }
+
     private static func manifestRequest(_ url: URL) -> URLRequest {
         var request = URLRequest(
             url: url,
@@ -362,6 +493,43 @@ struct SteamContentDirectoryClient {
         request.httpMethod = "GET"
         request.setValue("application/octet-stream", forHTTPHeaderField: "Accept")
         return request
+    }
+
+    static func chunkCandidateURLs(
+        server: SteamCDNServer,
+        depotID: UInt32,
+        chunkIDHex: String,
+        authQuery: String? = nil
+    ) -> [URL] {
+        guard chunkIDHex.count == 40, chunkIDHex.allSatisfy({ $0.isHexDigit }) else {
+            return []
+        }
+        let path = "/depot/\(depotID)/chunk/\(chunkIDHex.uppercased())"
+        let query: String?
+        if let authQuery {
+            let trimmed = authQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+            let rawQuery = String(trimmed.drop(while: { $0 == "?" }))
+            if rawQuery.isEmpty {
+                query = nil
+            } else if let validated = URLComponents(string: "https://auth-query.invalid/?\(rawQuery)") {
+                query = validated.percentEncodedQuery
+            } else {
+                query = nil
+            }
+        } else {
+            query = nil
+        }
+
+        return server.directRequestEndpoints.compactMap { endpoint in
+            var components = URLComponents()
+            components.scheme = endpoint.scheme
+            components.host = server.vHost
+            let defaultPort = endpoint.scheme == "https" ? 443 : 80
+            components.port = endpoint.port == defaultPort ? nil : endpoint.port
+            components.path = path
+            components.percentEncodedQuery = query
+            return components.url
+        }
     }
 
     static func manifestCandidateURLs(

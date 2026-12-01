@@ -411,42 +411,64 @@ enum ManifestParserSmokeTests {
                 print("LIVE CM anonymous logon and manifest request-code call succeeded: granted=true")
 
                 do {
-                    let archive = try await SteamContentDirectoryClient().downloadManifestPayload(
+                    let cdnClient = SteamContentDirectoryClient()
+                    let authProvider: (String) async throws -> String = { hostName in
+                        let token = try await cmClient.requestCDNAuthToken(
+                            appID: consumerAppID,
+                            depotID: consumerAppID,
+                            hostName: hostName
+                        )
+                        return token.query
+                    }
+                    let archive = try await cdnClient.downloadManifestPayload(
                         appID: consumerAppID,
                         depotID: consumerAppID,
                         manifestID: manifestID,
                         requestCode: requestCode,
-                        cdnAuthTokenProvider: { hostName in
-                            let token = try await cmClient.requestCDNAuthToken(
-                                appID: consumerAppID,
-                                depotID: consumerAppID,
-                                hostName: hostName
-                            )
-                            return token.query
-                        }
+                        cdnAuthTokenProvider: authProvider
                     )
                     let prefix = archive.prefix(12).map { String(format: "%02X", $0) }.joined()
                     print("LIVE MANIFEST authenticated HTTP fetch succeeded: bytes=\(archive.count), prefixHex=\(prefix)")
 
+                    var parsedManifest: SteamDepotManifest?
+                    var zipWrapped = false
                     do {
                         let unwrapped = try SteamDepotManifestArchive.extractSinglePayload(archive)
-                        let parsed = try SteamDepotManifestParser.parse(unwrapped)
-                        guard parsed.depotID == consumerAppID && parsed.manifestID == manifestID else {
-                            print("LIVE MANIFEST ZIP payload parsed but depot/manifest identifiers did not match")
-                            return
-                        }
-                        print("LIVE MANIFEST parse succeeded: files=\(parsed.files.count), uniqueChunks=\(parsed.uniqueChunks.count), zipWrapped=true")
+                        parsedManifest = try SteamDepotManifestParser.parse(unwrapped)
+                        zipWrapped = true
                     } catch {
                         do {
-                            let parsed = try SteamDepotManifestParser.parse(archive)
-                            guard parsed.depotID == consumerAppID && parsed.manifestID == manifestID else {
-                                print("LIVE MANIFEST raw payload parsed but depot/manifest identifiers did not match")
-                                return
-                            }
-                            print("LIVE MANIFEST parse succeeded: files=\(parsed.files.count), uniqueChunks=\(parsed.uniqueChunks.count), zipWrapped=false")
+                            parsedManifest = try SteamDepotManifestParser.parse(archive)
                         } catch {
+                            parsedManifest = nil
                             print("LIVE MANIFEST downloaded but current ZIP/raw parser rejected the payload: \(error.localizedDescription)")
                         }
+                    }
+
+                    guard let parsedManifest else { return }
+                    guard parsedManifest.depotID == consumerAppID && parsedManifest.manifestID == manifestID else {
+                        print("LIVE MANIFEST parsed but depot/manifest identifiers did not match")
+                        return
+                    }
+                    print("LIVE MANIFEST parse succeeded: files=\(parsedManifest.files.count), uniqueChunks=\(parsedManifest.uniqueChunks.count), zipWrapped=\(zipWrapped)")
+
+                    if let firstChunk = parsedManifest.uniqueChunks.first {
+                        do {
+                            let rawChunk = try await cdnClient.downloadChunkPayload(
+                                appID: consumerAppID,
+                                depotID: consumerAppID,
+                                chunkIDHex: firstChunk.idHex,
+                                cdnAuthTokenProvider: authProvider,
+                                maximumChunkBytes: max(64 * 1024 * 1024, Int(firstChunk.compressedLength) + 1024 * 1024)
+                            )
+                            let chunkPrefix = rawChunk.prefix(16).map { String(format: "%02X", $0) }.joined()
+                            let chunkMagic = String(data: rawChunk.prefix(4), encoding: .ascii) ?? "non-ascii"
+                            print("LIVE CHUNK HTTP fetch succeeded: bytes=\(rawChunk.count), manifestCompressedLength=\(firstChunk.compressedLength), expectedUncompressedLength=\(firstChunk.uncompressedLength), prefixHex=\(chunkPrefix), magic=\(chunkMagic)")
+                        } catch {
+                            print("LIVE CHUNK HTTP fetch failed: \(error.localizedDescription)")
+                        }
+                    } else {
+                        print("LIVE CHUNK skipped: parsed manifest has no chunks")
                     }
                 } catch {
                     print("LIVE MANIFEST authenticated fetch failed: \(error.localizedDescription)")

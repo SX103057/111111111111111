@@ -6,7 +6,7 @@
 
 当前版本已建立可由 Xcode 构建的 iOS App、SwiftUI 界面、Steam 公开条目详情查询，以及对 Steam 返回 `file_url` 的基本下载支持。
 
-**当前仍不是完整工坊浏览器。** 需要用户输入 AppID 和 PublishedFileID；仅当 Steam 返回可用的 `file_url` 时才提供直接下载。返回 `hcontent_file` 的 UGC 清单/CDN 下载、匿名 CM 会话、chunk 解压/校验、关键词搜索、分页、下载队列和补给站接入仍未完成。Depot manifest 二进制解析器已加入，但只解析结构，不能单独完成下载。补给站 API 的请求路径、参数、响应结构和使用限制需要先依据可验证资料确认，不能把 APK 中发现的历史接口地址直接当作稳定的公开 API。
+**当前仍不是完整工坊浏览器。** 需要用户输入 AppID 和 PublishedFileID；仅当 Steam 返回可用的 `file_url` 时才提供直接下载。返回 `hcontent_file` 的完整 UGC 下载、匿名 CM 会话、request code/CDN token、chunk 下载/解压/校验、关键词搜索、分页、下载队列和补给站接入仍未完成。Steam CDN 目录、公开 manifest 请求候选、单文件 ZIP 解包和 Depot Manifest 解析层已写入并通过合成数据 CI 测试，但尚未用真实 Steam manifest/CDN 完成网络验证。补给站 API 的请求路径、参数、响应结构和使用限制需要先依据可验证资料确认，不能把 APK 中发现的历史接口地址直接当作稳定的公开 API。
 
 ## 当前设计方向
 
@@ -26,8 +26,11 @@ WorkshopDownloader/
   Core/Sources/                 数据源协议与仓库
   Core/Downloads/               文件下载与保存
   Sources/SupplyStation/        补给站数据源适配器占位
-  Sources/Steam/                Steam 公开条目详情与 file_url 客户端
-Tests/                           Manifest parser smoke tests
+  Sources/Steam/                Steam 公开条目详情、CDN 与 manifest 请求客户端
+  Core/Manifest/                Depot Manifest 与 ZIP 容器解析
+Vendor/CZlib/                   raw DEFLATE zlib C 包装
+
+Tests/                           Manifest parser / CDN / ZIP smoke tests
 docs/PROJECT_CONTEXT.md            长期项目记忆与开发约定
 docs/STEAM_UGC_PROTOCOL.md         UGC/SteamPipe 协议与实现路线
 THIRD_PARTY_NOTICES.md             上游许可与第三方说明

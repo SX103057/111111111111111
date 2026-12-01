@@ -136,7 +136,7 @@ private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelega
                 .lastPathComponent
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             let finalName = safeName.isEmpty ? UUID().uuidString : safeName
-            let destinationURL = uniqueDestination(
+            let destinationURL = Self.uniqueDestination(
                 for: finalName,
                 in: downloadsDirectory,
                 fileManager: fileManager

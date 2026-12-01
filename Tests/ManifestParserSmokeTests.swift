@@ -70,7 +70,7 @@ enum ManifestParserSmokeTests {
         do {
             _ = try file.safeRelativePath()
             preconditionFailure("path traversal was not rejected")
-        } catch SteamDepotManifestError.unsafePath {
+        } catch SteamDepotManifestError.unsafePath(_) {
             // Expected.
         }
 
@@ -97,7 +97,7 @@ enum ManifestParserSmokeTests {
         do {
             _ = try SteamDepotManifestParser.parse(container)
             preconditionFailure("truncated section was not rejected")
-        } catch SteamDepotManifestError {
+        } catch is SteamDepotManifestError {
             // Expected.
         }
     }

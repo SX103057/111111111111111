@@ -93,7 +93,7 @@ enum ManifestParserSmokeTests {
             byteUpdates.map(\.bytesReceived).max() == Int64(payloadSize),
             "download progress did not reach the complete response size"
         )
-        precondition(updates.contains { $0.phase == .completed })
+        precondition(updates.last?.phase == .completed, "a late progress event regressed the completed state")
         print("DIRECT DOWNLOAD progress + payload verification succeeded: bytes=\(received.count)")
     }
 

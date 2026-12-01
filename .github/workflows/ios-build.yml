@@ -2,7 +2,7 @@ name: iOS Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/pics-workshop-depot]
     paths-ignore:
       - "README.md"
       - "PROJECT_CONTEXT.md"
@@ -71,6 +71,7 @@ jobs:
             WorkshopDownloader/Core/Manifest/SteamDepotManifestArchive.swift \
             WorkshopDownloader/Sources/Steam/SteamCMProtocol.swift \
             WorkshopDownloader/Sources/Steam/SteamCMAnonymousClient.swift \
+            WorkshopDownloader/Sources/Steam/SteamAppInfoParser.swift \
             WorkshopDownloader/Sources/Steam/SteamContentDirectoryClient.swift \
             Tests/ManifestParserSmokeTests.swift \
             "$RUNNER_TEMP/zipinflate.o" "$RUNNER_TEMP/lzmadec.o" "$RUNNER_TEMP/lzma-wrapper.o" -lz \
@@ -100,6 +101,12 @@ jobs:
         continue-on-error: true
         run: |
           "$RUNNER_TEMP/manifest-parser-tests" --live-directory-probe
+
+      - name: Probe public Steam PICS AppInfo for Workshop depot mapping (non-blocking)
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          "$RUNNER_TEMP/manifest-parser-tests" --live-pics-appinfo-probe
 
       - name: Probe Steam anonymous CM authorization for public Workshop UGC (non-blocking)
         continue-on-error: true

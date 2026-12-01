@@ -65,37 +65,51 @@ struct WorkshopDownloadProgress: Equatable, Sendable {
     }
 }
 
-private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+private final class DownloadProgressDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     private let handler: @MainActor @Sendable (Int64, Int64?) -> Void
+    private let observationLock = NSLock()
+    private var observations: [NSKeyValueObservation] = []
 
     init(handler: @escaping @MainActor @Sendable (Int64, Int64?) -> Void) {
         self.handler = handler
         super.init()
     }
 
-    func urlSession(
-        _ session: URLSession,
-        downloadTask: URLSessionDownloadTask,
-        didWriteData bytesWritten: Int64,
-        totalBytesWritten: Int64,
-        totalBytesExpectedToWrite: Int64
-    ) {
-        let expected = totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite : nil
-        Task { @MainActor [handler] in
-            handler(totalBytesWritten, expected)
+    func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+        // The async download(for:delegate:) API accepts URLSessionTaskDelegate.
+        // Observe task byte counters instead of relying on URLSessionDownloadDelegate callbacks,
+        // which are not part of that async API's documented delegate contract.
+        let receivedObservation = task.observe(\.countOfBytesReceived, options: [.initial, .new]) { [handler] observedTask, _ in
+            let received = observedTask.countOfBytesReceived
+            let expectedCount = observedTask.countOfBytesExpectedToReceive
+            let expected = expectedCount > 0 ? expectedCount : nil
+            Task { @MainActor in
+                handler(received, expected)
+            }
         }
+
+        let expectedObservation = task.observe(\.countOfBytesExpectedToReceive, options: [.initial, .new]) { [handler] observedTask, _ in
+            let received = observedTask.countOfBytesReceived
+            let expectedCount = observedTask.countOfBytesExpectedToReceive
+            let expected = expectedCount > 0 ? expectedCount : nil
+            Task { @MainActor in
+                handler(received, expected)
+            }
+        }
+
+        observationLock.lock()
+        observations.forEach { $0.invalidate() }
+        observations = [receivedObservation, expectedObservation]
+        observationLock.unlock()
     }
 
-    func urlSession(
-        _ session: URLSession,
-        downloadTask: URLSessionDownloadTask,
-        didFinishDownloadingTo location: URL
-    ) {
-        // The async download(for:delegate:) API owns the temporary file result.
-        // This required delegate callback is intentionally not used to move it.
+    deinit {
+        observationLock.lock()
+        observations.forEach { $0.invalidate() }
+        observations.removeAll()
+        observationLock.unlock()
     }
 }
-
 struct DownloadManager {
     private let session: URLSession
     private let fileManager: FileManager

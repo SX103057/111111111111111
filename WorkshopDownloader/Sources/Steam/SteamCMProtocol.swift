@@ -18,6 +18,7 @@ enum SteamCMProtocolError: LocalizedError {
     case cmAttemptsFailed([String])
     case manifestRequestCodeUnavailable
     case invalidAuthToken
+    case depotKeyRejected(Int32)
 
     var errorDescription: String? {
         switch self {
@@ -53,6 +54,8 @@ enum SteamCMProtocolError: LocalizedError {
             return "Steam did not grant a manifest request code for this public item."
         case .invalidAuthToken:
             return "Steam returned an invalid CDN authorization token."
+        case .depotKeyRejected(let result):
+            return "Steam refused the depot decryption key request (EResult=\(result))."
         }
     }
 
@@ -446,6 +449,8 @@ enum SteamCMPacketCodec {
 
 enum SteamCMMessageBuilder {
     static let messageMulti = 1
+    static let messageClientGetDepotDecryptionKey = 5438
+    static let messageClientGetDepotDecryptionKeyResponse = 5439
     static let messageClientHeartBeat = 703
     static let messageClientLogOnResponse = 751
     static let messageClientLoggedOff = 757
@@ -518,6 +523,27 @@ enum SteamCMMessageBuilder {
         data.append(0)
     }
 
+    static func clientRequestPacket(
+        messageID: Int,
+        jobID: UInt64,
+        steamID: UInt64,
+        sessionID: UInt32,
+        targetJobName: String? = nil,
+        body: Data
+    ) throws -> Data {
+        let header = SteamCMMessageHeader(
+            steamID: steamID,
+            clientSessionID: sessionID,
+            jobIDSource: jobID,
+            targetJobName: targetJobName
+        )
+        return try SteamCMPacketCodec.encode(
+            messageID: messageID,
+            header: header,
+            body: body
+        )
+    }
+
     static func serviceMethodPacket(
         methodName: String,
         jobID: UInt64,
@@ -525,17 +551,19 @@ enum SteamCMMessageBuilder {
         sessionID: UInt32,
         body: Data
     ) throws -> Data {
-        let header = SteamCMMessageHeader(
-            steamID: steamID,
-            clientSessionID: sessionID,
-            jobIDSource: jobID,
-            targetJobName: methodName
-        )
-        return try SteamCMPacketCodec.encode(
+        try clientRequestPacket(
             messageID: messageServiceMethodCallFromClient,
-            header: header,
+            jobID: jobID,
+            steamID: steamID,
+            sessionID: sessionID,
+            targetJobName: methodName,
             body: body
         )
+    }
+
+    static func depotDecryptionKeyRequestBody(appID: UInt32, depotID: UInt32) -> Data {
+        SteamProtobufMessage.fieldVarint(1, UInt64(depotID))
+            + SteamProtobufMessage.fieldVarint(2, UInt64(appID))
     }
 
     static func manifestRequestCodeBody(appID: UInt32, depotID: UInt32, manifestID: UInt64) -> Data {

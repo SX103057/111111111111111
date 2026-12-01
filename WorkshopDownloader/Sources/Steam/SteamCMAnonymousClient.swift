@@ -63,6 +63,64 @@ struct SteamCMAnonymousClient {
         return requestCode
     }
 
+    func requestDepotDecryptionKey(
+        appID: UInt32,
+        depotID: UInt32
+    ) async throws -> Data {
+        let requestBody = SteamCMMessageBuilder.depotDecryptionKeyRequestBody(
+            appID: appID,
+            depotID: depotID
+        )
+        let servers = try await loadCMServers()
+        guard !servers.isEmpty else {
+            throw SteamCMProtocolError.noCMServers
+        }
+
+        var failures: [String] = []
+        for (index, endpoint) in servers.prefix(maximumCMServers).enumerated() {
+            do {
+                let response = try await performServiceMethod(
+                    methodName: "ClientGetDepotDecryptionKey",
+                    requestBody: requestBody,
+                    endpoint: endpoint,
+                    candidateNumber: index + 1,
+                    requestMessageID: SteamCMMessageBuilder.messageClientGetDepotDecryptionKey,
+                    responseMessageID: SteamCMMessageBuilder.messageClientGetDepotDecryptionKeyResponse,
+                    targetJobName: nil
+                )
+                let fields = try SteamProtobufMessage.decode(response)
+                let result = Int32(truncatingIfNeeded: SteamProtobufMessage.firstVarint(1, in: fields) ?? 2)
+                guard result == 1 else {
+                    throw SteamCMProtocolError.depotKeyRejected(result)
+                }
+                let responseDepotID = UInt32(truncatingIfNeeded: SteamProtobufMessage.firstVarint(2, in: fields) ?? 0)
+                guard responseDepotID == depotID,
+                      let key = SteamProtobufMessage.firstBytes(3, in: fields),
+                      key.count == 32 else {
+                    throw SteamCMProtocolError.malformedProtobuf
+                }
+                diagnosticLog("Steam granted a 32-byte depot key for the requested depot.")
+                return key
+            } catch let error as SteamCMProtocolError {
+                switch error {
+                case .anonymousLogonRejected, .depotKeyRejected, .serviceMethodRejected:
+                    throw error
+                default:
+                    failures.append("candidate \(index + 1): \(error.localizedDescription)")
+                    diagnosticLog("Depot-key request candidate \(index + 1) failed: \(error.localizedDescription)")
+                }
+            } catch {
+                failures.append("candidate \(index + 1): transport error")
+                diagnosticLog("Depot-key request candidate \(index + 1) failed with a transport error.")
+            }
+        }
+
+        if !failures.isEmpty {
+            throw SteamCMProtocolError.cmAttemptsFailed(failures)
+        }
+        throw SteamCMProtocolError.noCMServers
+    }
+
     func requestCDNAuthToken(
         appID: UInt32,
         depotID: UInt32,
@@ -217,7 +275,10 @@ struct SteamCMAnonymousClient {
         methodName: String,
         requestBody: Data,
         endpoint: String,
-        candidateNumber: Int
+        candidateNumber: Int,
+        requestMessageID: Int = SteamCMMessageBuilder.messageServiceMethodCallFromClient,
+        responseMessageID: Int = SteamCMMessageBuilder.messageServiceMethodResponse,
+        targetJobName: String? = nil
     ) async throws -> Data {
         guard let webSocketURL = URL(string: "wss://\(endpoint)/cmsocket/") else {
             throw SteamCMProtocolError.noCMServers
@@ -257,19 +318,23 @@ struct SteamCMAnonymousClient {
             let sessionContext = try await receiveAnonymousLogon(socket)
             diagnosticLog("CM candidate \(candidateNumber): anonymous LogonResponse accepted.")
             let jobID: UInt64 = 1
-            let servicePacket = try SteamCMMessageBuilder.serviceMethodPacket(
-                methodName: methodName,
+            let requestPacket = try SteamCMMessageBuilder.clientRequestPacket(
+                messageID: requestMessageID,
                 jobID: jobID,
                 steamID: sessionContext.steamID,
                 sessionID: sessionContext.sessionID,
+                targetJobName: requestMessageID == SteamCMMessageBuilder.messageServiceMethodCallFromClient
+                    ? (targetJobName ?? methodName)
+                    : targetJobName,
                 body: requestBody
             )
-            try await socket.send(.data(servicePacket))
+            try await socket.send(.data(requestPacket))
 
             return try await receiveServiceResponse(
                 socket,
                 methodName: methodName,
                 jobID: jobID,
+                expectedResponseMessageID: responseMessageID,
                 sessionContext: sessionContext
             )
         } catch let error as SteamCMProtocolError {
@@ -337,6 +402,7 @@ struct SteamCMAnonymousClient {
         _ socket: URLSessionWebSocketTask,
         methodName: String,
         jobID: UInt64,
+        expectedResponseMessageID: Int,
         sessionContext: SteamCMSessionContext
     ) async throws -> Data {
         for _ in 0..<32 {
@@ -360,7 +426,7 @@ struct SteamCMAnonymousClient {
                     }
                     continue
                 }
-                if packet.messageID == SteamCMMessageBuilder.messageServiceMethodResponse,
+                if packet.messageID == expectedResponseMessageID,
                    packet.header.jobIDTarget == jobID {
                     if let resultCode = packet.header.resultCode, resultCode != 1 {
                         throw SteamCMProtocolError.serviceMethodRejected(

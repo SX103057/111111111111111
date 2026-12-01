@@ -10,6 +10,7 @@ enum ManifestParserSmokeTests {
         try testCDNDirectoryResponseDecoding()
         try testCDNAuthQueryPreserved()
         try testSteamCMPacketRoundTripAndAnonymousFields()
+        try testSteamDepotKeyRequestPacket()
         try testSteamCMRejectsMalformedInput()
         try testSteamCMMultiExpansion()
         try testManifestZIPStoredAndDeflated()
@@ -464,6 +465,18 @@ enum ManifestParserSmokeTests {
                             let chunkPrefix = rawChunk.prefix(16).map { String(format: "%02X", $0) }.joined()
                             let chunkMagic = String(data: rawChunk.prefix(4), encoding: .ascii) ?? "non-ascii"
                             print("LIVE CHUNK HTTP fetch succeeded: bytes=\(rawChunk.count), manifestCompressedLength=\(firstChunk.compressedLength), expectedUncompressedLength=\(firstChunk.uncompressedLength), prefixHex=\(chunkPrefix), magic=\(chunkMagic)")
+
+                            do {
+                                let depotKey = try await cmClient.requestDepotDecryptionKey(
+                                    appID: consumerAppID,
+                                    depotID: consumerAppID
+                                )
+                                print("LIVE DEPOT KEY request succeeded: authorized=true, keyLength=\(depotKey.count); key value omitted")
+                            } catch SteamCMProtocolError.depotKeyRejected(let resultCode) {
+                                print("LIVE DEPOT KEY request denied by Steam: EResult=\(resultCode); chunk remains encrypted")
+                            } catch {
+                                print("LIVE DEPOT KEY request failed: \(error.localizedDescription)")
+                            }
                         } catch {
                             print("LIVE CHUNK HTTP fetch failed: \(error.localizedDescription)")
                         }
@@ -610,6 +623,32 @@ enum ManifestParserSmokeTests {
         precondition(heartbeat.messageID == SteamCMMessageBuilder.messageClientHeartBeat)
         let heartbeatFields = try SteamProtobufMessage.decode(heartbeat.body)
         precondition(SteamProtobufMessage.firstVarint(1, in: heartbeatFields) == 0)
+    }
+
+    private static func testSteamDepotKeyRequestPacket() throws {
+        let body = SteamCMMessageBuilder.depotDecryptionKeyRequestBody(
+            appID: 646570,
+            depotID: 646571
+        )
+        let encoded = try SteamCMMessageBuilder.clientRequestPacket(
+            messageID: SteamCMMessageBuilder.messageClientGetDepotDecryptionKey,
+            jobID: 99,
+            steamID: SteamCMMessageBuilder.anonymousSteamID,
+            sessionID: 7,
+            targetJobName: nil,
+            body: body
+        )
+        let packet = try SteamCMPacketCodec.decode(encoded)
+        precondition(packet.messageID == SteamCMMessageBuilder.messageClientGetDepotDecryptionKey)
+        precondition(packet.header.jobIDSource == 99)
+        precondition(packet.header.jobIDTarget == nil)
+        precondition(packet.header.targetJobName == nil)
+        precondition(packet.header.steamID == SteamCMMessageBuilder.anonymousSteamID)
+        precondition(packet.header.clientSessionID == 7)
+
+        let fields = try SteamProtobufMessage.decode(packet.body)
+        precondition(SteamProtobufMessage.firstVarint(1, in: fields) == 646571)
+        precondition(SteamProtobufMessage.firstVarint(2, in: fields) == 646570)
     }
 
     private static func testSteamCMRejectsMalformedInput() throws {

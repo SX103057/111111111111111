@@ -117,56 +117,6 @@ enum SteamContentDirectoryError: LocalizedError {
     }
 }
 
-enum SteamDepotDownloadPhase: Sendable {
-    case requestingManifestAuthorization
-    case downloadingManifest
-    case requestingDepotKey
-    case decryptingManifest
-    case downloadingChunks
-    case assemblingFiles
-    case completed
-
-    var title: String {
-        switch self {
-        case .requestingManifestAuthorization: return "正在请求 Steam 下载授权"
-        case .downloadingManifest: return "正在获取下载清单"
-        case .requestingDepotKey: return "正在请求内容解密密钥"
-        case .decryptingManifest: return "正在处理文件清单"
-        case .downloadingChunks: return "正在下载并校验数据块"
-        case .assemblingFiles: return "正在组装文件并验证 SHA-1"
-        case .completed: return "下载完成"
-        }
-    }
-}
-
-struct SteamDepotDownloadProgress: Sendable {
-    let phase: SteamDepotDownloadPhase
-    let completedUnits: Int
-    let totalUnits: Int
-
-    var fractionCompleted: Double? {
-        if phase == .completed { return 1 }
-        if phase == .assemblingFiles { return nil }
-        guard totalUnits > 0 else { return nil }
-        return min(1, max(0, Double(completedUnits) / Double(totalUnits)))
-    }
-
-    var detail: String {
-        switch phase {
-        case .downloadingChunks:
-            return totalUnits > 0
-                ? "已完成 \(completedUnits) / \(totalUnits) 个数据块"
-                : "清单中没有需要下载的数据块"
-        case .assemblingFiles:
-            return "正在安全组装并校验 \(totalUnits) 个文件；此阶段显示处理状态而非估算百分比"
-        case .completed:
-            return "所有文件已完成校验并保存"
-        default:
-            return phase.title
-        }
-    }
-}
-
 /// Queries Steam's public SteamPipe content-server directory and constructs
 /// candidate URLs for public manifest retrieval.
 ///
@@ -653,7 +603,7 @@ extension SteamContentDirectoryClient {
         cmClient: SteamCMAnonymousClient = SteamCMAnonymousClient(),
         maximumTotalDecodedBytes: UInt64 = 512 * 1024 * 1024,
         maximumChunkBytes: Int = 64 * 1024 * 1024,
-        progress: (@MainActor @Sendable (SteamDepotDownloadProgress) -> Void)? = nil
+        progress: (@MainActor @Sendable (WorkshopDownloadProgress) -> Void)? = nil
     ) async throws -> [URL] {
         guard maximumTotalDecodedBytes > 0, maximumChunkBytes > 0 else {
             throw SteamContentDirectoryError.invalidRequest

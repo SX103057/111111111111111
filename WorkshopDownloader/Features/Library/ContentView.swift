@@ -295,8 +295,14 @@ struct ContentView: View {
 
     @MainActor
     private func downloadWorkshopDepot(_ item: SteamWorkshopItemDetails) async {
+        defer {
+            isDownloading = false
+            activeDownloadTask = nil
+        }
+
         guard let consumerAppID = item.consumerAppID,
               let manifestID = item.manifestID else {
+            downloadProgress = nil
             statusMessage = "Steam 返回的 UGC 标识不完整，无法开始下载。"
             return
         }
@@ -306,11 +312,6 @@ struct ContentView: View {
         statusMessage = nil
         downloadedURL = nil
         downloadedDepotURLs = []
-        defer {
-            isDownloading = false
-            activeDownloadTask = nil
-        }
-
         do {
             let documentsDirectory = try FileManager.default.url(
                 for: .documentDirectory,
@@ -370,18 +371,22 @@ struct ContentView: View {
 
     @MainActor
     private func downloadItem(_ item: SteamWorkshopItemDetails) async {
-        guard let remoteURL = item.fileURL else { return }
+        defer {
+            isDownloading = false
+            activeDownloadTask = nil
+        }
+
+        guard let remoteURL = item.fileURL else {
+            downloadProgress = nil
+            statusMessage = "Steam 未返回可用的直接下载地址。"
+            return
+        }
 
         isDownloading = true
         downloadProgress = WorkshopDownloadProgress(phase: .downloadingDirectFile)
         statusMessage = nil
         downloadedURL = nil
         downloadedDepotURLs = []
-        defer {
-            isDownloading = false
-            activeDownloadTask = nil
-        }
-
         do {
             downloadedURL = try await downloadManager.download(
                 from: remoteURL,

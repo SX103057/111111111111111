@@ -9,8 +9,8 @@ struct ContentView: View {
     @State private var downloadedDepotURLs: [URL] = []
     @State private var isLookingUp = false
     @State private var isDownloading = false
-    @State private var downloadProgress: SteamDepotDownloadProgress?
-    @State private var activeDepotDownloadTask: Task<Void, Never>?
+    @State private var downloadProgress: WorkshopDownloadProgress?
+    @State private var activeDownloadTask: Task<Void, Never>?
 
     private let steamClient = SteamWorkshopClient()
     private let downloadManager = DownloadManager()
@@ -94,7 +94,7 @@ struct ContentView: View {
                         }
                         if isDownloading {
                             Button("取消下载") {
-                                activeDepotDownloadTask?.cancel()
+                                activeDownloadTask?.cancel()
                             }
                             .buttonStyle(.bordered)
                             .tint(.red)
@@ -144,7 +144,7 @@ struct ContentView: View {
 
             if item.fileURL != nil {
                 Button {
-                    Task { await downloadItem(item) }
+                    startDirectDownload(item)
                 } label: {
                     HStack {
                         if isDownloading {
@@ -287,8 +287,8 @@ struct ContentView: View {
 
     @MainActor
     private func startWorkshopDepotDownload(_ item: SteamWorkshopItemDetails) {
-        guard activeDepotDownloadTask == nil else { return }
-        activeDepotDownloadTask = Task {
+        guard activeDownloadTask == nil else { return }
+        activeDownloadTask = Task {
             await downloadWorkshopDepot(item)
         }
     }
@@ -308,7 +308,7 @@ struct ContentView: View {
         downloadedDepotURLs = []
         defer {
             isDownloading = false
-            activeDepotDownloadTask = nil
+            activeDownloadTask = nil
         }
 
         do {
@@ -361,23 +361,47 @@ struct ContentView: View {
     }
 
     @MainActor
+    private func startDirectDownload(_ item: SteamWorkshopItemDetails) {
+        guard activeDownloadTask == nil else { return }
+        activeDownloadTask = Task {
+            await downloadItem(item)
+        }
+    }
+
+    @MainActor
     private func downloadItem(_ item: SteamWorkshopItemDetails) async {
         guard let remoteURL = item.fileURL else { return }
 
         isDownloading = true
+        downloadProgress = WorkshopDownloadProgress(phase: .downloadingDirectFile)
         statusMessage = nil
         downloadedURL = nil
         downloadedDepotURLs = []
-        defer { isDownloading = false }
+        defer {
+            isDownloading = false
+            activeDownloadTask = nil
+        }
 
         do {
             downloadedURL = try await downloadManager.download(
                 from: remoteURL,
-                suggestedFileName: item.fileName
+                suggestedFileName: item.fileName,
+                progress: { value in
+                    downloadProgress = value
+                }
             )
             statusMessage = "下载完成，文件已保存到应用 Documents/Downloads。"
         } catch {
-            statusMessage = "下载失败：\(error.localizedDescription)"
+            let wasCancelled = Task.isCancelled
+                || error is CancellationError
+                || (error as? URLError)?.code == .cancelled
+            if wasCancelled {
+                downloadProgress = nil
+                statusMessage = "下载已取消。"
+            } else {
+                downloadProgress = nil
+                statusMessage = "下载失败：\(error.localizedDescription)"
+            }
         }
     }
 }

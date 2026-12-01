@@ -188,11 +188,11 @@ struct SteamContentDirectoryClient {
     /// Reads a response incrementally and stops as soon as the configured byte cap is crossed.
     /// Content-Length is used for an early rejection when available; the streaming count remains
     /// authoritative for chunked/unknown-length responses.
-    static func boundedResponse(
+    static func boundedResponse<LimitError: Error>(
         for request: URLRequest,
         using session: URLSession,
         maximumBytes: Int,
-        tooLarge: (Int) -> SteamContentDirectoryError
+        tooLarge: (Int) -> LimitError
     ) async throws -> (Data, URLResponse) {
         guard maximumBytes > 0 else {
             throw SteamContentDirectoryError.invalidRequest

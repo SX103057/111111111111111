@@ -34,7 +34,7 @@ enum ManifestParserSmokeTests {
     private static func testVZstdDecompressionAndAdler32() throws {
         let payload = Data("hello".utf8)
         let crc: UInt32 = 0x3610A686
-        var container = Data("VSZa".utf8)
+        var container = Array("VSZa".utf8)
         appendUInt32LE(crc, to: &container)
         // Minimal Zstandard frame: single-segment frame with one final raw block.
         container.append(contentsOf: [
@@ -48,7 +48,7 @@ enum ManifestParserSmokeTests {
         container.append(contentsOf: Array("zsv".utf8))
 
         let decoded = try SteamDepotChunkProcessor.decompressVZstd(
-            container,
+            Data(container),
             expectedOutputLength: UInt32(payload.count)
         )
         precondition(decoded == payload)
@@ -57,7 +57,7 @@ enum ManifestParserSmokeTests {
 
     private static func testVZstdRejectsCorruptionAndWrongLength() throws {
         let crc: UInt32 = 0x3610A686
-        var container = Data("VSZa".utf8)
+        var container = Array("VSZa".utf8)
         appendUInt32LE(crc, to: &container)
         container.append(contentsOf: [
             0x28, 0xB5, 0x2F, 0xFD, 0x20, 0x05,
@@ -70,7 +70,7 @@ enum ManifestParserSmokeTests {
         container.append(contentsOf: Array("zsv".utf8))
 
         do {
-            _ = try SteamDepotChunkProcessor.decompressVZstd(container, expectedOutputLength: 6)
+            _ = try SteamDepotChunkProcessor.decompressVZstd(Data(container), expectedOutputLength: 6)
             preconditionFailure("wrong manifest output length was accepted")
         } catch SteamDepotManifestError.invalidChunk {
             // Expected.
@@ -79,7 +79,7 @@ enum ManifestParserSmokeTests {
         var corrupt = container
         corrupt[4] ^= 0x01
         do {
-            _ = try SteamDepotChunkProcessor.decompressVZstd(corrupt, expectedOutputLength: 5)
+            _ = try SteamDepotChunkProcessor.decompressVZstd(Data(corrupt), expectedOutputLength: 5)
             preconditionFailure("mismatched VZstd CRC fields were accepted")
         } catch SteamDepotManifestError.invalidChunk {
             // Expected.

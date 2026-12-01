@@ -61,6 +61,11 @@ jobs:
         run: |
           "$RUNNER_TEMP/manifest-parser-tests" --live-directory-probe
 
+      - name: Probe a public Steam Workshop UGC manifest (non-blocking)
+        continue-on-error: true
+        run: |
+          "$RUNNER_TEMP/manifest-parser-tests" --live-workshop-manifest-probe
+
       - name: Package unsigned IPA
         run: |
           set -euo pipefail

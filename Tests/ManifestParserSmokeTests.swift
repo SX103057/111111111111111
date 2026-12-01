@@ -16,6 +16,9 @@ enum ManifestParserSmokeTests {
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
         }
+        if CommandLine.arguments.contains("--live-workshop-manifest-probe") {
+            try await runLiveWorkshopManifestProbe()
+        }
     }
 
     private static func testValidManifestAndUnknownFields() throws {
@@ -263,6 +266,125 @@ enum ManifestParserSmokeTests {
         )
         precondition(limited.count == 1)
         precondition(limited[0].vHost == "cache-b.example.test")
+    }
+
+    private static func runLiveWorkshopManifestProbe() async throws {
+        // Public test sample referenced by the upstream project's own ADB smoke-test instructions.
+        let appID: UInt32 = 646570
+        let publishedFileID = "3677098410"
+        let endpoint = URL(string: "https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/")!
+
+        var form = URLComponents()
+        form.queryItems = [
+            URLQueryItem(name: "itemcount", value: "1"),
+            URLQueryItem(name: "publishedfileids[0]", value: publishedFileID),
+            URLQueryItem(name: "appid", value: String(appID)),
+            URLQueryItem(name: "includechildren", value: "true")
+        ]
+        guard let body = form.percentEncodedQuery?.data(using: .utf8) else {
+            print("LIVE WORKSHOP probe failed: could not encode request")
+            return
+        }
+
+        var request = URLRequest(url: endpoint, timeoutInterval: 25)
+        request.httpMethod = "POST"
+        request.httpBody = body
+        request.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("WorkshopDownloader-iOS/0.1", forHTTPHeaderField: "User-Agent")
+
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse else {
+                print("LIVE WORKSHOP probe failed: no HTTP response")
+                return
+            }
+            guard (200..<300).contains(http.statusCode) else {
+                print("LIVE WORKSHOP details HTTP status=\(http.statusCode)")
+                return
+            }
+            guard
+                let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                let responseObject = root["response"] as? [String: Any],
+                let details = responseObject["publishedfiledetails"] as? [[String: Any]],
+                let item = details.first
+            else {
+                print("LIVE WORKSHOP details probe failed: response JSON shape mismatch")
+                return
+            }
+
+            let result = integerValue(item["result"]) ?? 0
+            let hcontentRaw = stringValue(item["hcontent_file"])
+            let consumerRaw = stringValue(item["consumer_app_id"])
+            let fileURL = stringValue(item["file_url"])
+            let titlePresent = !(stringValue(item["title"]) ?? "").isEmpty
+            print("LIVE WORKSHOP details: appID=\(appID), publishedFileID=\(publishedFileID), result=\(result), titlePresent=\(titlePresent), fileURLPresent=\(!(fileURL ?? "").isEmpty), hcontentFilePresent=\(!(hcontentRaw ?? "").isEmpty), consumerAppIDPresent=\(!(consumerRaw ?? "").isEmpty)")
+
+            guard result == 1 else {
+                print("LIVE WORKSHOP manifest probe stopped: Steam item result was not OK")
+                return
+            }
+            guard (fileURL ?? "").isEmpty, let hcontentRaw, let manifestID = UInt64(hcontentRaw), manifestID > 0 else {
+                print("LIVE WORKSHOP manifest probe stopped: sample is not a usable hcontent_file item")
+                return
+            }
+            let consumerAppID = UInt32(consumerRaw ?? "") ?? appID
+            print("LIVE WORKSHOP mapping: consumerAppID=\(consumerAppID), manifestIDPresent=true")
+
+            do {
+                let archive = try await SteamContentDirectoryClient().downloadManifestPayload(
+                    appID: consumerAppID,
+                    depotID: consumerAppID,
+                    manifestID: manifestID
+                )
+                let prefix = archive.prefix(12).map { String(format: "%02X", $0) }.joined()
+                print("LIVE MANIFEST HTTP probe succeeded: bytes=\(archive.count), prefixHex=\(prefix)")
+
+                do {
+                    let unwrapped = try SteamDepotManifestArchive.extractSinglePayload(archive)
+                    let parsed = try SteamDepotManifestParser.parse(unwrapped)
+                    guard parsed.depotID == consumerAppID && parsed.manifestID == manifestID else {
+                        print("LIVE MANIFEST format recognized but IDs did not match request")
+                        return
+                    }
+                    print("LIVE MANIFEST parse succeeded: depotID=\(parsed.depotID), manifestID=\(parsed.manifestID), files=\(parsed.files.count), uniqueChunks=\(parsed.uniqueChunks.count), zipWrapped=true")
+                } catch {
+                    do {
+                        let parsed = try SteamDepotManifestParser.parse(archive)
+                        guard parsed.depotID == consumerAppID && parsed.manifestID == manifestID else {
+                            print("LIVE MANIFEST raw parse succeeded but IDs did not match request")
+                            return
+                        }
+                        print("LIVE MANIFEST parse succeeded: depotID=\(parsed.depotID), manifestID=\(parsed.manifestID), files=\(parsed.files.count), uniqueChunks=\(parsed.uniqueChunks.count), zipWrapped=false")
+                    } catch {
+                        print("LIVE MANIFEST downloaded but current ZIP/raw parser rejected the payload; firstError=\(error.localizedDescription)")
+                    }
+                }
+            } catch SteamContentDirectoryError.manifestAuthorizationRequired {
+                print("LIVE MANIFEST request denied: HTTP 401/403; anonymous CM request-code or CDN authorization flow is required; no bypass attempted")
+            } catch SteamContentDirectoryError.httpStatus(let status) {
+                print("LIVE MANIFEST request ended with HTTP status=\(status)")
+            } catch {
+                print("LIVE MANIFEST request failed: \(error.localizedDescription)")
+            }
+        } catch {
+            print("LIVE WORKSHOP details request failed: \(error.localizedDescription)")
+        }
+    }
+
+    private static func stringValue(_ value: Any?) -> String? {
+        if let string = value as? String {
+            return string
+        }
+        if let number = value as? NSNumber {
+            return number.stringValue
+        }
+        return nil
+    }
+
+    private static func integerValue(_ value: Any?) -> Int? {
+        guard let raw = stringValue(value) else { return nil }
+        return Int(raw)
     }
 
     private static func runLiveDirectoryProbe() async throws {

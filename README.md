@@ -1,51 +1,62 @@
 # Workshop Downloader for iOS
 
-一个面向 iPhone / iPad 的原生 SwiftUI 创意工坊下载器。
+一个面向 iPhone / iPad 的原生 SwiftUI Steam Workshop 下载器。
 
 ## 当前状态
 
-当前版本已建立可由 Xcode 构建的 iOS App、SwiftUI 界面、Steam 公开条目详情查询，以及对 Steam 返回 `file_url` 的基本下载支持。
+项目已具备可构建的 iOS App、Steam 公开工坊条目详情查询、直接文件下载，以及 SteamPipe UGC 下载核心链路。
 
-**当前仍不是完整工坊浏览器。** 现有 UI 仍以手动输入 AppID 和 PublishedFileID 为主，只有 `file_url` 路径已接入基本下载。`hcontent_file` 的底层匿名 CM、manifest request code、CDN token、manifest、chunk 和 depot key 已对一个公开样本完成真实在线验证；真实样本已验证 AES 解密并识别为 VZstd。现已加入 VZstd 解压、容器 CRC32、输出长度和 Steam manifest Adler32 校验代码；VZstd 解压代码尚待 smoke test 和真实样本验证；iOS App target 已成功编译，当前 CI standalone smoke test 的 Homebrew module map 路径问题正在修正。VZip、ZIP chunk 处理、文件组装与 UI 接入仍未完成。关键词搜索、分页、下载队列和补给站接入仍未完成。
+**主分支与功能分支状态需要区分：**
 
-Steam 内容服务器目录查询已经通过真实在线探测：GitHub Actions 于 2026-12-01 对 appID 570、cellID 0 请求目录，成功解码并筛选出 11 个服务器，类型均为 `SteamCache`，HTTPS 支持均为 `mandatory`。11 项 smoke tests 也通过（截至提交 `cd202...`），覆盖目录 JSON 字段、AppID/代理/服务器类型过滤、负载排序、HTTPS 选择、Steam CM packet framing/匿名登录字段、manifest parser 和 ZIP 解包。**这只验证了目录 API，不代表任何 manifest URL 可访问，也不代表 UGC 文件可下载。**
+- `main` 已通过 GitHub Actions Release 构建、25 项 smoke tests、直接下载进度/取消/HTTP 404 集成测试，以及一个公开 Workshop 样本的完整下载、文件组装、SHA-1 校验和暂存写入。
+- Steam PICS `workshopdepot` 自动识别已在草稿 PR #1 的功能分支实现，并通过独立 CI：27 项 smoke tests、直接下载集成测试、Steam 公开 AppInfo 查询、匿名 CM/UGC 下载探测和未签名 IPA 打包均成功。
+- PR #1 尚未合并；功能分支与当前 `main` 已分叉，需要先整合主分支后重新验证，不能把功能分支的结果当作主分支已包含的功能。
+- 上述在线端到端验证目前只覆盖一个公开样本（AppID 646570 / PublishedFileID 3677098410），不能据此保证所有 Workshop 项目都可匿名下载。
+- 未签名 IPA 仅用于构建验证，不能直接安装；尚未完成真实 iPad 实机安装和国内网络环境测试。
 
-当前已加入 CDN manifest/chunk 请求、单文件 ZIP 解包、Depot Manifest 解析、匿名 CM、manifest request code/CDN token、depot key 获取和 AES 解密。真实样本已验证 AES 解密并识别 VZstd；VZstd 解压、容器 CRC32、长度与 manifest Adler32 的在线结果仍待 CI 确认。补给站 API 的请求路径、参数、响应结构和使用限制需要先依据可验证资料确认，不能把 APK 中发现的历史接口地址直接当作稳定的公开 API。
+## 已验证能力
 
-## 当前设计方向
+- Steam `GetPublishedFileDetails` 公开条目查询；检查公开可见性与 banned 状态。
+- Steam 内容服务器目录查询与候选节点筛选。
+- 匿名 Steam CM 连接、manifest request code、CDN token 与 depot key 请求。
+- Steam Depot Manifest 解析、加密文件名处理、chunk 解密/解压与 checksum 校验。
+- 对已验证公开样本完成 manifest、chunk、文件组装、SHA-1 和暂存写入。
+- 直接 `file_url` 下载的字节进度、取消清理、HTTP 错误拒绝与本地 HTTP 集成测试。
+- Steam PICS AppInfo 解析及 `depots.workshopdepot` 提取已在 PR #1 功能分支验证；样本 AppID 646570 返回 `workshopdepot=646570`。
 
-- 原生 SwiftUI，不将 Android APK 或 Android 专用二进制直接移植到 iOS。
-- 首版以匿名访问为目标，不要求用户提供 Steam 账号或密码。
-- 数据源通过 `WorkshopSource` 协议隔离；Steam 与补给站分别适配，补给站接口核实后再接入。
-- 下载任务与数据源解耦；后续再加入任务状态、校验、解压和文件导出。
-- 优先验证国内网络直连可用性，不预先承诺所有网络环境均可直连。
+## 重要限制
+
+- 当前 UI 仍以手动输入 AppID 和 PublishedFileID 为主，不是完整的 Steam Community 搜索/浏览器。
+- VZd/VSZd delta chunk 等尚未支持的格式必须明确失败，不得静默写入损坏内容。
+- 已验证一个公开样本，不代表所有游戏的 depot 映射、权限或内容格式都兼容。
+- 不绕过 Steam 鉴权、访问限制、限速或安全策略；匿名 CM 登录成功不代表任意 depot 都公开。
+- 不要求用户提供 Steam 密码；不在仓库、日志或构建产物中提交账号凭据、Cookie、访问令牌或签名私钥。
+- 补给站数据源仍是待核实事项：先确认公开接口、许可、访问限制和响应格式，再决定是否接入。
 
 ## 工程结构
 
 ```
 WorkshopDownloader/
   App/                         App 入口
-  Features/Library/             浏览页面
-  Core/Models/                  创意工坊条目模型
+  Features/Library/             SwiftUI 页面
+  Core/Models/                  工坊条目模型
   Core/Sources/                 数据源协议与仓库
-  Core/Downloads/               文件下载与保存
-  Sources/SupplyStation/        补给站数据源适配器占位
-  Sources/Steam/                Steam 公开条目详情、CDN 与 manifest 请求客户端
-  Core/Manifest/                Depot Manifest 与 ZIP 容器解析
-Vendor/CZlib/                   raw DEFLATE zlib C 包装
-
-Tests/                           Manifest parser / CDN directory / ZIP smoke tests
-PROJECT_CONTEXT.md               长期项目记忆与开发约定
-docs/STEAM_UGC_PROTOCOL.md         UGC/SteamPipe 协议与实现路线
-THIRD_PARTY_NOTICES.md             上游许可与第三方说明
-.github/workflows/ios-build.yml GitHub Actions 构建流程
+  Core/Downloads/               下载管理与进度
+  Core/Manifest/                Depot Manifest、chunk 与文件组装
+  Sources/Steam/                Steam Web API、CM、PICS、CDN
+  Sources/SupplyStation/        补给站适配器占位
+Vendor/                         C 解压依赖包装
+Tests/                          协议、解析器与下载集成测试
+PROJECT_CONTEXT.md              长期项目上下文
+docs/STEAM_UGC_PROTOCOL.md       Steam UGC/SteamPipe 协议记录
+THIRD_PARTY_NOTICES.md           第三方许可与声明
 ```
 
-## 本地构建
+## 构建
 
-使用 macOS 与 Xcode 打开 `WorkshopDownloader.xcodeproj`，选择 `WorkshopDownloader` scheme 和 iOS 设备或模拟器后构建。
+使用 macOS 与 Xcode 打开 `WorkshopDownloader.xcodeproj`，选择 `WorkshopDownloader` scheme。
 
-命令行构建：
+命令行 Release 构建：
 
 ```sh
 xcodebuild \
@@ -58,24 +69,17 @@ xcodebuild \
   build
 ```
 
-## GitHub Actions
+GitHub Actions 会构建并打包未签名 IPA。安装前需使用用户自己的合法签名方式完成签名。
 
-推送到 `main` 或手动触发 `iOS Build` 工作流后，会尝试构建并打包未签名 IPA。未签名 IPA 不是可直接安装的成品，安装前仍需使用用户自己的合法签名方式完成签名。
+## 下一步
 
-## 后续工作顺序
-
-1. 实现并验证 VZip/LZMA 与 ZIP chunk 解压。
-3. 按 manifest offset 组装文件并验证 SHA-1。
-4. 将 UGC 下载链路接入 App UI，完成公开样本端到端下载。
-5. 实现 Steam Community 公开工坊列表、关键词搜索、分页和版本详情。
-6. 核实补给站接口的公开文档、许可、访问限制及响应结构，再决定是否接入。
-7. 实现下载队列、进度、断点续传（确认服务端支持后）、校验与 ZIP 解压。
-8. 在真实 iPad 和国内网络环境验证访问、下载和文件导出。
+1. 将 PR #1 的 PICS depot 映射改动与最新 `main` 安全整合，重新跑完整 CI 后再合并。
+2. 增加不同游戏、不同 Workshop depot 映射的公开样本验证，尤其覆盖 AppInfo 缺少/为零、需要访问令牌、拒绝访问等边界。
+3. 审核 UI 的搜索、分页、详情、下载状态和错误提示，再实现 Steam Community 公开工坊搜索。
+4. 设计持久化下载队列；直接 URL 下载与 SteamPipe UGC 的暂停/恢复机制必须分开实现。
+5. 核实补给站接口后再决定是否接入。
+6. 在真实 iPad 和目标网络环境测试安装、下载、取消与文件导出。
 
 ## 项目长期说明
 
-开始新的开发会话前先阅读根目录的 `PROJECT_CONTEXT.md`，以及 `docs/STEAM_UGC_PROTOCOL.md`。两份文件记录项目目标、约束、实际实现状态、协议流程和下一步任务；每次重要提交后都应同步更新。
-
-## License
-
-项目许可证尚未指定。引入第三方代码前，应先核对其许可证并保留要求的版权声明与 NOTICE。第三方参考说明见 `THIRD_PARTY_NOTICES.md`。
+开始新开发会话前先阅读 `PROJECT_CONTEXT.md` 和 `docs/STEAM_UGC_PROTOCOL.md`。重要代码变更、测试结果和限制应同步记录。项目许可证尚未指定；引入第三方代码前必须核对许可并保留要求的版权声明。

@@ -4,6 +4,7 @@ import Foundation
 enum ManifestParserSmokeTests {
     static func main() async throws {
         try testValidManifestAndUnknownFields()
+        try testSteamAES256ECBVector()
         try testUnsafePathsAreRejected()
         try testTruncatedManifestIsRejected()
         try testCDNManifestCandidateURLs()
@@ -16,7 +17,7 @@ enum ManifestParserSmokeTests {
         try testManifestZIPStoredAndDeflated()
         try testManifestZIPRejectsCorruptCRC()
         try testManifestZIPRejectsMultipleEntries()
-        print("SteamDepotManifestParser, CDN directory/auth query, Steam CM framing/Multi and ZIP archive: 13 smoke tests passed")
+        print("SteamDepotManifestParser, CDN directory/auth query, Steam CM framing/Multi and ZIP archive: 14 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -24,6 +25,20 @@ enum ManifestParserSmokeTests {
         if CommandLine.arguments.contains("--live-anonymous-cm-manifest-probe") {
             try await runLiveAnonymousCMManifestProbe()
         }
+    }
+
+
+    private static func testSteamAES256ECBVector() throws {
+        let key = Data((0x00...0x1F).map(UInt8.init))
+        let cipher = Data([
+            0x8E, 0xA2, 0xB7, 0xCA, 0x51, 0x67, 0x45, 0xBF,
+            0xEA, 0xFC, 0x49, 0x90, 0x4B, 0x49, 0x60, 0x89
+        ])
+        let expected = Data([
+            0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,
+            0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF
+        ])
+        precondition(try SteamDepotChunkProcessor.decryptAES256ECBBlock(cipher, key: key) == expected)
     }
 
     private static func testValidManifestAndUnknownFields() throws {

@@ -1,4 +1,5 @@
 import Foundation
+import CommonCrypto
 
 struct SteamDepotManifest: Equatable {
     let depotID: UInt32
@@ -66,6 +67,121 @@ struct SteamDepotChunk: Equatable, Hashable {
 
     var idHex: String {
         id.map { String(format: "%02X", $0) }.joined()
+    }
+}
+
+
+enum SteamDepotChunkEncoding: String {
+    case raw
+    case vzip
+    case vzstd
+    case zip
+    case unknown
+}
+
+struct SteamDepotChunkPayload {
+    let data: Data
+    let encoding: SteamDepotChunkEncoding
+}
+
+enum SteamDepotChunkProcessor {
+    static func decrypt(
+        _ encryptedChunk: Data,
+        depotKey: Data,
+        expectedUncompressedLength: UInt32,
+        maximumOutputBytes: Int = 64 * 1024 * 1024
+    ) throws -> SteamDepotChunkPayload {
+        guard depotKey.count == kCCKeySizeAES256,
+              encryptedChunk.count >= 32,
+              (encryptedChunk.count - kCCBlockSizeAES128).isMultiple(of: kCCBlockSizeAES128),
+              maximumOutputBytes > 0,
+              expectedUncompressedLength > 0,
+              UInt64(expectedUncompressedLength) <= UInt64(maximumOutputBytes) else {
+            throw SteamDepotManifestError.invalidChunk("invalid AES chunk/key size or output limit")
+        }
+
+        let encryptedIV = encryptedChunk.prefix(kCCBlockSizeAES128)
+        let encryptedPayload = encryptedChunk.dropFirst(kCCBlockSizeAES128)
+        let iv = try aesCrypt(
+            Data(encryptedIV),
+            key: depotKey,
+            iv: nil,
+            options: CCOptions(kCCOptionECBMode | kCCOptionPKCS7Padding)
+        )
+        guard iv.count == kCCBlockSizeAES128 else {
+            throw SteamDepotManifestError.invalidChunk("AES IV derivation returned an invalid size")
+        }
+
+        let clear = try aesCrypt(
+            Data(encryptedPayload),
+            key: depotKey,
+            iv: iv,
+            options: CCOptions(kCCOptionPKCS7Padding)
+        )
+        guard clear.count <= maximumOutputBytes else {
+            throw SteamDepotManifestError.sectionTooLarge(clear.count)
+        }
+        return SteamDepotChunkPayload(data: clear, encoding: detectEncoding(clear, expectedLength: expectedUncompressedLength))
+    }
+
+    static func decryptAES256ECBBlock(_ block: Data, key: Data) throws -> Data {
+        guard block.count == kCCBlockSizeAES128, key.count == kCCKeySizeAES256 else {
+            throw SteamDepotManifestError.invalidChunk("AES-256 test block/key size is invalid")
+        }
+        return try aesCrypt(block, key: key, iv: nil, options: CCOptions(kCCOptionECBMode | kCCOptionNoPadding))
+    }
+
+    private static func aesCrypt(_ input: Data, key: Data, iv: Data?, options: CCOptions) throws -> Data {
+        var output = [UInt8](repeating: 0, count: input.count + kCCBlockSizeAES128)
+        var moved: size_t = 0
+        let status: CCCryptorStatus = key.withUnsafeBytes { keyBytes in
+            input.withUnsafeBytes { inputBytes in
+                output.withUnsafeMutableBytes { outputBytes in
+                    if let iv {
+                        return iv.withUnsafeBytes { ivBytes in
+                            CCCrypt(
+                                CCOperation(kCCDecrypt),
+                                CCAlgorithm(kCCAlgorithmAES),
+                                options,
+                                keyBytes.baseAddress,
+                                key.count,
+                                ivBytes.baseAddress,
+                                inputBytes.baseAddress,
+                                input.count,
+                                outputBytes.baseAddress,
+                                outputBytes.count,
+                                &moved
+                            )
+                        }
+                    }
+                    return CCCrypt(
+                        CCOperation(kCCDecrypt),
+                        CCAlgorithm(kCCAlgorithmAES),
+                        options,
+                        keyBytes.baseAddress,
+                        key.count,
+                        nil,
+                        inputBytes.baseAddress,
+                        input.count,
+                        outputBytes.baseAddress,
+                        outputBytes.count,
+                        &moved
+                    )
+                }
+            }
+        }
+        guard status == kCCSuccess else {
+            throw SteamDepotManifestError.invalidChunk("AES-256 decryption failed (status \(status))")
+        }
+        return Data(output.prefix(moved))
+    }
+
+    private static func detectEncoding(_ data: Data, expectedLength: UInt32) -> SteamDepotChunkEncoding {
+        if data.starts(with: Data("VSZa".utf8)) { return .vzstd }
+        if data.starts(with: Data("VZa".utf8)) { return .vzip }
+        if data.starts(with: Data([0x50, 0x4B, 0x03, 0x04])) { return .zip }
+        if data.count == Int(expectedLength) { return .raw }
+        return .unknown
     }
 }
 

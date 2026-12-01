@@ -258,3 +258,13 @@
 - 下一项最小可验证任务。
 
 不要把计划写成完成状态。
+
+
+### 10.10 CI header-resolution diagnosis and correction（2026-12-01 06:40 UTC）
+
+- `536f0d0...` 对应 Actions run `46591698379` 已结束，结果 failure。Xcode generic iOS device build **成功**；失败发生在 standalone smoke-test 编译阶段，未执行 16 项测试、live Steam probes 或 IPA 打包。
+- 日志确认问题仍是 module map 中 `header "zstd.h"` 无法找到头文件。虽然传入了 `-I "$ZSTD_PREFIX/include"`，但 Clang 在导入显式 module map 时未按预期解析该头文件搜索路径。
+- 已在提交 `1c5a56904e81e52adf0602bd7af434a3d9a8e3df` 修改 workflow：生成临时 module map 时，将 header 改为 `"$ZSTD_PREFIX/include/zstd.h"` 的绝对路径，避免依赖相对路径/搜索路径解析。
+- 对应最新 Actions run：<https://github.com/SX103057/111111111111111/actions/runs/46592283451>，提交 `1c5a569...`；本补记时状态 queued，尚无新验证结果。
+- 当前 main 代码 HEAD 为 `1c5a56904e81e52adf0602bd7af434a3d9a8e3df`；仓库 visibility 仍为 public。
+- 下一步：检查 run `46592283451`。如果 smoke tests 编译通过，检查 16 项测试、真实 AES→VZstd 解压→长度/CRC32/manifest Adler32 probe，最后检查 unsigned IPA artifact。若仍失败，依据新日志继续修正；不要跳过 smoke tests 直接宣称解压可用。

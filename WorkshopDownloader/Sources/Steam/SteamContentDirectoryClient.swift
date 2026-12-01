@@ -89,6 +89,7 @@ enum SteamContentDirectoryError: LocalizedError {
     case noContentServers
     case manifestAuthorizationRequired
     case chunkAuthorizationRequired
+    case directoryResponseTooLarge(Int)
     case responseTooLarge(Int)
     case chunkResponseTooLarge(Int)
     case requestFailed(String)
@@ -107,6 +108,8 @@ enum SteamContentDirectoryError: LocalizedError {
             return "Steam CDN 拒绝了公开 manifest 请求（HTTP 401/403）；需要有效的 Steam 授权信息，当前版本不会绕过此限制。"
         case .chunkAuthorizationRequired:
             return "Steam CDN 拒绝了 chunk 请求（HTTP 401/403）；当前没有可用的官方 CDN 授权信息。"
+        case .directoryResponseTooLarge(let size):
+            return "Steam 内容服务器目录响应超过大小限制：\(size) bytes。"
         case .responseTooLarge(let size):
             return "Steam manifest 响应超过大小限制：\(size) bytes。"
         case .chunkResponseTooLarge(let size):
@@ -130,13 +133,16 @@ enum SteamContentDirectoryError: LocalizedError {
 struct SteamContentDirectoryClient {
     private let session: URLSession
     private let directoryURL = URL(string: "https://api.steampowered.com/IContentServerDirectoryService/GetServersForSteamPipe/v1/")!
+    private let maximumDirectoryBytes: Int
     private let maximumManifestBytes: Int
 
     init(
         session: URLSession = .shared,
+        maximumDirectoryBytes: Int = 2 * 1024 * 1024,
         maximumManifestBytes: Int = 64 * 1024 * 1024
     ) {
         self.session = session
+        self.maximumDirectoryBytes = max(1, maximumDirectoryBytes)
         self.maximumManifestBytes = max(1, maximumManifestBytes)
     }
 
@@ -159,7 +165,12 @@ struct SteamContentDirectoryClient {
         request.httpMethod = "GET"
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await Self.boundedResponse(
+            for: request,
+            using: session,
+            maximumBytes: maximumDirectoryBytes,
+            tooLarge: SteamContentDirectoryError.directoryResponseTooLarge
+        )
         guard let httpResponse = response as? HTTPURLResponse else {
             throw SteamContentDirectoryError.invalidResponse
         }
@@ -172,6 +183,41 @@ struct SteamContentDirectoryClient {
             appID: appID,
             maximumServers: maximumServers
         )
+    }
+
+    /// Reads a response incrementally and stops as soon as the configured byte cap is crossed.
+    /// Content-Length is used for an early rejection when available; the streaming count remains
+    /// authoritative for chunked/unknown-length responses.
+    static func boundedResponse(
+        for request: URLRequest,
+        using session: URLSession,
+        maximumBytes: Int,
+        tooLarge: (Int) -> SteamContentDirectoryError
+    ) async throws -> (Data, URLResponse) {
+        guard maximumBytes > 0 else {
+            throw SteamContentDirectoryError.invalidRequest
+        }
+
+        let (bytes, response) = try await session.bytes(for: request)
+        let expectedLength = response.expectedContentLength
+        if expectedLength > Int64(maximumBytes) {
+            let reportedSize = expectedLength > Int64(Int.max) ? Int.max : Int(expectedLength)
+            throw tooLarge(reportedSize)
+        }
+
+        var data = Data()
+        if expectedLength > 0 {
+            data.reserveCapacity(Int(expectedLength))
+        }
+
+        for try await byte in bytes {
+            try Task.checkCancellation()
+            guard data.count < maximumBytes else {
+                throw tooLarge(maximumBytes + 1)
+            }
+            data.append(byte)
+        }
+        return (data, response)
     }
 
     /// Decodes and selects only direct CDN/SteamCache servers eligible for this app.
@@ -267,7 +313,12 @@ struct SteamContentDirectoryClient {
             for url in urls {
                 try Task.checkCancellation()
                 do {
-                    let (data, response) = try await session.data(for: Self.manifestRequest(url))
+                    let (data, response) = try await Self.boundedResponse(
+                        for: Self.manifestRequest(url),
+                        using: session,
+                        maximumBytes: maximumManifestBytes,
+                        tooLarge: SteamContentDirectoryError.responseTooLarge
+                    )
                     guard let httpResponse = response as? HTTPURLResponse else {
                         throw SteamContentDirectoryError.invalidResponse
                     }
@@ -313,8 +364,11 @@ struct SteamContentDirectoryClient {
                         for authenticatedURL in authenticatedURLs {
                             try Task.checkCancellation()
                             do {
-                                let (authenticatedData, authenticatedResponse) = try await session.data(
-                                    for: Self.manifestRequest(authenticatedURL)
+                                let (authenticatedData, authenticatedResponse) = try await Self.boundedResponse(
+                                    for: Self.manifestRequest(authenticatedURL),
+                                    using: session,
+                                    maximumBytes: maximumManifestBytes,
+                                    tooLarge: SteamContentDirectoryError.responseTooLarge
                                 )
                                 guard let authenticatedHTTP = authenticatedResponse as? HTTPURLResponse else {
                                     throw SteamContentDirectoryError.invalidResponse
@@ -399,7 +453,12 @@ struct SteamContentDirectoryClient {
             ) {
                 try Task.checkCancellation()
                 do {
-                    let (data, response) = try await session.data(for: Self.resourceRequest(url))
+                    let (data, response) = try await Self.boundedResponse(
+                        for: Self.resourceRequest(url),
+                        using: session,
+                        maximumBytes: maximumChunkBytes,
+                        tooLarge: SteamContentDirectoryError.chunkResponseTooLarge
+                    )
                     guard let http = response as? HTTPURLResponse else {
                         throw SteamContentDirectoryError.invalidResponse
                     }
@@ -435,8 +494,11 @@ struct SteamContentDirectoryClient {
                         for authenticatedURL in authenticatedURLs {
                             try Task.checkCancellation()
                             do {
-                                let (authenticatedData, authenticatedResponse) = try await session.data(
-                                    for: Self.resourceRequest(authenticatedURL)
+                                let (authenticatedData, authenticatedResponse) = try await Self.boundedResponse(
+                                    for: Self.resourceRequest(authenticatedURL),
+                                    using: session,
+                                    maximumBytes: maximumChunkBytes,
+                                    tooLarge: SteamContentDirectoryError.chunkResponseTooLarge
                                 )
                                 guard let authenticatedHTTP = authenticatedResponse as? HTTPURLResponse else {
                                     throw SteamContentDirectoryError.invalidResponse

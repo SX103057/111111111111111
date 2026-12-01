@@ -43,10 +43,16 @@ jobs:
       - name: Run Steam depot manifest parser smoke tests
         run: |
           set -euo pipefail
+          clang -Wall -Wextra -Werror -I Vendor/CZlib \
+            -c Vendor/CZlib/zipinflate.c \
+            -o "$RUNNER_TEMP/zipinflate.o"
           swiftc -parse-as-library \
+            -I Vendor/CZlib \
             WorkshopDownloader/Core/Manifest/SteamDepotManifest.swift \
+            WorkshopDownloader/Core/Manifest/SteamDepotManifestArchive.swift \
             WorkshopDownloader/Sources/Steam/SteamContentDirectoryClient.swift \
             Tests/ManifestParserSmokeTests.swift \
+            "$RUNNER_TEMP/zipinflate.o" -lz \
             -o "$RUNNER_TEMP/manifest-parser-tests"
           "$RUNNER_TEMP/manifest-parser-tests"
 

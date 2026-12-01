@@ -82,7 +82,7 @@
 - 补给站适配器仍为未配置占位，不应显示成“已接入”。
 - Steam 返回 \`hcontent_file\` 时，界面可识别它是 UGC manifest 路径，但完整 SteamPipe 下载仍未完成。
 - Depot manifest 解析器已加入；此前已验证 3 个合成样例。当前目录层版本配置 4 个 smoke tests（含 CDN URL 构造/过滤），是否通过以最新 Actions 为准。解析器只解析容器与必要的 Protobuf 字段，不负责下载、认证、解密、解压或组装。
-- Steam 内容服务器目录查询和 CDN manifest 候选请求层已加入；当前只选符合 AppID 的 `CDN`/`SteamCache` 直连节点，暂时跳过 `use_as_proxy` 节点；按 `https_support` 生成 HTTP(S) 候选 URL。没有 request code 时尝试公开路径，遇到 HTTP 401/403 会明确报授权要求，不会绕过限制。尚未实现匿名 CM、request code、CDN token、代理 CDN 路径、ZIP manifest 解包或 chunk 下载。
+- Steam 内容服务器目录查询和 CDN manifest 候选请求层已加入；当前只选符合 AppID 的 `CDN`/`SteamCache` 直连节点，暂时跳过 `use_as_proxy` 节点；按 `https_support` 生成 HTTP(S) 候选 URL。没有 request code 时尝试公开路径，遇到 HTTP 401/403 会明确报授权要求，不会绕过限制。尚未实现匿名 CM、request code、CDN token、代理 CDN 路径和 chunk 下载；本次增加 ZIP manifest 解包层，最终构建/测试状态以最新 Actions 结果为准。
 - GitHub Actions 曾对前一版 Xcode 工程构建成功并上传未签名 IPA；每次新增代码后必须重新检查新的 Actions 结果。不要把历史构建结果当成当前代码的构建结果。
 
 ## 6. Steam UGC 下载的已知真实流程

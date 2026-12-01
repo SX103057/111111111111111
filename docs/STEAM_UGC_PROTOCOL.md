@@ -126,7 +126,19 @@ Depot Manifest 由带 magic 与长度前缀的 section 组成：
 
 不能将“manifest parser smoke tests 通过”写成“Steam UGC 已可下载”。
 
-## 6. Chunk 处理要求
+## 6. Manifest ZIP 外层
+
+Steam manifest 响应在进入 depot manifest parser 前可能有 ZIP 容器包装。当前解包器采用严格策略：
+- 只接受单文件 ZIP；
+- 只支持 stored（0）与 raw DEFLATE（8）；
+- 拒绝 ZIP64、多磁盘、加密条目、多文件包和未知压缩算法；
+- 限制压缩/解压后大小并核验 CRC32；
+- 不把 ZIP 内部路径写入文件系统，提取结果仅保留在内存；
+- 解包后再交给 depot manifest container parser，并核对 depot ID 与 manifest ID。
+
+当前测试使用本地合成 ZIP fixture，不代表已验证真实 Steam CDN 的 manifest 响应格式；必须用公开可访问样本确认后，才能宣称这一层适配了真实 CDN。
+
+## 7. Chunk 处理要求
 
 参考上游实现和 SteamPipe 格式，可能遇到：
 - 已解压原始数据；
@@ -143,7 +155,7 @@ Depot Manifest 由带 magic 与长度前缀的 section 组成：
 - 组装后文件 SHA-1（manifest 提供时）。
 遇到未支持压缩或加密格式应停止并显示具体错误，不能保存一个“看似成功”的坏文件。
 
-## 7. 文件安全
+## 8. 文件安全
 
 - Manifest path 不可信。
 - 解密后先做路径规范化和安全校验，拒绝绝对路径、\`..\`、空路径段、NUL/control characters、Windows drive prefix。
@@ -151,7 +163,7 @@ Depot Manifest 由带 magic 与长度前缀的 section 组成：
 - 需要为文件总大小、单 chunk 大小、总 chunks 数、并发数、响应超时和重试次数设上限。
 - 每个任务固定 \`appID\`、\`publishedFileID\`、\`manifestID\`、来源；不要在失败后悄悄换另一个 MOD 版本继续。
 
-## 8. 错误分类
+## 9. 错误分类
 
 至少区分：
 - 目录 API 失败；
@@ -170,7 +182,7 @@ Depot Manifest 由带 magic 与长度前缀的 section 组成：
 
 只针对可恢复的网络错误做有限重试；权限拒绝、无效 manifest 和校验失败不应无限重试。
 
-## 9. 参考来源
+## 10. 参考来源
 
 - Steam 官方 ISteamRemoteStorage：<https://partner.steamgames.com/doc/webapi/ISteamRemoteStorage>
 - Steam 官方 ISteamRemoteStorage API：<https://partner.steamgames.com/doc/api/ISteamRemoteStorage>

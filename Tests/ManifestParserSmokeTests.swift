@@ -7,7 +7,10 @@ enum ManifestParserSmokeTests {
         try testUnsafePathsAreRejected()
         try testTruncatedManifestIsRejected()
         try testCDNManifestCandidateURLs()
-        print("SteamDepotManifestParser and CDN URL builder: 4 smoke tests passed")
+        try testManifestZIPStoredAndDeflated()
+        try testManifestZIPRejectsCorruptCRC()
+        try testManifestZIPRejectsMultipleEntries()
+        print("SteamDepotManifestParser, CDN URL builder and ZIP archive: 7 smoke tests passed")
     }
 
     private static func testValidManifestAndUnknownFields() throws {
@@ -93,6 +96,73 @@ enum ManifestParserSmokeTests {
         precondition(chunkID.count == 20)
     }
 
+
+
+    private static func testManifestZIPStoredAndDeflated() throws {
+        let storedBase64 = "UEsDBBQAAAAAAEIpgV3Dk2G3HAAAABwAAAAMAAAAbWFuaWZlc3QuYmluc3RlYW0tZGVwb3QtbWFuaWZlc3QtcGF5bG9hZFBLAQIUAxQAAAAAAEIpgV3Dk2G3HAAAABwAAAAMAAAAAAAAAAAAAACAAQAAAABtYW5pZmVzdC5iaW5QSwUGAAAAAAEAAQA6AAAARgAAAAAA"
+        let deflatedBase64 = "UEsDBBQAAAAIAEIpgV3Dk2G3HgAAABwAAAAMAAAAbWFuaWZlc3QuYmluKy5JTczVTUktyC/RzU3My0xLLS7RLUiszMlPTAEAUEsBAhQDFAAAAAgAQimBXcOTYbceAAAAHAAAAAwAAAAAAAAAAAAAAIABAAAAAG1hbmlmZXN0LmJpblBLBQYAAAAAAQABADoAAABIAAAAAAA="
+        guard
+            let stored = Data(base64Encoded: storedBase64),
+            let deflated = Data(base64Encoded: deflatedBase64)
+        else {
+            preconditionFailure("ZIP test fixtures are invalid base64")
+        }
+
+        let expected = Data("steam-depot-manifest-payload".utf8)
+        let storedOutput = try SteamDepotManifestArchive.extractSinglePayload(stored)
+        let deflatedOutput = try SteamDepotManifestArchive.extractSinglePayload(deflated)
+        precondition(storedOutput == expected)
+        precondition(deflatedOutput == expected)
+    }
+
+    private static func testManifestZIPRejectsCorruptCRC() throws {
+        let deflatedBase64 = "UEsDBBQAAAAIAEIpgV3Dk2G3HgAAABwAAAAMAAAAbWFuaWZlc3QuYmluKy5JTczVTUktyC/RzU3My0xLLS7RLUiszMlPTAEAUEsBAhQDFAAAAAgAQimBXcOTYbceAAAAHAAAAAwAAAAAAAAAAAAAAIABAAAAAG1hbmlmZXN0LmJpblBLBQYAAAAAAQABADoAAABIAAAAAAA="
+        guard var archive = Data(base64Encoded: deflatedBase64) else {
+            preconditionFailure("ZIP test fixture is invalid base64")
+        }
+        let bytes = [UInt8](archive)
+        guard let centralOffset = bytes.indices.dropLast(4).first(where: { index in
+            bytes[index] == 0x50
+                && bytes[index + 1] == 0x4B
+                && bytes[index + 2] == 0x01
+                && bytes[index + 3] == 0x02
+        }) else {
+            preconditionFailure("ZIP central directory not found")
+        }
+        archive[centralOffset + 16] ^= 0x01
+
+        do {
+            _ = try SteamDepotManifestArchive.extractSinglePayload(archive)
+            preconditionFailure("corrupt ZIP CRC was not rejected")
+        } catch is SteamDepotManifestArchiveError {
+            // Expected.
+        }
+    }
+
+    private static func testManifestZIPRejectsMultipleEntries() throws {
+        let storedBase64 = "UEsDBBQAAAAAAEIpgV3Dk2G3HAAAABwAAAAMAAAAbWFuaWZlc3QuYmluc3RlYW0tZGVwb3QtbWFuaWZlc3QtcGF5bG9hZFBLAQIUAxQAAAAAAEIpgV3Dk2G3HAAAABwAAAAMAAAAAAAAAAAAAACAAQAAAABtYW5pZmVzdC5iaW5QSwUGAAAAAAEAAQA6AAAARgAAAAAA"
+        guard var archive = Data(base64Encoded: storedBase64) else {
+            preconditionFailure("ZIP test fixture is invalid base64")
+        }
+        let bytes = [UInt8](archive)
+        guard let endOffset = bytes.indices.dropLast(4).first(where: { index in
+            bytes[index] == 0x50
+                && bytes[index + 1] == 0x4B
+                && bytes[index + 2] == 0x05
+                && bytes[index + 3] == 0x06
+        }) else {
+            preconditionFailure("ZIP end record not found")
+        }
+        archive[endOffset + 10] = 2
+        archive[endOffset + 11] = 0
+
+        do {
+            _ = try SteamDepotManifestArchive.extractSinglePayload(archive)
+            preconditionFailure("multi-entry ZIP was not rejected")
+        } catch SteamDepotManifestArchiveError.entryCount(2) {
+            // Expected.
+        }
+    }
 
     private static func testCDNManifestCandidateURLs() throws {
         let server = SteamCDNServer(

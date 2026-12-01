@@ -1,0 +1,5 @@
+module CZlibZip [system] {
+    header "zipinflate.h"
+    link "z"
+    export *
+}

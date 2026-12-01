@@ -190,6 +190,30 @@ struct SteamContentDirectoryClient {
         return Array(unique.prefix(Int(maximumServers)))
     }
 
+    func downloadAndParseManifest(
+        appID: UInt32,
+        depotID: UInt32,
+        manifestID: UInt64,
+        requestCode: UInt64? = nil,
+        maximumUncompressedManifestBytes: Int = 64 * 1024 * 1024
+    ) async throws -> SteamDepotManifest {
+        let archive = try await downloadManifestPayload(
+            appID: appID,
+            depotID: depotID,
+            manifestID: manifestID,
+            requestCode: requestCode
+        )
+        let payload = try SteamDepotManifestArchive.extractSinglePayload(
+            archive,
+            maximumUncompressedBytes: maximumUncompressedManifestBytes
+        )
+        let manifest = try SteamDepotManifestParser.parse(payload)
+        guard manifest.depotID == depotID && manifest.manifestID == manifestID else {
+            throw SteamContentDirectoryError.invalidResponse
+        }
+        return manifest
+    }
+
     func downloadManifestPayload(
         appID: UInt32,
         depotID: UInt32,

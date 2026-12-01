@@ -477,3 +477,10 @@
 - Smoke tests still cover direct-download progress fraction semantics (known and unknown total size); the host Swift compile includes `DownloadManager.swift`. CI must establish that the new KVO code compiles and that the existing build/test suite passes. A live local-server transfer test and physical-device direct-download progress/cancellation test are still needed before claiming runtime behavior verified.
 - Apple API references reviewed: `URLSession.download(for:delegate:)` documents the delegate parameter as `URLSessionTaskDelegate` and returns a saved file URL; `URLSessionTask` exposes byte counters and documents task properties as KVO-observable. See https://developer.apple.com/documentation/foundation/urlsession/download%28for%3Adelegate%3A%29 and https://developer.apple.com/documentation/foundation/urlsessiontask.
 
+### 10.30 Latest direct-progress CI: app build passed; smoke-test compile exposed stale pre-unification type（2026-12-01 13:29 UTC）
+
+- CI run `46655625446` for code commit `4d48ac4026f49fad0693164f59ab4f1a40de3e33` completed with failure. The Xcode Release build succeeded. The failure occurred in the host smoke-test compile, not in the app target.
+- Exact failure in `Tests/ManifestParserSmokeTests.swift`: two uses of removed `SteamDepotDownloadProgress` in `testDepotDownloadProgressValues()`. The implementation had already unified progress types into `WorkshopDownloadProgress`, but those two test constructions had not been updated.
+- Fixed both stale references to `WorkshopDownloadProgress`. Fix commit: `99592e4b56e6eb7edcb57d52bb2fb48564f5400f`. The semantics under test remain: 50% chunk progress, indeterminate assembly progress, completed=100%, direct known-length byte progress=50%, and unknown-length progress has no fraction.
+- Next CI run should verify the test correction and the new `URLSessionTaskDelegate` KVO implementation. No IPA was produced by run `46655625446`, because smoke-test compilation failed before live probes and packaging.
+

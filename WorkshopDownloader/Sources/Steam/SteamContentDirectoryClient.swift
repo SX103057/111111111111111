@@ -213,7 +213,7 @@ struct SteamContentDirectoryClient {
         for try await byte in bytes {
             try Task.checkCancellation()
             guard data.count < maximumBytes else {
-                throw tooLarge(maximumBytes + 1)
+                throw tooLarge(maximumBytes == Int.max ? Int.max : maximumBytes + 1)
             }
             data.append(byte)
         }

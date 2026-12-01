@@ -214,6 +214,16 @@
 - AES 实现已修正为 IV block 使用 AES-256 ECB（无填充），密文主体使用 AES-256 CBC/PKCS7。真实探测在拿到 depot key 后调用解密器并只打印 encoding/长度/短前缀，不打印 key。
 - 下一步：检查 run `46590517566` 的 build、14 个 smoke tests、真实 CM/manifest/chunk/depot-key/AES probe。若真实 AES 成功，再加入 VZip LZMA 或 VZstd 解码；若失败，先分析真实错误和 chunk 格式，不猜测。
 
+### 10.6 真实 VZstd 识别与解压实现（2026-12-01 06:30 UTC）
+
+- 当前代码提交：`a27ddc3cec0592d7efcda7eb68d29453492acfaf`；仓库当前 main 可能在本记录之后再推进。
+- 上一轮 Actions `46590517566`（HEAD `78f496e...`）已成功：Xcode build、14 项 smoke tests、匿名 CM/manifest/chunk/depot-key 在线探测全部通过。真实 chunk AES 解密后识别为 `VSZa`，VZstd 容器明文长度 4030 bytes。
+- 本轮新增 Zstandard 1.5.7 Swift Package Manager 依赖（`https://github.com/meta/zstd.git`，BSD license），App target 链接 `libzstd`。新增 `decompressVZstd`：校验 `VSZa`/`zsv`、头尾 CRC 字段一致、解压输出长度与 manifest 一致、Zstandard 解码成功、CRC32；新增 Steam zero-seeded Adler32 计算。
+- Live probe 已串接 AES → VZstd 解压 → 输出长度/容器 CRC32 → manifest Adler32 校验。只输出长度和 checksum，不输出 depot key 或 chunk 明文。
+- 新增两项 smoke tests，覆盖小型有效 Zstandard frame 解压/zero-seed Adler32、错误长度和 CRC 字段拒绝；总计 16 项。CI smoke runner 为 macOS 安装 Homebrew zstd，仅用于 standalone 测试；iOS App 使用固定 SPM 依赖，不依赖 Homebrew。
+- 当前 Actions run <https://github.com/SX103057/111111111111111/actions/runs/46590942823>，对应 HEAD `a27ddc3...`，记录时仍处于 Xcode generic iOS build；尚未验证 SPM package 能否在 iOS target 成功集成，也尚未得到 live VZstd/Adler32 结果。不能写成解压已通过。
+- 下一步：检查 run `46590942823` 的 Xcode SPM resolve/build、16 tests、真实样本在线 VZstd 解压和 Adler32。若通过，再实现 VZip/LZMA、ZIP chunk 解压与文件组装。
+
 ## 11. 每次会话结束前必须更新本文件
 
 更新以下内容：

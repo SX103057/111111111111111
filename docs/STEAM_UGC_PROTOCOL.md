@@ -228,3 +228,11 @@ SteamKit 项目文件声明其许可证为 LGPL-2.1-only。当前项目没有复
 另需区分 VZip 普通帧与 delta 帧：`VZd` 需要匹配的源 chunk 作为 preset dictionary，不能按普通 `VZa` 独立解码；`VSZd` 是另一种 Zstandard delta 路径，也需要源 chunk。当前两种 delta 均未实现。
 
 **当前代码状态：** 尚未加入 VZip/LZMA 解码器，也没有 VZip fixture 测试。下一步先评估可在 iOS 静态链接、许可证清晰且支持 raw LZMA1 的实现，再加入真实/可复现 fixture，覆盖属性错误、截断输入、输出上限、CRC 错误和成功解码。通过测试前不得把 VZip 标记为支持。
+
+
+### 11.1 Initial decoder CI result（2026-12-01 07:20 UTC）
+
+- Code commit 1b9a2623453d2ae4c4da08c031b40ec1352ed135 passed Actions run 46597243821: Xcode Release build, 20 smoke tests, live Steam directory probe, live anonymous CM + manifest request code + authenticated manifest fetch/parse, live VZstd chunk decrypt/decompress/integrity probe, and unsigned IPA packaging/upload.
+- The two VZip tests use a synthetic raw LZMA1 fixture generated with a known LZMA1 configuration. They prove this decoder path can decode that fixture and reject wrong output length, CRC corruption, and invalid properties. They do not prove that a real Steam VZip chunk has been decoded.
+- The live Steam sample still returned a VZstd chunk, not VZip: encrypted chunk 4048 bytes, decrypted VZstd container 4030 bytes, decompressed output 4678 bytes, manifest Adler32 7FAA0C8E. The VZip decoder has not yet been tested against a real Steam payload.
+- Delta formats VZd and VSZd, ZIP chunks, and complete multi-chunk Workshop file download remain unsupported/unverified.

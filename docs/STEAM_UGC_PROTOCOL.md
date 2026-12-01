@@ -328,3 +328,11 @@ The live full UGC path again succeeded for the single known public item AppID 64
 Unsigned IPA artifact ID: `15538182768`; artifact ZIP SHA-256: `a3e7e30d33d1dab0864f332e4d799e040dba8d106d3b09a0c3314930d03339f3`; expires 2026-12-08T20:55:29Z. It has not been installed on a physical iPad. Domestic-network testing remains pending.
 
 Remaining engineering/validation gaps include bounded streaming for HTTP manifest/chunk responses (current response buffering can allocate the full body before post-download size checks), VZd/VSZd delta formats, broader live UGC sample coverage, and physical-device/network tests.
+
+### Bounded HTTP response buffering update (2026-12-02; CI pending)
+
+Steam content-directory JSON, manifest payloads, chunk payloads, and their authenticated retry paths now use a shared URLSession.bytes(for:) incremental reader instead of buffering the entire response through data(for:). The reader rejects an oversized declared Content-Length before consuming the body, enforces the limit for unknown-length/chunked responses while reading, checks cancellation, and cancels the URLSession task immediately when the limit is crossed.
+
+Configured limits are 2 MiB for the content-server directory JSON, 64 MiB for a manifest archive, and 64 MiB for a chunk response. Local HTTP fixtures exercise both a known oversized Content-Length body and an oversized chunked body with no declared total length. These changes are implemented but not yet CI-validated; run 46745322075 is queued for code head d2a591bd4d69e15e52400b8c2b847c219e776408.
+
+This removes the specific risk of fully buffering an arbitrarily large HTTP manifest/chunk response before checking its size. It does not yet eliminate memory accumulation later in the pipeline: decoded chunks are still retained in memory for file assembly.

@@ -268,3 +268,12 @@
 - 对应最新 Actions run：<https://github.com/SX103057/111111111111111/actions/runs/46592283451>，提交 `1c5a569...`；本补记时状态 queued，尚无新验证结果。
 - 当前 main 代码 HEAD 为 `1c5a56904e81e52adf0602bd7af434a3d9a8e3df`；仓库 visibility 仍为 public。
 - 下一步：检查 run `46592283451`。如果 smoke tests 编译通过，检查 16 项测试、真实 AES→VZstd 解压→长度/CRC32/manifest Adler32 probe，最后检查 unsigned IPA artifact。若仍失败，依据新日志继续修正；不要跳过 smoke tests 直接宣称解压可用。
+
+
+### 10.11 Smoke-test fixture type correction（2026-12-01 06:42 UTC）
+
+- `1c5a569...` 的 run `46592283451`：Xcode generic iOS build **成功**，Zstandard Homebrew 安装步骤成功；standalone smoke-test 编译失败，尚未运行任何测试或在线 probe。
+- 新失败原因已从日志定位：两项 VZstd 测试的 fixture 使用 `Data`，但复用的 `appendUInt32LE(_:to:)` helper 参数类型为 `inout [UInt8]`，导致 8 处编译类型错误。不是 Zstandard 头文件问题。
+- 已在提交 `5b0fcd0fbdf8693086288d14dea2878be6efb401` 修复：fixture buffer 改为 `[UInt8]`，调用 `decompressVZstd` 时显式包装为 `Data`。
+- 新代码提交触发的 CI 尚待检查。下一步检查新 run 的 Xcode build、standalone compile、16 tests、在线 VZstd probe 和 IPA artifact。若测试继续失败，按编译器/运行时具体日志处理。
+- 重要：截至此记录，VZstd 的实现已写入，但还没有通过 smoke tests，更没有通过真实在线 chunk 解压与 Adler32 校验；没有当前 HEAD 的 IPA。

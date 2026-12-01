@@ -390,4 +390,16 @@
 - 该真实在线样本 AppID=646570 / PublishedFileID=3677098410：API 返回 consumer_app_id、hcontent_file；CM 授权成功；manifest 1 file/1 unique chunk；chunk 4048 bytes，解密解压为 4678 bytes，Adler32 7FAA0C8E。仍未通过新 downloadAndSaveDepot API 做真正的“下载→组装→SHA-1→写盘”端到端执行；当前 probe 只验证到 chunk decode。
 - 新 unsigned IPA artifact：ID 15463836726，链接 https://github.com/SX103057/111111111111111/actions/runs/46600542229/artifacts/15463836726，artifact ZIP 473,486 bytes，SHA-256 ddfad76315a7612e9367eb7fd25035f384b121e14bbde1b86a65d2002fafce4c，有效期至 2026-12-08T07:44:28Z。未签名，不可直接视作已签名可安装 App。
 - 修正早期误判：hcontent_file 不是 depotID，但它确实是 Workshop item 对应的 manifest ID。ValvePython/steam 的 get_manifest_for_workshop_item 参考实现使用 consumer_appid 作为 appID 与 depotID，并将 hcontent_file 转成 manifest ID 传给 get_manifest_request_code / get_manifest。引用代码：https://github.com/ValvePython/steam/blob/master/steam/client/cdn.py。另一公开 Go 实现说明 Workshop depot ID 可能来自 AppInfo 的 WorkshopDepotID，缺省才回退 appID；因此更稳妥的后续实现应先用 consumer_app_id + hcontent_file 按已验证的公开路径尝试，若 Steam 拒绝则明确失败，不得猜测或绕过。
-- 下一步：在 SteamWorkshopClient 解析 consumer_app_id 为 UInt32，并保留数字 hcontent_file 为 UInt64 manifest ID；将该映射与现有真实样本探测一致化，再把 SteamPipe 单 depot 下载接入 UI。UI 显示文件下载结果前，必须确保调用端拿到完整 writeAll 结果。保留匿名授权拒绝即停止的策略。
+- 后续已完成：SteamWorkshopClient 解析 consumer_app_id 与 hcontent_file；UGC 下载按钮已接入 UI；Steam API 详情只允许 visibility=0 且 banned=0 的条目继续。完整端到端探测仍待解决 manifest encrypted filenames。
+
+
+### 10.22 Steam encrypted manifest filename support added（2026-12-01 07:49 UTC）
+
+- 研究 SteamKit 的公开 DepotManifest 参考实现后确认：manifest 加密文件名以 Base64 表示，解码后为 AES-256 CBC 数据；前 16 bytes 是 AES-ECB 加密的 IV，后续为 CBC/PKCS#7 密文；解密后按 UTF-8 解释，去掉末尾 NUL，并把 Steam 备用目录分隔符转换为平台路径分隔符。符号链接目标若存在也需要解密。参考源：https://github.com/SteamRE/SteamKit/blob/master/SteamKit2/SteamKit2/Types/DepotManifest.cs。当前项目重新实现算法，未复制 SteamKit 代码。
+- 新增 SteamDepotChunkProcessor.decryptAES256CBCWithEncryptedIV，共用现有 CommonCrypto AES helper；新增 SteamDepotFilenameCryptor.decrypt，限制 Base64/明文长度、检查 AES framing、UTF-8、NUL；新增 SteamDepotManifest.decryptingFilenames(using:) 返回已解密的新 manifest，并在使用前对每条路径执行 safeRelativePath 验证。
+- downloadAndSaveDepot 现在在获取官方授权 depot key 后解密 manifest filenames，再进行 chunk budget、chunk decode、file assemble、SHA-1、staged publish；不再因 encrypted filenames 一律拒绝。
+- UI 已新增 Steam UGC 下载入口；SteamWorkshopClient 解析 consumer_app_id 为 UInt32、hcontent_file 为 manifestID UInt64；下载只允许 API 明确返回 visibility=0、banned=0 的条目。匿名 CM/manifest/CDN 若被拒绝仍立即停止。
+- 新增 encrypted filename synthetic fixture 测试，测试 Base64/AES解密与 manifest path 更新；总 smoke test 预期 24。fixture 使用测试专用 key，不是 Steam depot key。
+- 最近一次完整真实探测 run `46601100847` 通过 build、23 smoke tests 和 IPA packaging，但 full depot API 明确失败于 `manifest filenames are encrypted`。这是新增实现的直接修复目标。
+- 当前代码 HEAD：`d59617de0959936da2376ce84e0128bc19d99dfa`。对应 CI run `46601445973`：https://github.com/SX103057/111111111111111/actions/runs/46601445973；本记录时 queued，尚未构建/测试/在线验证。
+- 下一步：检查 run `46601445973` 的编译、24 smoke tests、真实 UGC 完整下载探测。如果 live full-depot probe 成功，确认真实样本完成 manifest filename decrypt → chunk fetch/decrypt/decompress/checksum → file assembly/SHA-1 → staged disk write；若失败，根据具体错误继续修正。随后把 SteamWorkshopClient 的字段映射加入独立 smoke test，而不只依赖 app target 编译。

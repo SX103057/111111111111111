@@ -200,3 +200,31 @@ Steam manifest 响应在进入 depot manifest parser 前可能有 ZIP 容器包�
 - 上游关键路径：\`PublishedFileResolver\`、\`UgcWorkshopDownloader\`、\`SteamContentClient\`、\`SteamDirectoryClient\`、\`SteamPacketCodec\`、\`OkHttpSteamCmSession\`、\`DepotManifestParser\`、\`WorkshopChunkProcessor\`。
 
 上游的实现细节是研究参考，不是 Valve 对匿名访问成功率或协议稳定性的保证。
+
+
+## 11. VZip / LZMA chunk 格式研究（2026-12-01）
+
+已对照 SteamKit 当前公开实现检查 VZip 帧结构。该代码仅作为协议格式参考，没有复制或移植其实现。
+
+普通 VZip（版本 `a`，常见 magic 显示为 `VZa`）结构：
+
+| 部分 | 长度 | 说明 |
+|---|---:|---|
+| Header | 7 bytes | 两字节 little-endian magic `VZ`、版本字节 `a`、4 字节时间戳或 CRC 字段 |
+| LZMA properties | 5 bytes | LZMA1 属性：lc/lp/pb 字节 + 4 字节字典大小 |
+| Compressed stream | 可变 | raw LZMA1 stream，不是 ZIP，也不是 XZ 文件 |
+| Footer | 10 bytes | CRC32（4 bytes）、解压后长度（4 bytes）、little-endian footer magic `zv`（2 bytes） |
+
+解析时必须检查最小长度、header magic、版本、footer magic、非负且不超过配置上限的输出长度。解压后还必须检查 CRC32，并继续检查 manifest 中的原始长度与 zero-seeded Adler32。不能仅凭 `VZa` 前缀就认定数据完整。
+
+**Apple Compression 框架不能直接作为该格式的解码器：** Apple 文档明确说明 `COMPRESSION_LZMA` 只支持封装在 XZ 容器中的 LZMA2；Steam VZip 使用带 5-byte properties 的 raw LZMA1 stream，两者格式不兼容。参考：<https://developer.apple.com/documentation/compression/compression_lzma>。
+
+SteamKit 的 `VZipUtil.cs` 与 `LzmaDecoder.cs` 可用于交叉核对帧布局和 raw LZMA 解码要求：
+- <https://github.com/SteamRE/SteamKit/blob/7c6e2f0309aa2d33c0769d18cf799450c0d02f91/SteamKit2/SteamKit2/Util/VZipUtil.cs>
+- <https://github.com/SteamRE/SteamKit/blob/7c6e2f0309aa2d33c0769d18cf799450c0d02f91/SteamKit2/SteamKit2/Util/LzmaDecoder.cs>
+
+SteamKit 项目文件声明其许可证为 LGPL-2.1-only。当前项目没有复制这些文件；在完成许可证兼容性评估前，不应直接移植或复制其解码器。参考：<https://github.com/SteamRE/SteamKit/blob/7c6e2f0309aa2d33c0769d18cf799450c0d02f91/SteamKit2/SteamKit2/SteamKit2.csproj>。
+
+另需区分 VZip 普通帧与 delta 帧：`VZd` 需要匹配的源 chunk 作为 preset dictionary，不能按普通 `VZa` 独立解码；`VSZd` 是另一种 Zstandard delta 路径，也需要源 chunk。当前两种 delta 均未实现。
+
+**当前代码状态：** 尚未加入 VZip/LZMA 解码器，也没有 VZip fixture 测试。下一步先评估可在 iOS 静态链接、许可证清晰且支持 raw LZMA1 的实现，再加入真实/可复现 fixture，覆盖属性错误、截断输入、输出上限、CRC 错误和成功解码。通过测试前不得把 VZip 标记为支持。

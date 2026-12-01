@@ -918,6 +918,79 @@ enum SteamDepotFileAssembler {
 /// Writes only fully assembled and verified regular files beneath an app-owned directory.
 /// Each existing path component is checked so a symlink cannot redirect output elsewhere.
 enum SteamDepotFileWriter {
+    /// Stages every file before publishing any of them. If a publish move fails,
+    /// already-published files are removed so callers do not keep a partial depot.
+    static func writeAll(
+        files: [SteamDepotManifestFile],
+        decodedChunks: [Data: Data],
+        to directoryURL: URL,
+        maximumFileBytes: Int = 256 * 1024 * 1024,
+        fileManager: FileManager = .default
+    ) throws -> [URL] {
+        let root = directoryURL.standardizedFileURL
+        try ensureDirectory(root, fileManager: fileManager)
+
+        var relativePaths: [String] = []
+        var seenPaths = Set<String>()
+        for file in files {
+            let path = try file.safeRelativePath()
+            guard seenPaths.insert(path).inserted else {
+                throw SteamDepotManifestError.invalidFile("duplicate output path: \\(path)")
+            }
+            let destination = path.split(separator: "/").reduce(root) {
+                $0.appendingPathComponent(String($1), isDirectory: false)
+            }
+            guard !itemExists(at: destination, fileManager: fileManager) else {
+                throw SteamDepotManifestError.invalidFile("destination already exists: \\(path)")
+            }
+            relativePaths.append(path)
+        }
+
+        let staging = root.appendingPathComponent(".workshop-staging-\\(UUID().uuidString)", isDirectory: true)
+        try fileManager.createDirectory(at: staging, withIntermediateDirectories: false)
+        var published: [URL] = []
+        do {
+            for file in files {
+                _ = try write(
+                    file: file,
+                    decodedChunks: decodedChunks,
+                    to: staging,
+                    maximumFileBytes: maximumFileBytes,
+                    fileManager: fileManager
+                )
+            }
+
+            for path in relativePaths {
+                let components = path.split(separator: "/").map(String.init)
+                guard let filename = components.last else {
+                    throw SteamDepotManifestError.unsafePath(path)
+                }
+                var parent = root
+                for component in components.dropLast() {
+                    parent.appendPathComponent(component, isDirectory: true)
+                    try ensureDirectory(parent, fileManager: fileManager)
+                }
+                let destination = parent.appendingPathComponent(filename, isDirectory: false)
+                guard !itemExists(at: destination, fileManager: fileManager) else {
+                    throw SteamDepotManifestError.invalidFile("destination appeared during commit: \\(path)")
+                }
+                let staged = components.reduce(staging) {
+                    $0.appendingPathComponent($1, isDirectory: false)
+                }
+                try fileManager.moveItem(at: staged, to: destination)
+                published.append(destination)
+            }
+            try? fileManager.removeItem(at: staging)
+            return published
+        } catch {
+            for url in published.reversed() {
+                try? fileManager.removeItem(at: url)
+            }
+            try? fileManager.removeItem(at: staging)
+            throw error
+        }
+    }
+
     static func write(
         file: SteamDepotManifestFile,
         decodedChunks: [Data: Data],

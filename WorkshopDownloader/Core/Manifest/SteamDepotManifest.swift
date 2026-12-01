@@ -1,5 +1,6 @@
 import Foundation
 import CommonCrypto
+import libzstd
 
 struct SteamDepotManifest: Equatable {
     let depotID: UInt32
@@ -128,6 +129,91 @@ enum SteamDepotChunkProcessor {
             throw SteamDepotManifestError.sectionTooLarge(clear.count)
         }
         return SteamDepotChunkPayload(data: clear, encoding: detectEncoding(clear, expectedLength: expectedUncompressedLength))
+    }
+
+
+    static func decompressVZstd(
+        _ container: Data,
+        expectedOutputLength: UInt32,
+        maximumOutputBytes: Int = 64 * 1024 * 1024
+    ) throws -> Data {
+        let bytes = [UInt8](container)
+        let headerLength = 8
+        let footerLength = 15
+        guard bytes.count >= headerLength + footerLength,
+              Array(bytes[0..<4]) == Array("VSZa".utf8),
+              Array(bytes.suffix(3)) == Array("zsv".utf8) else {
+            throw SteamDepotManifestError.invalidChunk("invalid VZstd header/footer")
+        }
+
+        let headerCRC = readUInt32LE(bytes, at: 4)
+        let footerStart = bytes.count - footerLength
+        let footerCRC = readUInt32LE(bytes, at: footerStart)
+        let declaredLength = readUInt32LE(bytes, at: bytes.count - 11)
+        guard headerCRC == footerCRC else {
+            throw SteamDepotManifestError.invalidChunk("VZstd header/footer CRC fields differ")
+        }
+        guard declaredLength == expectedOutputLength,
+              declaredLength > 0,
+              UInt64(declaredLength) <= UInt64(maximumOutputBytes) else {
+            throw SteamDepotManifestError.invalidChunk("VZstd output length does not match manifest or exceeds limit")
+        }
+
+        let frame = Data(bytes[headerLength..<footerStart])
+        guard !frame.isEmpty else {
+            throw SteamDepotManifestError.invalidChunk("VZstd Zstandard frame is empty")
+        }
+        var output = Data(count: Int(declaredLength))
+        let decodedSize = output.withUnsafeMutableBytes { destination in
+            frame.withUnsafeBytes { source in
+                ZSTD_decompress(
+                    destination.baseAddress,
+                    destination.count,
+                    source.baseAddress,
+                    source.count
+                )
+            }
+        }
+        if ZSTD_isError(decodedSize) != 0 {
+            let message = String(cString: ZSTD_getErrorName(decodedSize))
+            throw SteamDepotManifestError.invalidChunk("Zstandard decompression failed: \(message)")
+        }
+        guard decodedSize == Int(declaredLength) else {
+            throw SteamDepotManifestError.invalidChunk("Zstandard output length mismatch")
+        }
+        guard crc32(output) == footerCRC else {
+            throw SteamDepotManifestError.invalidChunk("VZstd CRC32 verification failed")
+        }
+        return output
+    }
+
+    static func adler32ZeroSeed(_ data: Data) -> UInt32 {
+        let modulus: UInt32 = 65_521
+        var a: UInt32 = 0
+        var b: UInt32 = 0
+        for byte in data {
+            a = (a + UInt32(byte)) % modulus
+            b = (b + a) % modulus
+        }
+        return (b << 16) | a
+    }
+
+    private static func crc32(_ data: Data) -> UInt32 {
+        var crc: UInt32 = 0xFFFF_FFFF
+        for byte in data {
+            crc ^= UInt32(byte)
+            for _ in 0..<8 {
+                crc = (crc & 1) == 1 ? (crc >> 1) ^ 0xEDB8_8320 : crc >> 1
+            }
+        }
+        return crc ^ 0xFFFF_FFFF
+    }
+
+    private static func readUInt32LE(_ bytes: [UInt8], at offset: Int) -> UInt32 {
+        UInt32(bytes[offset])
+            | (UInt32(bytes[offset + 1]) << 8)
+            | (UInt32(bytes[offset + 2]) << 16)
+            | (UInt32(bytes[offset + 3]) << 24)
     }
 
     static func decryptAES256ECBBlock(_ block: Data, key: Data) throws -> Data {

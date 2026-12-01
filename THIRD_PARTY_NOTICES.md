@@ -18,3 +18,13 @@ The iOS app does not include Steam account credentials or any third-party servic
 ## Project license
 
 This repository's own license has not yet been selected. No license is implied by the existence of this notice.
+
+## Meta / Zstandard (zstd) library
+
+- Package: <https://github.com/meta/zstd>
+- Version pinned by the Xcode project: **1.5.7**
+- Product/module: `libzstd`
+- License: BSD License for Zstandard software (Meta Platforms, Inc. and contributors).
+- Use: Zstandard decompression for Steam's VZstd depot chunk container. The package is resolved from its upstream Swift Package Manager repository; its source is not copied into this repository.
+- The upstream BSD license permits source and binary redistribution subject to retaining the copyright notice, conditions, and disclaimer. The package's `LICENSE` file is the authoritative complete text: <https://github.com/meta/zstd/blob/v1.5.7/LICENSE>.
+

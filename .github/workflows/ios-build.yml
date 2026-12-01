@@ -40,14 +40,20 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             build
 
+      - name: Install host Zstandard library for smoke tests
+        run: brew install zstd
+
       - name: Run Steam depot manifest parser smoke tests
         run: |
           set -euo pipefail
+          ZSTD_PREFIX="$(brew --prefix zstd)"
           clang -Wall -Wextra -Werror -I Vendor/CZlib \
             -c Vendor/CZlib/zipinflate.c \
             -o "$RUNNER_TEMP/zipinflate.o"
           swiftc -parse-as-library \
             -I Vendor/CZlib \
+            -I Vendor/Zstd \
+            -I "$ZSTD_PREFIX/include" \
             WorkshopDownloader/Core/Manifest/SteamDepotManifest.swift \
             WorkshopDownloader/Core/Manifest/SteamDepotManifestArchive.swift \
             WorkshopDownloader/Sources/Steam/SteamCMProtocol.swift \
@@ -55,6 +61,7 @@ jobs:
             WorkshopDownloader/Sources/Steam/SteamContentDirectoryClient.swift \
             Tests/ManifestParserSmokeTests.swift \
             "$RUNNER_TEMP/zipinflate.o" -lz \
+            -L "$ZSTD_PREFIX/lib" -lzstd \
             -o "$RUNNER_TEMP/manifest-parser-tests"
           "$RUNNER_TEMP/manifest-parser-tests"
 

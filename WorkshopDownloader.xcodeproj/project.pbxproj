@@ -19,6 +19,7 @@
 		100000000000000000000013 /* zipinflate.c in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000017 /* zipinflate.c */; };
 		100000000000000000000014 /* SteamCMProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000015 /* SteamCMProtocol.swift */; };
 		100000000000000000000015 /* SteamCMAnonymousClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000016 /* SteamCMAnonymousClient.swift */; };
+		100000000000000000000016 /* libzstd in Frameworks */ = {isa = PBXBuildFile; productRef = 200000000000000000000020 /* libzstd */; };
 		100000000000000000000008 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000010 /* LaunchScreen.storyboard */; };
 
 		200000000000000000000001 /* WorkshopDownloaderApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/WorkshopDownloaderApp.swift; sourceTree = "<group>"; };
@@ -41,7 +42,7 @@
 		200000000000000000000015 /* SteamCMProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/Steam/SteamCMProtocol.swift; sourceTree = "<group>"; };
 		200000000000000000000016 /* SteamCMAnonymousClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/Steam/SteamCMAnonymousClient.swift; sourceTree = "<group>"; };
 
-		300000000000000000000001 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		300000000000000000000001 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (100000000000000000000016 /* libzstd in Frameworks */,); runOnlyForDeploymentPostprocessing = 0; };
 
 		400000000000000000000001 = {
 			isa = PBXGroup;
@@ -115,6 +116,9 @@
 			productName = WorkshopDownloader;
 			productReference = 200000000000000000000009 /* WorkshopDownloader.app */;
 			productType = "com.apple.product-type.application";
+			packageProductDependencies = (
+				200000000000000000000020 /* libzstd */,
+			);
 		};
 
 		800000000000000000000001 /* Project object */ = {
@@ -242,6 +246,19 @@
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
+		};
+		200000000000000000000020 /* libzstd */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 300000000000000000000002 /* XCRemoteSwiftPackageReference "zstd" */;
+			productName = libzstd;
+		};
+		300000000000000000000002 /* XCRemoteSwiftPackageReference "zstd" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/meta/zstd.git";
+			requirement = {
+				kind = exactVersion;
+				version = 1.5.7;
+			};
 		};
 	};
 	rootObject = 800000000000000000000001 /* Project object */;

@@ -164,12 +164,14 @@ enum ManifestParserSmokeTests {
         let zeroDepot = """
         "appinfo" { "depots" { "workshopdepot" "0" } }
         """
-        precondition(try SteamAppInfoParser.workshopDepotID(from: Data(zeroDepot.utf8)) == nil)
+        let zeroDepotResult = try SteamAppInfoParser.workshopDepotID(from: Data(zeroDepot.utf8))
+        precondition(zeroDepotResult == nil)
 
         let noDepot = """
         "appinfo" { "depots" { "228980" { "name" "Other Depot" } } }
         """
-        precondition(try SteamAppInfoParser.workshopDepotID(from: Data(noDepot.utf8)) == nil)
+        let noDepotResult = try SteamAppInfoParser.workshopDepotID(from: Data(noDepot.utf8))
+        precondition(noDepotResult == nil)
 
         let duplicateKey = """
         "appinfo" { "depots" { "workshopdepot" "123" "workshopdepot" "456" } }
@@ -216,7 +218,8 @@ enum ManifestParserSmokeTests {
         let tokenRequest = try SteamProtobufMessage.decode(
             SteamCMMessageBuilder.picsAccessTokenRequestBody(appID: appID)
         )
-        precondition(try SteamProtobufMessage.allVarints(2, in: tokenRequest) == [UInt64(appID)])
+        let requestedAppIDs = try SteamProtobufMessage.allVarints(2, in: tokenRequest)
+        precondition(requestedAppIDs == [UInt64(appID)])
 
         let appInfoBuffer = Data(#""appinfo" { "depots" { "workshopdepot" "646571" } }"#.utf8)
         let firstAppEntry = SteamProtobufMessage.fieldVarint(1, UInt64(appID))
@@ -235,9 +238,8 @@ enum ManifestParserSmokeTests {
         precondition(!productInfo.missingToken)
         precondition(!productInfo.unknownAppID)
         precondition(productInfo.appInfoBuffer == appInfoBuffer)
-        precondition(
-            try SteamAppInfoParser.workshopDepotID(from: productInfo.appInfoBuffer!) == 646571
-        )
+        let parsedWorkshopDepot = try SteamAppInfoParser.workshopDepotID(from: productInfo.appInfoBuffer!)
+        precondition(parsedWorkshopDepot == 646571)
 
         let missingTokenEntry = SteamProtobufMessage.fieldVarint(1, UInt64(appID))
             + SteamProtobufMessage.fieldVarint(3, 1)

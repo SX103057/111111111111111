@@ -384,3 +384,10 @@ Unsigned IPA artifact: `15544319030` (550,612 bytes; uploaded archive SHA-256 `8
 ## Follow-up — bound Steam metadata API responses (CI pending)
 
 The Steam CM directory response is now capped at 512 KiB and the GetPublishedFileDetails response at 2 MiB. Both share the incremental bounded-response reader already used for CDN directory, manifest and chunk traffic; known oversized Content-Length responses are rejected early and chunked/unknown-length responses stop once the cap is crossed. The local HTTP integration probe now exercises all three error types against both oversized fixture styles. This code is committed, but its Actions run 133 (`46758810053`) is still pending and must pass before it is considered validated.
+
+
+## Run 133 validation and engineering notes (2026-12-02)
+
+Run 46758810053 succeeded on code SHA `fe0cbb9a4c6e110f1af6b85bd33d1ea2b4a58555`: generic iOS arm64 Release build, 28 smoke tests, bounded HTTP-body checks for CDN/CM-directory/Workshop metadata (known-length and chunked), live Steam probes and the one-sample full UGC flow, unsigned IPA package. This confirms that tested commit only; physical installation and local-network verification remain unperformed.
+
+Next reliability target: cap direct-file downloads handled by `URLSessionDownloadTask`. Check cumulative delegate byte callbacks, cancel on threshold, recheck completed temporary file size before publishing, clean failures, and test with fixture responses. Note that URLSession's download-task temporary-file behavior makes callback cancellation best-effort rather than a strict streaming memory/disk bound. Do not claim cap is implemented or validated until code and CI prove it.

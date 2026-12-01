@@ -38,7 +38,8 @@ enum ManifestParserSmokeTests {
             0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,
             0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF
         ])
-        precondition(try SteamDepotChunkProcessor.decryptAES256ECBBlock(cipher, key: key) == expected)
+        let decrypted = try SteamDepotChunkProcessor.decryptAES256ECBBlock(cipher, key: key)
+        precondition(decrypted == expected)
     }
 
     private static func testValidManifestAndUnknownFields() throws {

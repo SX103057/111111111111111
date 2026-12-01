@@ -188,6 +188,16 @@
 - 当前仍未实现：AES 解密、VZip/VZstd/ZIP chunk 解压、Adler32/文件 SHA-1 校验、按 chunk offset 组装文件、将 UGC 流程接入 App UI。chunk 只完成网络下载，不能说 MOD 文件已下载完成。
 - 下一项最小任务：基于官方 depot key 对刚下载的公开样本 chunk 做 AES 解密并仅输出解密后格式标识/长度；不输出 key。然后再决定 LZMA/Zstd 依赖方案。
 
+### 10.3 AES chunk decryptor implementation（2026-12-01 06:24 UTC）
+
+- 当前 main HEAD：`89f2e85796a57ab2e32e3d0b6357681b5e761db3`。
+- 新增 `SteamDepotChunkProcessor`：使用 CommonCrypto AES-256，按 SteamPipe chunk 方式先对前 16-byte IV block 做 AES-ECB 解密，再对剩余密文做 AES-CBC/PKCS7 解密；限制 key 长度 32 bytes、输入块对齐和输出最大 64 MiB。
+- 解密后只识别 `VSZa`（VZstd）、`VZa`（VZip）、ZIP local header、raw（长度等于 manifest original length）或 unknown；当前尚未执行 VZip/VZstd/ZIP 解压，也未做 Adler32 / SHA-1 / 文件组装。
+- 增加 NIST AES-256-ECB 测试向量，smoke test runner 调用 14 个测试函数。测试输出数量文本已更新为 14。
+- 对应 Actions run <https://github.com/SX103057/111111111111111/actions/runs/46590136363> 在本补记时仍为 queued；此前代码提交 `c249a2d...` 的 build 与 live probe 成功，但不能把此前 CI 结果算作 AES 新代码的编译/测试结果。
+- AES 解密器尚未接入真实 live chunk probe，也未用 Steam 返回的 depot key 对样本 chunk 实际解密。当前阶段只能说代码已写入，不能说解密成功。
+- 下一步：等当前 HEAD CI 结束；若通过，再把真实 probe 的 `rawChunk + depotKey` 送入处理器，只输出解密后的 magic/长度，不输出 key 或明文内容；再依据真实格式选 LZMA/Zstandard 解码方案。
+
 ## 11. 每次会话结束前必须更新本文件
 
 更新以下内容：

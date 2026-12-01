@@ -6,7 +6,7 @@
 
 当前版本已建立可由 Xcode 构建的 iOS App、SwiftUI 界面、Steam 公开条目详情查询，以及对 Steam 返回 `file_url` 的基本下载支持。
 
-**当前仍不是完整工坊浏览器。** 现有 UI 仍以手动输入 AppID 和 PublishedFileID 为主，只有 `file_url` 路径已接入基本下载。`hcontent_file` 的底层匿名 CM、manifest request code、CDN token、manifest、chunk 和 depot key 已对一个公开样本完成真实在线验证；chunk 解密/解压/校验/组装尚未完成，UI 也尚未接入这条完整 UGC 流程。关键词搜索、分页、下载队列和补给站接入仍未完成。
+**当前仍不是完整工坊浏览器。** 现有 UI 仍以手动输入 AppID 和 PublishedFileID 为主，只有 `file_url` 路径已接入基本下载。`hcontent_file` 的底层匿名 CM、manifest request code、CDN token、manifest、chunk 和 depot key 已对一个公开样本完成真实在线验证；chunk AES 解密代码已加入但当前 HEAD CI 尚待验证；真实样本尚未完成解密/解压/校验/组装，UI 也尚未接入这条完整 UGC 流程。关键词搜索、分页、下载队列和补给站接入仍未完成。
 
 Steam 内容服务器目录查询已经通过真实在线探测：GitHub Actions 于 2026-12-01 对 appID 570、cellID 0 请求目录，成功解码并筛选出 11 个服务器，类型均为 `SteamCache`，HTTPS 支持均为 `mandatory`。11 项 smoke tests 也通过（截至提交 `cd202...`），覆盖目录 JSON 字段、AppID/代理/服务器类型过滤、负载排序、HTTPS 选择、Steam CM packet framing/匿名登录字段、manifest parser 和 ZIP 解包。**这只验证了目录 API，不代表任何 manifest URL 可访问，也不代表 UGC 文件可下载。**
 

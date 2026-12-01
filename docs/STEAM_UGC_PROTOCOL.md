@@ -148,7 +148,7 @@ Steam manifest 响应在进入 depot manifest parser 前可能有 ZIP 容器包�
 
 ## 7. Chunk 处理要求
 
-**当前真实样本结果：** 已下载一个 4048-byte chunk，manifest 预期解压长度 4678 bytes；通过 EMsg 5438/5439 的官方请求已获得匹配 depot 的 32-byte key。chunk 数据仍未解密，故尚未确认压缩格式或完成内容校验。
+**当前真实样本结果：** 已下载一个 4048-byte chunk，manifest 预期解压长度 4678 bytes；通过 EMsg 5438/5439 的官方请求已获得匹配 depot 的 32-byte key。新增 `SteamDepotChunkProcessor` 已写入 AES-256 ECB-IV derivation + CBC/PKCS7 解密与格式识别代码，但当前 HEAD 的 CI 尚未完成，且尚未用真实样本 key/chunk 在线验证。VZip/VZstd/ZIP 解压、Adler32、文件 SHA-1 和组装仍未实现。
 
 参考上游实现和 SteamPipe 格式，可能遇到：
 - 已解压原始数据；

@@ -598,7 +598,7 @@ extension SteamContentDirectoryClient {
             depotID: depotID,
             manifestID: manifestID
         )
-        let manifest = try await downloadAndParseManifest(
+        let downloadedManifest = try await downloadAndParseManifest(
             appID: appID,
             depotID: depotID,
             manifestID: manifestID,
@@ -613,11 +613,11 @@ extension SteamContentDirectoryClient {
             }
         )
 
-        guard !manifest.filenamesEncrypted else {
-            throw SteamDepotManifestError.invalidFile(
-                "manifest filenames are encrypted; filename decryption is not implemented"
-            )
-        }
+        let depotKey = try await cmClient.requestDepotDecryptionKey(
+            appID: appID,
+            depotID: depotID
+        )
+        let manifest = try downloadedManifest.decryptingFilenames(using: depotKey)
 
         var totalDecodedBytes: UInt64 = 0
         for chunk in manifest.uniqueChunks {
@@ -629,11 +629,6 @@ extension SteamContentDirectoryClient {
             }
             totalDecodedBytes = next
         }
-
-        let depotKey = try await cmClient.requestDepotDecryptionKey(
-            appID: appID,
-            depotID: depotID
-        )
 
         var decodedChunks: [Data: Data] = [:]
         decodedChunks.reserveCapacity(manifest.uniqueChunks.count)

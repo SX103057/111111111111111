@@ -73,6 +73,7 @@ jobs:
             WorkshopDownloader/Sources/Steam/SteamCMAnonymousClient.swift \
             WorkshopDownloader/Sources/Steam/SteamAppInfoParser.swift \
             WorkshopDownloader/Sources/Steam/SteamContentDirectoryClient.swift \
+            WorkshopDownloader/Sources/Steam/SteamWorkshopClient.swift \
             Tests/ManifestParserSmokeTests.swift \
             "$RUNNER_TEMP/zipinflate.o" "$RUNNER_TEMP/lzmadec.o" "$RUNNER_TEMP/lzma-wrapper.o" -lz \
             -L "$ZSTD_PREFIX/lib" -lzstd \

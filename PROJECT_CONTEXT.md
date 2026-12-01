@@ -357,3 +357,15 @@
 - 当前 smoke tests 预期由 21 增至 22；必须等 CI 结果确认。
 - 重要限制：writer 目前是独立安全落盘原语，尚未接入真实 Steam chunk 下载调度；assembler 仍然一次性在内存中组装单文件，默认 256 MiB 上限。尚无完整 Workshop 文件端到端下载。
 - 下一步：检查 run `46598394227` 的 Xcode build、22 smoke tests、live probes 和 unsigned IPA；若通过，再将真实 chunk 下载与 decode → assemble → write 串联。处理 manifest encrypted filenames、VZd/VSZd delta、ZIP chunk、HTTP streaming size limits 与大文件内存策略时必须分别验证，不得把未支持格式误报为成功。
+
+
+### 10.19 SteamPipe 单 depot 下载编排（2026-12-01 07:33 UTC）
+
+- 提交 `965d5704aead07f22d4baa97d3da389c03d5a2dc` 在 `SteamContentDirectoryClient.swift` 增加 `downloadAndSaveDepot`。
+- 编排步骤：CM 获取 manifest request code → 下载/解包/解析 manifest → 检查 manifest/depot ID → 拒绝尚未支持的 encrypted filenames → 对唯一 chunk 总解码量做预算 → CM 获取 depot key → 按 manifest chunk ID 下载 CDN chunk（401/403 时只通过官方 CM token provider 请求 token）→ AES/格式解压/长度/Adler32 验证 → 每个 manifest 文件组装并校验 SHA-1 → 安全写入输出目录。
+- Depot key 仅保存在本次函数调用的局部变量，不写入文件或日志。遇到授权拒绝不会尝试绕过。
+- 该 API 要求调用者提供明确的 `appID`、`depotID`、`manifestID`。**不能把 `hcontent_file` 字符串直接当作 depotID 或 manifestID**；SteamWorkshopItemDetails 目前尚无可靠 depot/manifest 映射，所以此方法尚未接入 UI。
+- 限制：只支持当前已实现的 raw/VZip/VZstd/单文件 ZIP chunk；VZd/VSZd delta 和加密文件名仍拒绝/不支持。chunk 请求目前顺序执行，所有解码 chunk 暂存内存；默认总解码 chunk 预算 512 MiB、单 chunk 64 MiB、单文件写入上限 256 MiB。manifest/chunk HTTP 响应仍由 URLSession 一次性载入后才检查大小，不是严格 streaming 限制。
+- 写入多个文件不是整体事务：如果后续文件写入失败，之前已完成的文件可能留在输出目录；后续需要增加临时 staging 目录和整体提交/回滚策略。
+- CI run `46599096661` 对应提交 `965d570...`，截至本记录时仍在 Xcode build 阶段，测试/在线 probe/IPA 尚未完成。结果以 Actions 实际结论为准。
+- 下一步：检查 run `46599096661`。若编译失败，先修复；若通过，新增对 orchestration 的 mock/injected-client 测试，再处理事务式目录写入与 UI 需要的可靠 depot/manifest 标识来源。

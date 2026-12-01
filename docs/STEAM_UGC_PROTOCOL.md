@@ -283,3 +283,24 @@ Protocol references used for this investigation:
 - PICS AppInfo retrieval, PICS token requests, multipart response handling and a bounded KeyValues parser are not implemented.
 - Next engineering task for this area: implement/test the PICS flow separately, prove it with a harmless public AppInfo fixture and one public app metadata probe, then wire the resolved depot ID into the existing already-separated `appID`/`depotID` arguments.
 
+
+
+## 13. Implementation status correction (2026-12-02)
+
+This section is the authoritative current implementation/validation snapshot and supersedes older status statements in sections 1, 3, 5, 7 and 12 where they conflict.
+
+### Implemented in the current integration branch
+
+- PICS ProductInfo request/response (EMsg 8903/8904), AccessToken request/response (8905/8906), bounded multipart response collection, gzip EMsg.Multi expansion and access-token retry using only a token actually returned by Steam.
+- A bounded KeyValues parser extracts only the nested `depots.workshopdepot` scalar. It rejects duplicate keys, malformed structures, invalid UTF-8, embedded NUL, excessive payload/token/depth/length, and non-numeric/non-UInt32 values. It accepts a valid AppInfo response where the key is absent or zero as a nil mapping.
+- UI resolves the Workshop depot from PICS AppInfo before SteamPipe download, passes the consumer AppID separately from the resolved depot ID, and falls back to consumer_app_id only when a valid AppInfo response omits/zeros workshopdepot. PICS denial, unknown app, malformed AppInfo and transport/protocol failures abort rather than guessing.
+- VZip/LZMA, VZstd, ZIP and raw chunk decoding are implemented in the current integration branch, with checksum/length validation. VZd/VSZd delta formats remain unsupported.
+- The full download path includes manifest retrieval/parsing, depot key request, chunk fetch/decrypt/decompress, file assembly, Adler32/SHA-1 validation and staged file writing. Real online validation is still limited to the single public sample below.
+
+### Validation boundary
+
+- Actions run 46722323778, attempt 3, passed on code HEAD `02037ef02f31bd60f4998df702b7aa51c3509854`: Xcode Release build, 27 smoke tests, direct-download progress/cancel/404 integration checks, live directory/PICS/anonymous CM/UGC probe and unsigned IPA packaging.
+- Live PICS resolved AppID 646570 to `workshopdepot=646570`; live UGC sample AppID 646570 / PublishedFileID 3677098410 completed manifest/chunk processing, VZstd decode, file assembly, SHA-1 and staged write. This does not establish compatibility for other AppIDs or every Workshop item.
+- Follow-up parser regression tests were added in commit `9a6a89f61a916eaea4b844cbec5d91ad9aa6bbc9`: ignore unrelated `common.workshopdepot` and reject nested-object `depots.workshopdepot`. Their CI run 106 must be checked before treating these new tests as passed.
+- The CI IPA is unsigned and has not been installed/tested on a physical iPad. Target-network/domestic direct-connect testing is also outstanding.
+- Do not describe old statements such as “PICS not implemented”, “VZip not implemented”, or “complete UGC path not verified” as the current integration-branch status. Those statements remain historically true for earlier snapshots, not for this branch.

@@ -248,6 +248,9 @@ struct DownloadManager {
             ))
         }
 
+        // Keep the task-specific delegate alive until the completion continuation resolves.
+        defer { withExtendedLifetime(progressDelegate) {} }
+
         let task = session.downloadTask(with: URLRequest(url: remoteURL))
         task.delegate = progressDelegate
 

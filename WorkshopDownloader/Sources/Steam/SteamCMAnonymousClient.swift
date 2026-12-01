@@ -424,6 +424,7 @@ private final class SteamCMWebSocketDelegate: NSObject, URLSessionWebSocketDeleg
 
     init(connectionGate: SteamCMConnectionGate) {
         self.connectionGate = connectionGate
+        super.init()
     }
 
     func urlSession(

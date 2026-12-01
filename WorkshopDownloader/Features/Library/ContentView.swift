@@ -9,6 +9,8 @@ struct ContentView: View {
     @State private var downloadedDepotURLs: [URL] = []
     @State private var isLookingUp = false
     @State private var isDownloading = false
+    @State private var downloadProgress: SteamDepotDownloadProgress?
+    @State private var activeDepotDownloadTask: Task<Void, Never>?
 
     private let steamClient = SteamWorkshopClient()
     private let downloadManager = DownloadManager()
@@ -78,6 +80,31 @@ struct ContentView: View {
                     .disabled(isLookingUp || isDownloading || appID.isEmpty || publishedFileID.isEmpty)
                 }
 
+                if let downloadProgress {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(downloadProgress.phase.title)
+                            .font(.subheadline.weight(.semibold))
+                        Text(downloadProgress.detail)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        if let fraction = downloadProgress.fractionCompleted {
+                            ProgressView(value: fraction)
+                        } else {
+                            ProgressView()
+                        }
+                        if isDownloading {
+                            Button("取消下载") {
+                                activeDepotDownloadTask?.cancel()
+                            }
+                            .buttonStyle(.bordered)
+                            .tint(.red)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                        }
+                    }
+                    .padding(12)
+                    .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
+                }
+
                 if let statusMessage {
                     Text(statusMessage)
                         .font(.subheadline)
@@ -132,7 +159,7 @@ struct ContentView: View {
                 .disabled(isDownloading || isLookingUp)
             } else if item.manifestID != nil, item.consumerAppID != nil {
                 Button {
-                    Task { await downloadWorkshopDepot(item) }
+                    startWorkshopDepotDownload(item)
                 } label: {
                     HStack {
                         if isDownloading {
@@ -226,7 +253,7 @@ struct ContentView: View {
             Section("数据源") {
                 LabeledContent("Steam 公开条目详情", value: "已接入（手动 ID）")
                 LabeledContent("Steam file_url 直链", value: "已接入")
-                LabeledContent("Steam UGC 清单/CDN", value: "已接入（待完整验证）")
+                LabeledContent("Steam UGC 清单/CDN", value: "已接入（单样本端到端验证）")
                 LabeledContent("补给站", value: "待核实接入")
             }
 
@@ -259,6 +286,14 @@ struct ContentView: View {
     }
 
     @MainActor
+    private func startWorkshopDepotDownload(_ item: SteamWorkshopItemDetails) {
+        guard activeDepotDownloadTask == nil else { return }
+        activeDepotDownloadTask = Task {
+            await downloadWorkshopDepot(item)
+        }
+    }
+
+    @MainActor
     private func downloadWorkshopDepot(_ item: SteamWorkshopItemDetails) async {
         guard let consumerAppID = item.consumerAppID,
               let manifestID = item.manifestID else {
@@ -267,10 +302,14 @@ struct ContentView: View {
         }
 
         isDownloading = true
+        downloadProgress = nil
         statusMessage = nil
         downloadedURL = nil
         downloadedDepotURLs = []
-        defer { isDownloading = false }
+        defer {
+            isDownloading = false
+            activeDepotDownloadTask = nil
+        }
 
         do {
             let documentsDirectory = try FileManager.default.url(
@@ -300,12 +339,24 @@ struct ContentView: View {
                 appID: consumerAppID,
                 depotID: consumerAppID,
                 manifestID: manifestID,
-                to: itemDirectory
+                to: itemDirectory,
+                progress: { value in
+                    downloadProgress = value
+                }
             )
             downloadedDepotURLs = urls
             statusMessage = "SteamPipe 下载完成，已保存 \(urls.count) 个文件。"
         } catch {
-            statusMessage = "SteamPipe 下载失败：\(error.localizedDescription)"
+            let wasCancelled = Task.isCancelled
+                || error is CancellationError
+                || (error as? URLError)?.code == .cancelled
+            if wasCancelled {
+                downloadProgress = nil
+                statusMessage = "下载已取消。"
+            } else {
+                downloadProgress = nil
+                statusMessage = "SteamPipe 下载失败：\(error.localizedDescription)"
+            }
         }
     }
 

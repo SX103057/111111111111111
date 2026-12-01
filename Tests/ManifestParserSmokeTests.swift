@@ -181,8 +181,8 @@ enum ManifestParserSmokeTests {
         precondition(noDepotResult == nil)
 
         // Braces are tokens too; object-heavy AppInfo must obey the same parser budget.
-        let tokenFlood = "\\"appinfo\\" { \\"depots\\" { "
-            + (0..<100_001).map { "\\"depot-\\($0)\\" { }" }.joined(separator: " ")
+        let tokenFlood = "\"appinfo\" { \"depots\" { "
+            + (0..<100_001).map { "\"depot-\($0)\" { }" }.joined(separator: " ")
             + " } }"
         do {
             _ = try SteamAppInfoParser.workshopDepotID(from: Data(tokenFlood.utf8))

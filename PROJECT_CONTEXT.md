@@ -701,3 +701,12 @@
 - Extended the local HTTP bounded-response probe to exercise CDN, CM-directory and Workshop-details error types against both Content-Length and chunked oversized fixtures. Added `SteamWorkshopClient.swift` to the smoke-test compile command.
 - Code commits are on the integration branch; latest code/workflow commit `fe0cbb9a4c6e110f1af6b85bd33d1ea2b4a58555`. Actions run 133 / ID `46758810053` is queued; do not treat this hardening as CI-validated until the run completes.
 - Run 127 remains the latest successful validation of the previous code state. PR #2 remains Draft and unmerged.
+
+
+### 10.54 Run 133 confirmed; engineering review notes and next action (2026-12-02)
+
+- Run 46758810053 / #133 completed successfully on code SHA `fe0cbb9a4c6e110f1af6b85bd33d1ea2b4a58555`: arm64 Release build, 28 smoke tests, bounded-response tests for CDN/CM/Workshop-details against known-length and chunked responses, live Steam probes and full single-sample UGC flow, unsigned IPA packaging.
+- Artifact ID `15548049458`; 550,821 bytes; archive SHA-256 `0e28ae6d861bcbc2a5d0144fa7fff235288d2cdb17a2953f68d5acbf4d76ef50`; expiry 2026-12-08 22:46 UTC. Unsigned, not installed on device.
+- Current next security/reliability review target: `DownloadManager`'s direct URLSessionDownloadTask. It currently downloads into the URLSession temporary location and only checks/moves after completion; no configured maximum response size. Add a size cap, progress-callback cancellation path, final temp-file size check, cleanup, and local integration test for both declared and unknown length if feasible. Important limitation: URLSessionDownloadTask buffers to temporary storage; delegate-based cancellation is best-effort and not as precise as the incremental byte-reader used for small API/manifest/chunk response bodies.
+- Workflow experience notes for future assistant work: do not assume GitHub API tree/commit calls succeed; verify commit SHA and branch head after each write. Rapid sequential pushes can cancel CI due `cancel-in-progress`; batch changes, then run CI and inspect job steps/logs/artifact. CI pass validates the tested commit SHA only, not later edits, IPA signing, installation, device runtime, or network behavior in the user's location. Keep all claims scoped to the test evidence.
+- Avoid repeatedly rebuilding project summaries without code progress. Preferred cycle: inspect source and tests -> identify concrete risk -> implement narrowly -> add fixture/test -> batch commit -> verify CI -> record the exact SHA/run/artifact -> move to the next issue.

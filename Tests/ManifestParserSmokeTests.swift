@@ -7,6 +7,8 @@ enum ManifestParserSmokeTests {
         try testSteamAES256ECBVector()
         try testVZstdDecompressionAndAdler32()
         try testVZstdRejectsCorruptionAndWrongLength()
+        try testFileAssemblyAndSHA1()
+        try testFileAssemblyRejectsInvalidChunks()
         try testUnsafePathsAreRejected()
         try testTruncatedManifestIsRejected()
         try testCDNManifestCandidateURLs()
@@ -19,7 +21,7 @@ enum ManifestParserSmokeTests {
         try testManifestZIPStoredAndDeflated()
         try testManifestZIPRejectsCorruptCRC()
         try testManifestZIPRejectsMultipleEntries()
-        print("SteamDepotManifestParser, CDN directory/auth query, Steam CM framing/Multi and ZIP archive: 16 smoke tests passed")
+        print("SteamDepotManifestParser, CDN directory/auth query, Steam CM framing/Multi and ZIP archive: 18 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -30,6 +32,67 @@ enum ManifestParserSmokeTests {
     }
 
 
+
+
+
+    private static func testFileAssemblyAndSHA1() throws {
+        let first = Data("he".utf8)
+        let second = Data("llo".utf8)
+        let firstChunk = SteamDepotChunk(
+            id: Data([0x01]), checksum: SteamDepotChunkProcessor.adler32ZeroSeed(first),
+            offset: 0, compressedLength: 2, uncompressedLength: 2
+        )
+        let secondChunk = SteamDepotChunk(
+            id: Data([0x02]), checksum: SteamDepotChunkProcessor.adler32ZeroSeed(second),
+            offset: 2, compressedLength: 3, uncompressedLength: 3
+        )
+        let expectedSHA1 = Data([
+            0xAA, 0xF4, 0xC6, 0x1D, 0xDC, 0xC5, 0xE8, 0xA2, 0xDA, 0xBE,
+            0xDE, 0x0F, 0x3B, 0x48, 0x2C, 0xD9, 0xAE, 0xA9, 0x43, 0x4D
+        ])
+        let file = SteamDepotManifestFile(
+            path: "hello.txt", size: 5, flags: 0, contentSHA1: expectedSHA1,
+            linkTarget: nil, chunks: [secondChunk, firstChunk]
+        )
+        let assembled = try SteamDepotFileAssembler.assemble(
+            file: file,
+            decodedChunks: [firstChunk.id: first, secondChunk.id: second]
+        )
+        precondition(assembled == Data("hello".utf8))
+    }
+
+    private static func testFileAssemblyRejectsInvalidChunks() throws {
+        let bytes = Data("hello".utf8)
+        let chunk = SteamDepotChunk(
+            id: Data([0x03]), checksum: 0,
+            offset: 0, compressedLength: 5, uncompressedLength: 5
+        )
+        let file = SteamDepotManifestFile(
+            path: "bad.txt", size: 5, flags: 0, contentSHA1: Data(),
+            linkTarget: nil, chunks: [chunk]
+        )
+        do {
+            _ = try SteamDepotFileAssembler.assemble(file: file, decodedChunks: [chunk.id: bytes])
+            preconditionFailure("chunk with invalid Adler32 was accepted")
+        } catch SteamDepotManifestError.invalidFile {
+            // Expected.
+        }
+
+        let gapChunk = SteamDepotChunk(
+            id: Data([0x04]), checksum: SteamDepotChunkProcessor.adler32ZeroSeed(bytes),
+            offset: 1, compressedLength: 5, uncompressedLength: 5
+        )
+        let gapFile = SteamDepotManifestFile(
+            path: "gap.txt", size: 6, flags: 0, contentSHA1: Data(),
+            linkTarget: nil, chunks: [gapChunk]
+        )
+        do {
+            _ = try SteamDepotFileAssembler.assemble(file: gapFile, decodedChunks: [gapChunk.id: bytes])
+            preconditionFailure("chunk range with a gap was accepted")
+        } catch SteamDepotManifestError.invalidFile {
+            // Expected.
+        }
+    }
 
     private static func testVZstdDecompressionAndAdler32() throws {
         let payload = Data("hello".utf8)

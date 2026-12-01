@@ -50,9 +50,9 @@ jobs:
           clang -Wall -Wextra -Werror -I Vendor/CZlib \
             -c Vendor/CZlib/zipinflate.c \
             -o "$RUNNER_TEMP/zipinflate.o"
-          cat > "$RUNNER_TEMP/libzstd.modulemap" <<'MODULEMAP'
+          cat > "$RUNNER_TEMP/libzstd.modulemap" <<MODULEMAP
           module libzstd [system] {
-              header "zstd.h"
+              header "$ZSTD_PREFIX/include/zstd.h"
               link "zstd"
               export *
           }

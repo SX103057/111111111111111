@@ -130,8 +130,10 @@ enum ManifestParserSmokeTests {
             to: root
         )
         precondition(written.count == 2)
-        precondition(try Data(contentsOf: root.appendingPathComponent("one/first.txt")) == firstPayload)
-        precondition(try Data(contentsOf: root.appendingPathComponent("two/second.txt")) == secondPayload)
+        let firstWrittenBytes = try Data(contentsOf: root.appendingPathComponent("one/first.txt"))
+        let secondWrittenBytes = try Data(contentsOf: root.appendingPathComponent("two/second.txt"))
+        precondition(firstWrittenBytes == firstPayload)
+        precondition(secondWrittenBytes == secondPayload)
     }
 
     private static func testFileAssemblyAndSHA1() throws {

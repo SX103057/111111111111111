@@ -318,10 +318,16 @@ enum ManifestParserSmokeTests {
             let consumerRaw = stringValue(item["consumer_app_id"])
             let fileURL = stringValue(item["file_url"])
             let titlePresent = !(stringValue(item["title"]) ?? "").isEmpty
-            print("LIVE WORKSHOP details: appID=\(appID), publishedFileID=\(publishedFileID), result=\(result), titlePresent=\(titlePresent), fileURLPresent=\(!(fileURL ?? "").isEmpty), hcontentFilePresent=\(!(hcontentRaw ?? "").isEmpty), consumerAppIDPresent=\(!(consumerRaw ?? "").isEmpty)")
+            let visibility = integerValue(item["visibility"])
+            let banned = integerValue(item["banned"]) ?? 0
+            print("LIVE WORKSHOP details: appID=\(appID), publishedFileID=\(publishedFileID), result=\(result), visibility=\(visibility.map(String.init) ?? "missing"), banned=\(banned), titlePresent=\(titlePresent), fileURLPresent=\(!(fileURL ?? "").isEmpty), hcontentFilePresent=\(!(hcontentRaw ?? "").isEmpty), consumerAppIDPresent=\(!(consumerRaw ?? "").isEmpty)")
 
             guard result == 1 else {
                 print("LIVE WORKSHOP manifest probe stopped: Steam item result was not OK")
+                return
+            }
+            guard visibility == 0 && banned == 0 else {
+                print("LIVE WORKSHOP manifest probe stopped: item is not confirmed public and unbanned")
                 return
             }
             guard (fileURL ?? "").isEmpty, let hcontentRaw, let manifestID = UInt64(hcontentRaw), manifestID > 0 else {

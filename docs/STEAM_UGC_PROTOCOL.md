@@ -370,3 +370,12 @@ Configured upper bounds remain 64 MiB per downloaded/decoded chunk, 512 MiB tota
 Run 126 passed the generic iOS arm64 Release build, 28 smoke tests, local HTTP integration checks, live Steam directory/PICS/anonymous-CM probes, and the public one-file UGC sample through VZstd decoding, SHA-1 verification and staged disk write. Its unsigned IPA artifact is `15545296303` (550,423 bytes; SHA-256 `eb60c089034be8d7183f66e863342b59968f9ce73d4eb2dff9ae6825df351555`). It is not signed or physically installed.
 
 A follow-up now caps aggregate output across all manifest files at 512 MiB using checked UInt64 arithmetic before downloading chunks. Per-file cap remains 256 MiB. Regression tests cover accepted and rejected aggregate totals. This change is committed as `90b7cf2ff8ba66e12c103ddab4fc55045137cb09`; Actions run 127 is queued and must pass before this change is considered validated.
+
+
+## Run 127 — aggregate output budget validated
+
+Actions run 127 (2026-12-02 UTC) passed the generic iOS arm64 Release build, all 28 smoke tests, local HTTP progress/cancellation/404/bounded-response checks, live Steam directory and ten-AppID PICS probes, anonymous CM authorization, and the public one-file UGC sample through manifest parsing, VZstd decoding, SHA-1 verification and staged disk write.
+
+The aggregate output-budget acceptance/rejection assertions are included in the disk-backed writer smoke test. The downloader now rejects a manifest whose aggregate regular-file output exceeds 512 MiB by default, before fetching chunks; individual files remain capped at 256 MiB.
+
+Unsigned IPA artifact: `15544319030` (550,612 bytes; uploaded archive SHA-256 `8727ae3af686209e596e75f41612b9ee2f1ebe7eea5c60c8419d8ef574a35a8d`). It is not signed or physically installed. The live UGC test is one public sample, not broad compatibility proof.

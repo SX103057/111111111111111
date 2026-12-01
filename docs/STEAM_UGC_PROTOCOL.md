@@ -336,3 +336,14 @@ Steam content-directory JSON, manifest payloads, chunk payloads, and their authe
 Configured limits are 2 MiB for the content-server directory JSON, 64 MiB for a manifest archive, and 64 MiB for a chunk response. Local HTTP fixtures exercise both a known oversized Content-Length body and an oversized chunked body with no declared total length. These changes are implemented but not yet CI-validated; run 46745322075 is queued for code head d2a591bd4d69e15e52400b8c2b847c219e776408.
 
 This removes the specific risk of fully buffering an arbitrarily large HTTP manifest/chunk response before checking its size. It does not yet eliminate memory accumulation later in the pipeline: decoded chunks are still retained in memory for file assembly.
+### CI validation of bounded HTTP response limits (2026-12-02; run 116)
+
+Actions run 46745322075 completed successfully for tested code SHA `d2a591bd4d69e15e52400b8c2b847c219e776408`. The iOS arm64 Release build succeeded; all 27 smoke tests passed; direct-download progress/cancellation/HTTP 404 checks and the new bounded-response integration checks ran successfully.
+
+The CI log explicitly reports `BOUNDED HTTP response checks succeeded: Content-Length and chunked bodies stopped above 1024 bytes`. Thus both a response declaring an oversized Content-Length and a chunked response without a declared total length were rejected after crossing the configured test cap. The same reader is used for content-directory JSON (2 MiB), manifest responses (64 MiB), chunk responses (64 MiB), and authenticated retry requests.
+
+Live content-server directory, ten-AppID PICS AppInfo, anonymous CM/UGC probe, unsigned IPA packaging/upload all completed. All ten PICS samples returned workshopdepot equal to AppID; this is not a universal mapping guarantee. The full UGC end-to-end sample remains the single public item AppID 646570 / PublishedFileID 3677098410.
+
+Unsigned IPA artifact ID `15539989966`, size 547,936 bytes, ZIP SHA-256 `f3128865dc43adc4d9441e075331e3797c5aac84f2545c091ddea24eb088a5bb`, expires 2026-12-08T21:14:24Z. It is unsigned and has not been installed on a physical iPad.
+
+Remaining memory issue: decoded depot chunks are still retained in memory for assembly. VZd/VSZd delta formats, broader live UGC item coverage, physical-device runtime and domestic-network validation remain outstanding.

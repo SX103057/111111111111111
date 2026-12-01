@@ -85,6 +85,15 @@ private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelega
             handler(totalBytesWritten, expected)
         }
     }
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didFinishDownloadingTo location: URL
+    ) {
+        // The async download(for:delegate:) API owns the temporary file result.
+        // This required delegate callback is intentionally not used to move it.
+    }
 }
 
 struct DownloadManager {

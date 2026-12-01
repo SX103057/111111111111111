@@ -356,3 +356,10 @@ A new disk-backed assembler reads one chunk at a time, checks the 20-byte chunk 
 A new smoke test checks two-chunk ordering, SHA-1 verification, and cleanup when the final file SHA-1 is invalid. Test suite count is now 28. This implementation is committed but pending CI validation: run 46748186575 / run 122 tests code SHA `de6d7abacd275583be3d5c1d1a74608665080212`.
 
 Configured upper bounds remain 64 MiB per downloaded/decoded chunk, 512 MiB total decoded unique chunks, and 256 MiB per output file. The new pipeline writes assembled output incrementally to disk rather than allocating a complete file-sized Data. Physical-device memory profiling remains necessary.
+
+## Validation note — disk-backed writer and follow-up hardening
+
+- Run 122 (2026-12-01 UTC) passed the arm64 Release build, 28 smoke tests, live one-item UGC depot download, SHA-1 verification, staged output, and unsigned IPA packaging. The live sample was AppID 646570 / PublishedFileID 3677098410; it is not broad compatibility proof.
+- The first disk-backed pipeline version was then reviewed and a non-unique temporary spool directory caused by escaped Swift interpolation was corrected. The per-file size-limit calculation was also made overflow-safe.
+- Added regression coverage for symlinked chunk-store entries and cancellation cleanup. These follow-up changes are being validated in Actions run 126; until it completes, treat them as committed but not yet CI-verified.
+- The run 122 IPA is unsigned and predates those follow-up fixes; it has not been installed or tested on a physical iPad.

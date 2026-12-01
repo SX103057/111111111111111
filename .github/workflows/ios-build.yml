@@ -96,7 +96,8 @@ jobs:
           "$RUNNER_TEMP/manifest-parser-tests" \
             --direct-download-probe "http://127.0.0.1:$PORT/fixture.bin" \
             --direct-download-cancel-probe "http://127.0.0.1:$PORT/slow.bin" \
-            --direct-download-status-probe "http://127.0.0.1:$PORT/not-found.bin"
+            --direct-download-status-probe "http://127.0.0.1:$PORT/not-found.bin" \\
+            --bounded-response-probe "http://127.0.0.1:$PORT/"
 
       - name: Probe Steam live content-server directory (non-blocking)
         continue-on-error: true

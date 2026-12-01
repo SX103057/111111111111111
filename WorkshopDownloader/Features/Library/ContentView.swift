@@ -176,11 +176,11 @@ struct ContentView: View {
                         .font(.headline)
                         .frame(maxWidth: .infinity)
 
-                    Text("共保存 \\(downloadedDepotURLs.count) 个文件")
+                    Text("共保存 \(downloadedDepotURLs.count) 个文件")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
 
-                    ForEach(downloadedDepotURLs, id: \\.path) { url in
+                    ForEach(downloadedDepotURLs, id: \.path) { url in
                         Text(url.lastPathComponent)
                             .font(.footnote)
                             .textSelection(.enabled)
@@ -286,12 +286,12 @@ struct ContentView: View {
             )
 
             var itemDirectory = downloadsDirectory.appendingPathComponent(
-                "Workshop-\\(item.publishedFileID)",
+                "Workshop-\(item.publishedFileID)",
                 isDirectory: true
             )
             if FileManager.default.fileExists(atPath: itemDirectory.path) {
                 itemDirectory = downloadsDirectory.appendingPathComponent(
-                    "Workshop-\\(item.publishedFileID)-\\(UUID().uuidString)",
+                    "Workshop-\(item.publishedFileID)-\(UUID().uuidString)",
                     isDirectory: true
                 )
             }
@@ -303,9 +303,9 @@ struct ContentView: View {
                 to: itemDirectory
             )
             downloadedDepotURLs = urls
-            statusMessage = "SteamPipe 下载完成，已保存 \\(urls.count) 个文件。"
+            statusMessage = "SteamPipe 下载完成，已保存 \(urls.count) 个文件。"
         } catch {
-            statusMessage = "SteamPipe 下载失败：\\(error.localizedDescription)"
+            statusMessage = "SteamPipe 下载失败：\(error.localizedDescription)"
         }
     }
 

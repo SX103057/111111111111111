@@ -1041,6 +1041,120 @@ enum SteamDepotFileAssembler {
         return output
     }
 
+    /// Reassembles directly to a file, loading at most one decoded chunk at a time.
+    /// Chunk files are created by the current depot operation in a private temporary directory.
+    static func write(
+        file: SteamDepotManifestFile,
+        chunkDirectoryURL: URL,
+        to outputURL: URL,
+        maximumFileBytes: Int = 256 * 1024 * 1024,
+        fileManager: FileManager = .default,
+        cancellationCheck: (() throws -> Void)? = nil
+    ) throws {
+        guard maximumFileBytes >= 0,
+              file.size <= UInt64(maximumFileBytes),
+              file.size <= UInt64(Int.max) else {
+            throw SteamDepotManifestError.invalidFile("file exceeds assembly size limit: \(file.path)")
+        }
+        guard file.linkTarget == nil else {
+            throw SteamDepotManifestError.invalidFile("symbolic links are not assembled as regular files: \(file.path)")
+        }
+
+        let orderedChunks = file.chunks.sorted { left, right in
+            if left.offset == right.offset {
+                return left.id.lexicographicallyPrecedes(right.id)
+            }
+            return left.offset < right.offset
+        }
+        if file.size == 0 {
+            guard orderedChunks.isEmpty else {
+                throw SteamDepotManifestError.invalidFile("empty file unexpectedly contains chunks: \(file.path)")
+            }
+        } else if orderedChunks.isEmpty {
+            throw SteamDepotManifestError.invalidFile("non-empty file has no chunks: \(file.path)")
+        }
+
+        guard file.contentSHA1.isEmpty || file.contentSHA1.count == CC_SHA1_DIGEST_LENGTH else {
+            throw SteamDepotManifestError.invalidFile("invalid SHA-1 length for \(file.path)")
+        }
+
+        try cancellationCheck?()
+        guard fileManager.createFile(atPath: outputURL.path, contents: nil) else {
+            throw SteamDepotManifestError.invalidFile("could not create staged output file")
+        }
+
+        let handle: FileHandle
+        do {
+            handle = try FileHandle(forWritingTo: outputURL)
+        } catch {
+            try? fileManager.removeItem(at: outputURL)
+            throw error
+        }
+
+        var shaContext = CC_SHA1_CTX()
+        guard CC_SHA1_Init(&shaContext) == 1 else {
+            try? handle.close()
+            try? fileManager.removeItem(at: outputURL)
+            throw SteamDepotManifestError.invalidFile("could not initialize SHA-1")
+        }
+
+        var expectedOffset: UInt64 = 0
+        do {
+            for chunk in orderedChunks {
+                try cancellationCheck?()
+                guard chunk.id.count == 20 else {
+                    throw SteamDepotManifestError.invalidFile("invalid chunk identifier for \(file.path)")
+                }
+                let chunkURL = chunkDirectoryURL.appendingPathComponent(chunk.idHex, isDirectory: false)
+                let attributes = try fileManager.attributesOfItem(atPath: chunkURL.path)
+                guard attributes[.type] as? FileAttributeType == .typeRegular else {
+                    throw SteamDepotManifestError.invalidFile("missing or non-regular decoded chunk \(chunk.idHex)")
+                }
+                let bytes = try Data(contentsOf: chunkURL, options: .mappedIfSafe)
+                guard bytes.count == Int(chunk.uncompressedLength) else {
+                    throw SteamDepotManifestError.invalidFile("decoded chunk length mismatch for \(file.path)")
+                }
+                guard SteamDepotChunkProcessor.adler32ZeroSeed(bytes) == chunk.checksum else {
+                    throw SteamDepotManifestError.invalidFile("chunk Adler32 mismatch for \(file.path)")
+                }
+                guard chunk.offset == expectedOffset else {
+                    throw SteamDepotManifestError.invalidFile("chunk ranges contain a gap or overlap for \(file.path)")
+                }
+
+                let end = chunk.offset.addingReportingOverflow(UInt64(chunk.uncompressedLength))
+                guard !end.overflow, end.partialValue <= file.size else {
+                    throw SteamDepotManifestError.invalidFile("chunk range exceeds file bounds for \(file.path)")
+                }
+
+                try handle.write(contentsOf: bytes)
+                bytes.withUnsafeBytes { rawBuffer in
+                    if let baseAddress = rawBuffer.baseAddress, rawBuffer.count > 0 {
+                        _ = CC_SHA1_Update(&shaContext, baseAddress, CC_LONG(rawBuffer.count))
+                    }
+                }
+                expectedOffset = end.partialValue
+            }
+
+            guard expectedOffset == file.size else {
+                throw SteamDepotManifestError.invalidFile("chunks do not cover the complete file: \(file.path)")
+            }
+            try cancellationCheck?()
+            try handle.close()
+
+            if !file.contentSHA1.isEmpty {
+                var digest = [UInt8](repeating: 0, count: Int(CC_SHA1_DIGEST_LENGTH))
+                guard CC_SHA1_Final(&digest, &shaContext) == 1,
+                      Data(digest) == file.contentSHA1 else {
+                    throw SteamDepotManifestError.invalidFile("file SHA-1 verification failed: \(file.path)")
+                }
+            }
+        } catch {
+            try? handle.close()
+            try? fileManager.removeItem(at: outputURL)
+            throw error
+        }
+    }
+
     private static func verifySHA1(_ data: Data, expected: Data, path: String) throws {
         guard expected.isEmpty || expected.count == CC_SHA1_DIGEST_LENGTH else {
             throw SteamDepotManifestError.invalidFile("invalid SHA-1 length for \\(path)")

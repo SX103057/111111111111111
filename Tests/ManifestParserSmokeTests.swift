@@ -601,25 +601,62 @@ enum ManifestParserSmokeTests {
         let legacySupport = root.appendingPathComponent("LegacySupport", isDirectory: true)
         try fileManager.createDirectory(at: legacySupport, withIntermediateDirectories: true)
         let legacyJSON = """
-        [{
-          "id":"00000000-0000-4000-8000-000000000123",
-          "source":"steamAnonymous",
-          "sourceItemID":"123",
-          "title":"Legacy task without queue order",
-          "appID":"646570",
-          "publishedFileID":"123",
-          "method":"directFile",
-          "createdAt":"1970-01-01T00:00:01Z",
-          "updatedAt":"1970-01-01T00:00:02Z",
-          "status":"queued",
-          "attempt":1,
-          "errorMessage":null
-        }]
+        [
+          {
+            "id":"00000000-0000-4000-8000-000000000123",
+            "source":"steamAnonymous",
+            "sourceItemID":"123",
+            "title":"Oldest legacy task",
+            "appID":"646570",
+            "publishedFileID":"123",
+            "method":"directFile",
+            "createdAt":"1970-01-01T00:00:01Z",
+            "updatedAt":"1970-01-01T00:00:02Z",
+            "status":"queued",
+            "attempt":1,
+            "errorMessage":null
+          },
+          {
+            "id":"00000000-0000-4000-8000-000000000124",
+            "source":"steamAnonymous",
+            "sourceItemID":"124",
+            "title":"Legacy task UUID tie-break first",
+            "appID":"646570",
+            "publishedFileID":"124",
+            "method":"directFile",
+            "createdAt":"1970-01-01T00:00:03Z",
+            "updatedAt":"1970-01-01T00:00:04Z",
+            "status":"queued",
+            "attempt":1,
+            "errorMessage":null
+          },
+          {
+            "id":"00000000-0000-4000-8000-000000000125",
+            "source":"steamAnonymous",
+            "sourceItemID":"125",
+            "title":"Legacy task UUID tie-break second",
+            "appID":"646570",
+            "publishedFileID":"125",
+            "method":"directFile",
+            "createdAt":"1970-01-01T00:00:03Z",
+            "updatedAt":"1970-01-01T00:00:05Z",
+            "status":"queued",
+            "attempt":1,
+            "errorMessage":null
+          }
+        ]
         """
         try Data(legacyJSON.utf8).write(to: legacySupport.appendingPathComponent("download-tasks.json"))
         let legacyStore = DownloadTaskStore(fileManager: fileManager, directoryURL: legacySupport)
         let migratedLegacyTasks = try legacyStore.load()
-        precondition(migratedLegacyTasks.count == 1 && migratedLegacyTasks[0].queueOrder == 1, "legacy task record did not receive a queue order")
+        precondition(migratedLegacyTasks.count == 3, "legacy task migration lost records")
+        let migratedQueueOrders = Dictionary(uniqueKeysWithValues: migratedLegacyTasks.map {
+            ($0.sourceItemID, $0.queueOrder)
+        })
+        precondition(
+            migratedQueueOrders == ["123": 1, "124": 2, "125": 3],
+            "legacy tasks were not ordered by createdAt and UUID"
+        )
         let migratedJSON = try String(contentsOf: legacySupport.appendingPathComponent("download-tasks.json"), encoding: .utf8)
         precondition(migratedJSON.contains("\"queueOrder\""), "legacy task file was not rewritten with the new queue order field")
 

@@ -8,7 +8,7 @@
 
 **请区分已验证代码与最新待测提交：**
 
-- 最新完整验证的实现代码：`773aa53771a4618604f5c28b02e78dec71c98c78`（Actions Run 144）。Xcode 26.6 iOS arm64 Release 编译、30 项 Smoke Tests（含持久化任务状态与重试入口）、普通下载/有界响应测试、Steam 在线探测和一个公开 Workshop 样本的完整下载均通过。
+- 最新完整验证的实现代码：`1a2f457d032273db26b404549b8c4e1635190ec8`（Actions Run 147）。Xcode 26.6 iOS arm64 Release 编译、30 项 Smoke Tests（含持久化任务状态、重试入口与 FIFO 选择）、普通下载/有界响应测试、Steam 在线探测和一个公开 Workshop 样本的完整下载均通过。
 - Run 135 attempt 2 的在线样本：AppID 646570 / PublishedFileID 3677098410。manifest 获取与解析、VZstd chunk 解码、文件组装、SHA-1 校验和暂存写入成功。此前 attempt 1 曾遇到 HTTP 502；相同代码的 attempt 2 成功，说明该次 502 未复现，不应据此判断代码回归。
 - Run 137 已验证精确大小边界：1024 字节恰好达到上限时接受；1025 字节时拒绝。Content-Length 和 chunked 两种响应均通过，且超限后清理 staging 文件。Run 137 同时验证 CDN/CM/Workshop 三类有界响应体、10 个 AppID 的 PICS AppInfo、匿名 CM 登录及一个公开 Workshop 样本的完整下载。
 - 最新功能提交：`c75eb2f20439aee5053f2ef8300d79ee9bcaaabe` 已由 Actions Run 138 验证通过：超限错误已本地化，设置页展示 256 MiB 普通直链上限，错误文案断言通过。Run 138 已重新验证全部 28 项 smoke tests 和公开样本下载流程。
@@ -81,10 +81,10 @@ GitHub Actions 会构建并打包未签名 IPA。安装前需使用用户自己�
 
 ## 当前队列实现（CI 验证中）
 
-- 当前分支加入了持久化 FIFO 执行器：按创建时间选择等待任务，单 worker 顺序下载；当前项取消或失败后保留后续任务；每项执行前重新查询 Steam 条目详情。
+- 当前分支加入了持久化 FIFO 执行器：按入队时间选择等待任务，单 worker 顺序下载；取消当前项后保留后续任务；每项执行前重新查询 Steam 条目详情。
 - 用户可在当前任务执行期间继续查询并把新条目加入队列。重试也重新进入同一 FIFO 队列，不会并行启动第二个 worker。
-- 对应代码 SHA `71585b3d120db26613167e25849f2c1e6db89c3f`；修正测试断言后的当前测试 SHA `c1a84e71b4122d8e9f0207149d92e69cb2f98600`；Actions Run 146（ID `46994039388`）正在执行，尚未验证。
-- 仍是单活动传输。应用重启后等待/运行任务转为中断，不自动重启；不支持暂停或断点续传。
+- 对应验证代码 SHA `1a2f457d032273db26b404549b8c4e1635190ec8`；Actions Run 147（ID `46994227977`）已通过 30 项 smoke tests 和完整 CI。
+- 仍是单活动传输。应用重启后等待/运行任务转为中断，不自动重启；不支持暂停或断点续传。队列的 retry 排序与存储故障恢复仍需进一步加固。
 
 ## 下一步
 

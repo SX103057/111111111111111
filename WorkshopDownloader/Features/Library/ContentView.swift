@@ -258,6 +258,7 @@ struct ContentView: View {
             }
 
             Section("应用") {
+                LabeledContent("普通直链下载上限", value: "256 MiB")
                 LabeledContent("版本", value: "0.1.0")
                 LabeledContent("最低系统", value: "iOS 16.0")
                 LabeledContent("登录", value: "无需 Steam 登录（公开条目）")

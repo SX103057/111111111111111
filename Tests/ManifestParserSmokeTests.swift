@@ -230,6 +230,11 @@ enum ManifestParserSmokeTests {
     private static func runDirectDownloadLimitProbe(_ baseURL: URL) async throws {
         let stagingFilesBefore = try directDownloadStagingFiles()
         let manager = DownloadManager(maximumDirectDownloadBytes: 1024)
+        let localizedLimitMessage = DirectDownloadError.sizeLimitExceeded(maximumBytes: 1024).errorDescription
+        precondition(
+            localizedLimitMessage == "普通直链下载超过大小限制（上限：1024 字节）。",
+            "direct-download size-limit error should be localized and include the configured cap"
+        )
 
         // A response exactly at the configured limit must be accepted, with or without Content-Length.
         for path in ["exact-limit-known.bin", "exact-limit-chunked.bin"] {

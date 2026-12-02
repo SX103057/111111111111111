@@ -73,7 +73,7 @@ enum DirectDownloadError: Error, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .sizeLimitExceeded(let maximumBytes):
-            return "Direct download exceeded the \(maximumBytes)-byte limit"
+            return "普通直链下载超过大小限制（上限：\(maximumBytes) 字节）。"
         }
     }
 }

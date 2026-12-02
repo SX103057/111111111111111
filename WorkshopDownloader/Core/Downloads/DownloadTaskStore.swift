@@ -1,0 +1,312 @@
+import Foundation
+
+enum DownloadTaskStatus: String, Codable, CaseIterable {
+    case queued
+    case running
+    case completed
+    case failed
+    case cancelled
+    case interrupted
+
+    var title: String {
+        switch self {
+        case .queued: return "等待开始"
+        case .running: return "下载中"
+        case .completed: return "已完成"
+        case .failed: return "失败"
+        case .cancelled: return "已取消"
+        case .interrupted: return "已中断（需重新下载）"
+        }
+    }
+
+    var isTerminal: Bool {
+        self == .completed || self == .failed || self == .cancelled || self == .interrupted
+    }
+}
+
+struct DownloadTaskRecord: Identifiable, Codable, Equatable {
+    let id: UUID
+    let source: WorkshopSourceKind
+    let sourceItemID: String
+    let title: String
+    let appID: String?
+    let publishedFileID: String?
+    let method: DownloadHistoryMethod
+    let createdAt: Date
+    var updatedAt: Date
+    var status: DownloadTaskStatus
+    var attempt: Int
+    var errorMessage: String?
+}
+
+enum DownloadTaskStoreError: LocalizedError {
+    case storageUnavailable
+    case invalidRecord
+    case taskNotFound
+    case invalidTransition
+    case capacityReached
+    case storeTooLarge
+
+    var errorDescription: String? {
+        switch self {
+        case .storageUnavailable:
+            return "无法访问下载任务目录。"
+        case .invalidRecord:
+            return "下载任务记录格式无效。"
+        case .taskNotFound:
+            return "下载任务不存在。"
+        case .invalidTransition:
+            return "下载任务状态转换无效。"
+        case .capacityReached:
+            return "任务记录已满，且没有可清理的历史任务。"
+        case .storeTooLarge:
+            return "下载任务文件超过允许大小，未覆盖原记录。"
+        }
+    }
+}
+
+/// Persists item identifiers and task state only, never download URLs or Steam credentials.
+struct DownloadTaskStore {
+    private let fileManager: FileManager
+    private let directoryURL: URL?
+    private let maximumEntries: Int
+    private let maximumStoreBytes: Int
+
+    init(
+        fileManager: FileManager = .default,
+        directoryURL: URL? = nil,
+        maximumEntries: Int = 100,
+        maximumStoreBytes: Int = 1_048_576
+    ) {
+        self.fileManager = fileManager
+        self.directoryURL = directoryURL
+        self.maximumEntries = min(500, max(1, maximumEntries))
+        self.maximumStoreBytes = min(4_194_304, max(1_024, maximumStoreBytes))
+    }
+
+    func load() throws -> [DownloadTaskRecord] {
+        let url = try storeFileURL()
+        guard fileManager.fileExists(atPath: url.path) else { return [] }
+
+        let attributes = try fileManager.attributesOfItem(atPath: url.path)
+        guard let size = attributes[.size] as? NSNumber,
+              size.intValue >= 0,
+              size.intValue <= maximumStoreBytes else {
+            throw DownloadTaskStoreError.storeTooLarge
+        }
+
+        let data = try Data(contentsOf: url, options: .mappedIfSafe)
+        guard data.count <= maximumStoreBytes else {
+            throw DownloadTaskStoreError.storeTooLarge
+        }
+
+        let records: [DownloadTaskRecord]
+        do {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            records = try decoder.decode([DownloadTaskRecord].self, from: data)
+        } catch {
+            throw DownloadTaskStoreError.invalidRecord
+        }
+
+        guard records.count <= 500, records.allSatisfy(Self.isValidRecord) else {
+            throw DownloadTaskStoreError.invalidRecord
+        }
+        return Self.sorted(records)
+    }
+
+    @discardableResult
+    func enqueue(
+        source: WorkshopSourceKind,
+        sourceItemID: String,
+        title: String,
+        appID: String? = nil,
+        publishedFileID: String? = nil,
+        method: DownloadHistoryMethod,
+        at date: Date = Date()
+    ) throws -> DownloadTaskRecord {
+        let record = DownloadTaskRecord(
+            id: UUID(),
+            source: source,
+            sourceItemID: sourceItemID.trimmingCharacters(in: .whitespacesAndNewlines),
+            title: title.trimmingCharacters(in: .whitespacesAndNewlines),
+            appID: appID,
+            publishedFileID: publishedFileID,
+            method: method,
+            createdAt: date,
+            updatedAt: date,
+            status: .queued,
+            attempt: 1,
+            errorMessage: nil
+        )
+        guard Self.isValidRecord(record) else {
+            throw DownloadTaskStoreError.invalidRecord
+        }
+
+        var records = try load()
+        while records.count >= maximumEntries {
+            guard let removableIndex = records.indices
+                .filter({ records[$0].status.isTerminal })
+                .min(by: { records[$0].updatedAt < records[$1].updatedAt }) else {
+                throw DownloadTaskStoreError.capacityReached
+            }
+            records.remove(at: removableIndex)
+        }
+        records.append(record)
+        try save(records)
+        return record
+    }
+
+    @discardableResult
+    func transition(
+        id: UUID,
+        to nextStatus: DownloadTaskStatus,
+        errorMessage: String? = nil,
+        at date: Date = Date()
+    ) throws -> DownloadTaskRecord {
+        var records = try load()
+        guard let index = records.firstIndex(where: { $0.id == id }) else {
+            throw DownloadTaskStoreError.taskNotFound
+        }
+
+        let currentStatus = records[index].status
+        guard Self.isAllowedTransition(from: currentStatus, to: nextStatus) else {
+            throw DownloadTaskStoreError.invalidTransition
+        }
+
+        records[index].status = nextStatus
+        records[index].updatedAt = date
+        if nextStatus == .queued {
+            let (nextAttempt, overflow) = records[index].attempt.addingReportingOverflow(1)
+            guard !overflow else { throw DownloadTaskStoreError.invalidRecord }
+            records[index].attempt = nextAttempt
+        }
+        records[index].errorMessage = Self.cleanError(errorMessage)
+        guard Self.isValidRecord(records[index]) else {
+            throw DownloadTaskStoreError.invalidRecord
+        }
+        try save(records)
+        return records[index]
+    }
+
+    /// This release does not replay work automatically; queued/running entries become interrupted on launch.
+    func recoverAfterRelaunch(at date: Date = Date()) throws -> [DownloadTaskRecord] {
+        var records = try load()
+        var changed = false
+        for index in records.indices where records[index].status == .queued || records[index].status == .running {
+            let wasQueued = records[index].status == .queued
+            records[index].status = .interrupted
+            records[index].updatedAt = date
+            records[index].errorMessage = wasQueued
+                ? "应用关闭时任务尚未开始；重新执行时会从头下载。"
+                : "应用上次未正常完成任务；重新执行时会从头下载。"
+            changed = true
+        }
+        if changed { try save(records) }
+        return Self.sorted(records)
+    }
+
+    private func storeFileURL() throws -> URL {
+        let directory: URL
+        if let directoryURL {
+            directory = directoryURL
+        } else if let support = fileManager.urls(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask
+        ).first {
+            directory = support.appendingPathComponent("WorkshopDownloader", isDirectory: true)
+        } else {
+            throw DownloadTaskStoreError.storageUnavailable
+        }
+
+        do {
+            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        } catch {
+            throw DownloadTaskStoreError.storageUnavailable
+        }
+        return directory.appendingPathComponent("download-tasks.json")
+    }
+
+    private func save(_ records: [DownloadTaskRecord]) throws {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.sortedKeys]
+        let data = try encoder.encode(Self.sorted(records))
+        guard data.count <= maximumStoreBytes else {
+            throw DownloadTaskStoreError.storeTooLarge
+        }
+        do {
+            try data.write(to: storeFileURL(), options: .atomic)
+        } catch let error as DownloadTaskStoreError {
+            throw error
+        } catch {
+            throw DownloadTaskStoreError.storageUnavailable
+        }
+    }
+
+    private static func sorted(_ records: [DownloadTaskRecord]) -> [DownloadTaskRecord] {
+        records.sorted {
+            if $0.updatedAt == $1.updatedAt { return $0.createdAt > $1.createdAt }
+            return $0.updatedAt > $1.updatedAt
+        }
+    }
+
+    private static func isAllowedTransition(
+        from current: DownloadTaskStatus,
+        to next: DownloadTaskStatus
+    ) -> Bool {
+        switch current {
+        case .queued:
+            return next == .running || next == .cancelled
+        case .running:
+            return next == .completed || next == .failed || next == .cancelled || next == .interrupted
+        case .failed, .cancelled, .interrupted:
+            return next == .queued
+        case .completed:
+            return false
+        }
+    }
+
+    private static func isValidRecord(_ record: DownloadTaskRecord) -> Bool {
+        isValidText(record.sourceItemID, maximumBytes: 256)
+            && isValidText(record.title, maximumBytes: 512)
+            && !containsURL(record.sourceItemID)
+            && !containsURL(record.title)
+            && ((record.appID == nil && record.publishedFileID == nil)
+                || (record.appID.flatMap { UInt32($0) } != nil
+                    && record.publishedFileID.flatMap { UInt64($0) } != nil))
+            && (record.source != .steamAnonymous
+                || (record.appID != nil && record.publishedFileID != nil))
+            && record.attempt >= 1
+            && (record.errorMessage.map {
+                $0.utf8.count <= 1_024
+                    && !containsURL($0)
+                    && !$0.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+            } ?? true)
+    }
+
+    private static func isValidText(_ value: String, maximumBytes: Int) -> Bool {
+        !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && value.utf8.count <= maximumBytes
+            && !value.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+    }
+
+    private static func containsURL(_ value: String) -> Bool {
+        let lowered = value.lowercased()
+        return lowered.contains("http://")
+            || lowered.contains("https://")
+            || lowered.contains("file://")
+    }
+
+    private static func cleanError(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let cleaned = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return nil }
+        guard cleaned.utf8.count <= 1_024,
+              !containsURL(cleaned),
+              !cleaned.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
+            return "任务未完成；请重新查询条目后从头重试。"
+        }
+        return cleaned
+    }
+}

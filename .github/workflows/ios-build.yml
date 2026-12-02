@@ -66,6 +66,7 @@ jobs:
             -I "$ZSTD_PREFIX/include" \
             WorkshopDownloader/Core/Downloads/DownloadManager.swift \
             WorkshopDownloader/Core/Downloads/DownloadHistoryStore.swift \
+            WorkshopDownloader/Core/Downloads/DownloadTaskStore.swift \
             WorkshopDownloader/Core/Sources/WorkshopSource.swift \
             WorkshopDownloader/Core/Models/WorkshopItem.swift \
             WorkshopDownloader/Core/Manifest/SteamDepotManifest.swift \

@@ -18,6 +18,7 @@ enum ManifestParserSmokeTests {
         try testDiskBackedDepotWriter()
         try testDepotDownloadProgressValues()
         try testDownloadHistoryStore()
+        try testDownloadTaskStore()
         try testSteamAppInfoWorkshopDepotParser()
         try testSteamPICSRequestAndResponseParsing()
         try testUnsafePathsAreRejected()
@@ -32,7 +33,7 @@ enum ManifestParserSmokeTests {
         try testManifestZIPStoredAndDeflated()
         try testManifestZIPRejectsCorruptCRC()
         try testManifestZIPRejectsMultipleEntries()
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, CDN/CM protocol and ZIP: 29 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent task state, CDN/CM protocol and ZIP: 30 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -437,6 +438,128 @@ enum ManifestParserSmokeTests {
             preconditionFailure("corrupt history JSON was accepted")
         } catch DownloadHistoryStoreError.invalidRecord {
             // Expected: malformed persisted history is rejected without being overwritten.
+        }
+    }
+
+
+    private static func testDownloadTaskStore() throws {
+        let fileManager = FileManager.default
+        let root = fileManager.temporaryDirectory
+            .appendingPathComponent("WorkshopDownloader-Tasks-\(UUID().uuidString)", isDirectory: true)
+        let support = root.appendingPathComponent("ApplicationSupport", isDirectory: true)
+        defer { try? fileManager.removeItem(at: root) }
+
+        let store = DownloadTaskStore(fileManager: fileManager, directoryURL: support, maximumEntries: 10)
+        let queued = try store.enqueue(
+            source: .steamAnonymous,
+            sourceItemID: "3677098410",
+            title: "Public Steam sample",
+            appID: "646570",
+            publishedFileID: "3677098410",
+            method: .steamPipe,
+            at: Date(timeIntervalSince1970: 100)
+        )
+        precondition(queued.status == .queued && queued.attempt == 1, "new task was not queued as first attempt")
+
+        let running = try store.transition(id: queued.id, to: .running, at: Date(timeIntervalSince1970: 110))
+        precondition(running.status == .running, "queued task did not transition to running")
+
+        let persistedURL = support.appendingPathComponent("download-tasks.json")
+        let persistedText = try String(contentsOf: persistedURL, encoding: .utf8)
+        precondition(!persistedText.contains("https://") && !persistedText.contains("http://"), "task ledger persisted a URL")
+        precondition(!persistedText.contains("token") && !persistedText.contains("depotKey"), "task ledger persisted credential-like content")
+
+        let recovered = try store.recoverAfterRelaunch(at: Date(timeIntervalSince1970: 120))
+        precondition(recovered.first?.status == .interrupted, "running task was not marked interrupted on relaunch")
+        precondition(recovered.first?.errorMessage?.contains("从头下载") == true, "interrupted task did not explain restart behavior")
+
+        let interrupted = try store.load().first!
+        let retry = try store.transition(id: interrupted.id, to: .queued, at: Date(timeIntervalSince1970: 130))
+        precondition(retry.status == .queued && retry.attempt == 2, "retry did not create a new full-download attempt")
+        _ = try store.transition(id: retry.id, to: .running, at: Date(timeIntervalSince1970: 140))
+        let cancelled = try store.transition(id: retry.id, to: .cancelled, at: Date(timeIntervalSince1970: 150))
+        precondition(cancelled.status == .cancelled, "running task did not transition to cancelled")
+
+        let completed = try store.enqueue(
+            source: .steamAnonymous,
+            sourceItemID: "3677098411",
+            title: "Second sample",
+            appID: "646570",
+            publishedFileID: "3677098411",
+            method: .directFile,
+            at: Date(timeIntervalSince1970: 160)
+        )
+        _ = try store.transition(id: completed.id, to: .running, at: Date(timeIntervalSince1970: 170))
+        _ = try store.transition(id: completed.id, to: .completed, at: Date(timeIntervalSince1970: 180))
+        do {
+            _ = try store.transition(id: completed.id, to: .running, at: Date(timeIntervalSince1970: 190))
+            preconditionFailure("completed task was allowed to restart without retry")
+        } catch DownloadTaskStoreError.invalidTransition {
+            // Expected.
+        }
+
+        _ = try store.transition(id: interrupted.id, to: .queued, at: Date(timeIntervalSince1970: 200))
+        _ = try store.transition(id: interrupted.id, to: .running, at: Date(timeIntervalSince1970: 210))
+        let errorRecord = try store.transition(
+            id: interrupted.id,
+            to: .failed,
+            errorMessage: "Request failed: https://cdn.example/path?token=secret",
+            at: Date(timeIntervalSince1970: 220)
+        )
+        precondition(errorRecord.errorMessage == "任务未完成；请重新查询条目后从头重试。", "task error message did not redact URL data")
+        let refreshedText = try String(contentsOf: persistedURL, encoding: .utf8)
+        precondition(!refreshedText.contains("cdn.example") && !refreshedText.contains("secret"), "task error text leaked a URL or token")
+
+        let limitedStore = DownloadTaskStore(
+            fileManager: fileManager,
+            directoryURL: root.appendingPathComponent("Limited", isDirectory: true),
+            maximumEntries: 1
+        )
+        let active = try limitedStore.enqueue(
+            source: .steamAnonymous,
+            sourceItemID: "1",
+            title: "Active",
+            appID: "646570",
+            publishedFileID: "1",
+            method: .directFile
+        )
+        do {
+            _ = try limitedStore.enqueue(
+                source: .steamAnonymous,
+                sourceItemID: "2",
+                title: "Second active",
+                appID: "646570",
+                publishedFileID: "2",
+                method: .directFile
+            )
+            preconditionFailure("task store evicted a live queued task")
+        } catch DownloadTaskStoreError.capacityReached {
+            // Expected.
+        }
+        _ = try limitedStore.transition(id: active.id, to: .cancelled)
+        let afterEviction = try limitedStore.enqueue(
+            source: .steamAnonymous,
+            sourceItemID: "2",
+            title: "Replacement",
+            appID: "646570",
+            publishedFileID: "2",
+            method: .directFile
+        )
+        let limitedRecords = try limitedStore.load()
+        precondition(limitedRecords.count == 1 && afterEviction.title == "Replacement", "terminal task was not pruned at the retention limit")
+
+        do {
+            _ = try store.enqueue(
+                source: .steamAnonymous,
+                sourceItemID: "not-numeric",
+                title: "Invalid Steam task",
+                appID: "646570",
+                publishedFileID: "not-numeric",
+                method: .steamPipe
+            )
+            preconditionFailure("task store accepted invalid Steam identifiers")
+        } catch DownloadTaskStoreError.invalidRecord {
+            // Expected.
         }
     }
 

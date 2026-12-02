@@ -13,10 +13,14 @@ struct ContentView: View {
     @State private var activeDownloadTask: Task<Void, Never>?
     @State private var downloadHistory: [DownloadHistoryEntry] = []
     @State private var historyLoadError: String?
+    @State private var downloadTasks: [DownloadTaskRecord] = []
+    @State private var taskStoreError: String?
+    @State private var didRestoreTaskState = false
 
     private let steamClient = SteamWorkshopClient()
     private let downloadManager = DownloadManager()
     private let historyStore = DownloadHistoryStore()
+    private let taskStore = DownloadTaskStore()
 
     var body: some View {
         TabView {
@@ -44,7 +48,7 @@ struct ContentView: View {
                 Label("设置", systemImage: "gearshape")
             }
         }
-        .onAppear(perform: loadDownloadHistory)
+        .onAppear(perform: loadApplicationState)
     }
 
     private var discoveryContent: some View {
@@ -203,6 +207,45 @@ struct ContentView: View {
                 }
             }
 
+            Section("任务状态") {
+                if let taskStoreError {
+                    Label("任务状态读取失败：\(taskStoreError)", systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.secondary)
+                }
+                let visibleTasks = downloadTasks.filter { $0.status != .completed }
+                if visibleTasks.isEmpty {
+                    Text("暂无未完成任务。应用退出后未结束的任务会显示为已中断。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(visibleTasks) { task in
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack {
+                                Text(task.title)
+                                    .font(.headline)
+                                    .lineLimit(2)
+                                Spacer(minLength: 8)
+                                Text(task.status.title)
+                                    .font(.caption)
+                                    .foregroundColor(task.status == .failed ? .red : .secondary)
+                            }
+                            Text("\(task.source.displayName) · 第 \(task.attempt) 次")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text(task.updatedAt.formatted(date: .numeric, time: .shortened))
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                            if let errorMessage = task.errorMessage {
+                                Text(errorMessage)
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+            }
+
             Section("已完成") {
                 if downloadHistory.isEmpty {
                     ContentPlaceholder(
@@ -307,6 +350,55 @@ struct ContentView: View {
         )
     }
 
+    private func loadApplicationState() {
+        loadDownloadHistory()
+        guard !didRestoreTaskState else { return }
+        didRestoreTaskState = true
+        do {
+            downloadTasks = try taskStore.recoverAfterRelaunch()
+            taskStoreError = nil
+        } catch {
+            taskStoreError = error.localizedDescription
+        }
+    }
+
+    private func beginDownloadTask(
+        for item: SteamWorkshopItemDetails,
+        method: DownloadHistoryMethod
+    ) -> UUID? {
+        do {
+            let record = try taskStore.enqueue(
+                source: .steamAnonymous,
+                sourceItemID: item.publishedFileID,
+                title: item.title,
+                appID: item.appID,
+                publishedFileID: item.publishedFileID,
+                method: method
+            )
+            _ = try taskStore.transition(id: record.id, to: .running)
+            downloadTasks = try taskStore.load()
+            taskStoreError = nil
+            return record.id
+        } catch {
+            taskStoreError = error.localizedDescription
+            return nil
+        }
+    }
+
+    private func updateDownloadTask(
+        _ id: UUID,
+        status: DownloadTaskStatus,
+        errorMessage: String? = nil
+    ) {
+        do {
+            _ = try taskStore.transition(id: id, to: status, errorMessage: errorMessage)
+            downloadTasks = try taskStore.load()
+            taskStoreError = nil
+        } catch {
+            taskStoreError = error.localizedDescription
+        }
+    }
+
     private func loadDownloadHistory() {
         do {
             downloadHistory = try historyStore.load()
@@ -405,6 +497,11 @@ struct ContentView: View {
             return
         }
 
+        guard let taskID = beginDownloadTask(for: item, method: .steamPipe) else {
+            statusMessage = "无法保存下载任务状态，请重试。"
+            return
+        }
+
         isDownloading = true
         downloadProgress = nil
         statusMessage = nil
@@ -467,14 +564,17 @@ struct ContentView: View {
             } else {
                 statusMessage = "SteamPipe 下载完成，已保存 \(urls.count) 个文件。"
             }
+            updateDownloadTask(taskID, status: .completed)
         } catch {
             let wasCancelled = Task.isCancelled
                 || error is CancellationError
                 || (error as? URLError)?.code == .cancelled
             if wasCancelled {
+                updateDownloadTask(taskID, status: .cancelled)
                 downloadProgress = nil
                 statusMessage = "下载已取消。"
             } else {
+                updateDownloadTask(taskID, status: .failed, errorMessage: error.localizedDescription)
                 downloadProgress = nil
                 statusMessage = "SteamPipe 下载失败：\(error.localizedDescription)"
             }
@@ -499,6 +599,11 @@ struct ContentView: View {
         guard let remoteURL = item.fileURL else {
             downloadProgress = nil
             statusMessage = "Steam 未返回可用的直接下载地址。"
+            return
+        }
+
+        guard let taskID = beginDownloadTask(for: item, method: .directFile) else {
+            statusMessage = "无法保存下载任务状态，请重试。"
             return
         }
 
@@ -529,14 +634,17 @@ struct ContentView: View {
             } else {
                 statusMessage = "下载完成，文件已保存到应用 Documents/Downloads。"
             }
+            updateDownloadTask(taskID, status: .completed)
         } catch {
             let wasCancelled = Task.isCancelled
                 || error is CancellationError
                 || (error as? URLError)?.code == .cancelled
             if wasCancelled {
+                updateDownloadTask(taskID, status: .cancelled)
                 downloadProgress = nil
                 statusMessage = "下载已取消。"
             } else {
+                updateDownloadTask(taskID, status: .failed, errorMessage: error.localizedDescription)
                 downloadProgress = nil
                 statusMessage = "下载失败：\(error.localizedDescription)"
             }

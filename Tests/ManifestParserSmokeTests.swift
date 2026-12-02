@@ -562,6 +562,41 @@ enum ManifestParserSmokeTests {
         let limitedRecords = try limitedStore.load()
         precondition(limitedRecords.count == 1 && afterEviction.title == "Replacement", "terminal task was not pruned at the retention limit")
 
+
+        let fifoStore = DownloadTaskStore(
+            fileManager: fileManager,
+            directoryURL: root.appendingPathComponent("FIFO", isDirectory: true),
+            maximumEntries: 10
+        )
+        let firstAttempt = try fifoStore.enqueue(
+            source: .steamAnonymous,
+            sourceItemID: "101",
+            title: "First attempt",
+            appID: "646570",
+            publishedFileID: "101",
+            method: .directFile,
+            at: Date(timeIntervalSince1970: 300)
+        )
+        let secondAttempt = try fifoStore.enqueue(
+            source: .steamAnonymous,
+            sourceItemID: "102",
+            title: "Second attempt",
+            appID: "646570",
+            publishedFileID: "102",
+            method: .directFile,
+            at: Date(timeIntervalSince1970: 310)
+        )
+        _ = try fifoStore.transition(id: firstAttempt.id, to: .running, at: Date(timeIntervalSince1970: 320))
+        _ = try fifoStore.transition(id: firstAttempt.id, to: .failed, errorMessage: "network error", at: Date(timeIntervalSince1970: 330))
+        let requeuedFirst = try fifoStore.transition(id: firstAttempt.id, to: .queued, at: Date(timeIntervalSince1970: 340))
+        precondition(requeuedFirst.queueOrder > secondAttempt.queueOrder, "retry did not receive a new queue sequence")
+        let secondStillFirst = try fifoStore.nextQueuedTask()
+        precondition(secondStillFirst?.id == secondAttempt.id, "retried old task did not move behind items already queued")
+        _ = try fifoStore.transition(id: secondAttempt.id, to: .running, at: Date(timeIntervalSince1970: 350))
+        _ = try fifoStore.transition(id: secondAttempt.id, to: .cancelled, at: Date(timeIntervalSince1970: 360))
+        let taskAfterCancellation = try fifoStore.nextQueuedTask()
+        precondition(taskAfterCancellation?.id == firstAttempt.id, "cancelling the active task discarded the next queued task")
+
         do {
             _ = try store.enqueue(
                 source: .steamAnonymous,

@@ -26,6 +26,7 @@ enum DownloadTaskStatus: String, Codable, CaseIterable {
 
 struct DownloadTaskRecord: Identifiable, Codable, Equatable {
     let id: UUID
+    var queueOrder: Int64
     let source: WorkshopSourceKind
     let sourceItemID: String
     let title: String
@@ -125,8 +126,19 @@ struct DownloadTaskStore {
         method: DownloadHistoryMethod,
         at date: Date = Date()
     ) throws -> DownloadTaskRecord {
+        var records = try load()
+        while records.count >= maximumEntries {
+            guard let removableIndex = records.indices
+                .filter({ records[$0].status.isTerminal })
+                .min(by: { records[$0].updatedAt < records[$1].updatedAt }) else {
+                throw DownloadTaskStoreError.capacityReached
+            }
+            records.remove(at: removableIndex)
+        }
+        let nextQueueOrder = try Self.nextQueueOrder(after: records)
         let record = DownloadTaskRecord(
             id: UUID(),
+            queueOrder: nextQueueOrder,
             source: source,
             sourceItemID: sourceItemID.trimmingCharacters(in: .whitespacesAndNewlines),
             title: title.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -143,15 +155,6 @@ struct DownloadTaskStore {
             throw DownloadTaskStoreError.invalidRecord
         }
 
-        var records = try load()
-        while records.count >= maximumEntries {
-            guard let removableIndex = records.indices
-                .filter({ records[$0].status.isTerminal })
-                .min(by: { records[$0].updatedAt < records[$1].updatedAt }) else {
-                throw DownloadTaskStoreError.capacityReached
-            }
-            records.remove(at: removableIndex)
-        }
         records.append(record)
         try save(records)
         return record
@@ -162,10 +165,10 @@ struct DownloadTaskStore {
         try load()
             .filter { $0.status == .queued }
             .min {
-                if $0.createdAt == $1.createdAt {
+                if $0.queueOrder == $1.queueOrder {
                     return $0.id.uuidString < $1.id.uuidString
                 }
-                return $0.createdAt < $1.createdAt
+                return $0.queueOrder < $1.queueOrder
             }
     }
 
@@ -189,9 +192,10 @@ struct DownloadTaskStore {
         records[index].status = nextStatus
         records[index].updatedAt = date
         if nextStatus == .queued {
-            let (nextAttempt, overflow) = records[index].attempt.addingReportingOverflow(1)
-            guard !overflow else { throw DownloadTaskStoreError.invalidRecord }
+            let (nextAttempt, attemptOverflow) = records[index].attempt.addingReportingOverflow(1)
+            guard !attemptOverflow else { throw DownloadTaskStoreError.invalidRecord }
             records[index].attempt = nextAttempt
+            records[index].queueOrder = try Self.nextQueueOrder(after: records)
         }
         records[index].errorMessage = Self.cleanError(errorMessage)
         guard Self.isValidRecord(records[index]) else {
@@ -256,6 +260,15 @@ struct DownloadTaskStore {
         }
     }
 
+    private static func nextQueueOrder(after records: [DownloadTaskRecord]) throws -> Int64 {
+        let currentMaximum = records.map(\\.queueOrder).max() ?? 0
+        let (next, overflow) = currentMaximum.addingReportingOverflow(1)
+        guard !overflow, next > 0 else {
+            throw DownloadTaskStoreError.invalidRecord
+        }
+        return next
+    }
+
     private static func sorted(_ records: [DownloadTaskRecord]) -> [DownloadTaskRecord] {
         records.sorted {
             if $0.updatedAt == $1.updatedAt { return $0.createdAt > $1.createdAt }
@@ -290,6 +303,7 @@ struct DownloadTaskStore {
             && (record.source != .steamAnonymous
                 || (record.appID != nil && record.publishedFileID != nil))
             && record.attempt >= 1
+            && record.queueOrder >= 1
             && (record.errorMessage.map {
                 $0.utf8.count <= 1_024
                     && !containsURL($0)

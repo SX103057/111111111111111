@@ -88,12 +88,12 @@ GitHub Actions 会构建并打包未签名 IPA。安装前需使用用户自己�
 
 ## 下一步
 
-1. 检查 Run 143 的 iOS Release 编译、30 项 smoke tests 和任务状态接入；以准确代码 SHA 记录结果。
-2. 在真实 iPad 上验证签名安装、下载、重启后任务恢复为“已中断”、历史恢复、文件分享和删除后的不可用提示。
-3. 将任务入口统一为持久化 FIFO 队列：一个执行器依次运行 queued 任务；取消当前任务后停止当前项、保留后续等待项；重启后 queued/running 一律标记中断，不自动下载。
-4. 再设计真正的 FIFO 多任务执行器。只有在实现并验证 HTTP Range/ETag 或 SteamPipe chunk checkpoint 后，才能考虑断点续传；两种下载方式的恢复机制不能混为一谈。
-5. 在真实 iPad 和目标网络环境测试 Steam 直连、UGC 下载、取消与文件导出；评估 Steam Community 浏览页面的稳定性，并核实猫站实际接口。参考项目只是学习来源，不强制接入。
-6. 若要支持增量更新，再设计 Steam patch metadata/source manifest/cache 流程；不把 VZd/VSZd 混入普通 chunk 解码。
+1. 验证 Run 150 的旧任务 JSON 迁移、队列存储故障保护和完整回归测试；以精确代码 SHA 记录结果。
+2. 在真实 iPad 上验证签名安装与实际 FIFO 使用：运行一个下载时加入多个不同条目，确认依次执行；取消当前项后确认后续项继续；重启后确认遗留任务显示为中断而不会自动开始。
+3. 同时验证历史恢复、系统分享面板、文件移动/删除后的不可用提示，以及目标网络下的 Steam 直链和 UGC 下载。
+4. 不把“从头重试”升级宣传为断点续传。只有实现并验证 HTTP Range/ETag 或 SteamPipe chunk checkpoint 后，才考虑暂停/恢复；两种下载方式需要分别设计。
+5. 评估 Steam Community 浏览页面解析的稳定性，并核实猫站实际接口与许可。参考项目仅用于学习，不强制接入；不把短时 requestCode 当作永久下载地址。
+6. 若需要增量更新，再设计 Steam patch metadata/source manifest/cache 流程；不把 VZd/VSZd 混入普通 chunk 解码。
 
 ## 项目长期说明
 

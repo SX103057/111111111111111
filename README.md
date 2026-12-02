@@ -13,6 +13,7 @@
 - Run 137 已验证精确大小边界：1024 字节恰好达到上限时接受；1025 字节时拒绝。Content-Length 和 chunked 两种响应均通过，且超限后清理 staging 文件。Run 137 同时验证 CDN/CM/Workshop 三类有界响应体、10 个 AppID 的 PICS AppInfo、匿名 CM 登录及一个公开 Workshop 样本的完整下载。
 - 最新功能提交：`c75eb2f20439aee5053f2ef8300d79ee9bcaaabe` 已由 Actions Run 138 验证通过：超限错误已本地化，设置页展示 256 MiB 普通直链上限，错误文案断言通过。Run 138 已重新验证全部 28 项 smoke tests 和公开样本下载流程。
 - 最新功能提交：`19d6d3900c434adcf63f1be3255c404487f46ae0` 增加跨来源的已完成下载历史、重启恢复和文件相对路径校验；Actions Run 139（ID `46988580819`）已通过全部 29 项 smoke tests，含新增历史测试。
+- 后续待验证提交：`c0a514d4ffdcc9fc8017c911d3212dae60ed231e` 为下载历史加入安全文件解析与系统分享入口，补充外部符号链接/文件缺失测试；Actions Run 142（ID `46990193597`）排队中，尚不算 CI 通过。
 - Pull Request #2 仍为 Draft，尚未合并。整合分支从当前 main 建立；main 尚不包含该分支全部改动。提交数量会随文档和测试更新变化，以 GitHub 当前 compare 结果为准。
 - CI 生成的是未签名 IPA。尚未完成真实 iPad 实机安装、运行和目标网络环境测试。
 
@@ -78,8 +79,9 @@ GitHub Actions 会构建并打包未签名 IPA。安装前需使用用户自己�
 
 ## 下一步
 
-1. 在真实 iPad 上验证 Run 139 的 unsigned IPA 经合法签名后的安装、下载落盘、重启后历史恢复与记录删除；CI 不能代替实机文件系统验证。
-2. 在已完成历史之外，独立实现持久化下载任务账本：排队/运行/失败/取消状态与历史记录分离；重启后把遗留 running 标记为 interrupted，首版重试从头开始。不要在未实现 HTTP Range/ETag 或 SteamPipe checkpoint 前宣称支持断点续传。
+1. 检查 Run 142 的安全路径解析、ShareLink 编译和新增文件缺失/符号链接回归测试；通过后再真机验证系统分享面板。
+2. 在真实 iPad 上验证签名安装、下载落盘、重启后历史恢复、文件分享和记录删除；CI 不能代替实机文件系统验证。
+3. 再独立实现持久化下载任务账本：排队/运行/失败/取消状态与历史记录分离；重启后把遗留 running 标记为 interrupted，首版重试从头开始。不要在未实现 HTTP Range/ETag 或 SteamPipe checkpoint 前宣称支持断点续传。
 3. 评估 Steam Community 浏览页面解析的稳定性，并核实猫站实际可用接口。参考项目只用于学习，不要求强行移植或接入；不把短时 requestCode 当作永久下载地址。
 4. 在真实 iPad 和目标网络环境测试安装、下载、取消与文件导出。
 5. 若要支持增量更新，再设计 Steam patch metadata/source manifest/cache 流程；不把 VZd/VSZd 混入普通 chunk 解码。

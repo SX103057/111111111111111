@@ -38,6 +38,32 @@ struct DownloadTaskRecord: Identifiable, Codable, Equatable {
     var status: DownloadTaskStatus
     var attempt: Int
     var errorMessage: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, queueOrder, source, sourceItemID, title
+        case appID, publishedFileID, method, createdAt, updatedAt
+        case status, attempt, errorMessage
+    }
+}
+
+extension DownloadTaskRecord {
+    /// Older task ledgers predate queueOrder; use zero to trigger a one-time migration in the store.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        queueOrder = try container.decodeIfPresent(Int64.self, forKey: .queueOrder) ?? 0
+        source = try container.decode(WorkshopSourceKind.self, forKey: .source)
+        sourceItemID = try container.decode(String.self, forKey: .sourceItemID)
+        title = try container.decode(String.self, forKey: .title)
+        appID = try container.decodeIfPresent(String.self, forKey: .appID)
+        publishedFileID = try container.decodeIfPresent(String.self, forKey: .publishedFileID)
+        method = try container.decode(DownloadHistoryMethod.self, forKey: .method)
+        createdAt = try container.decode(Date.self, forKey: .createdAt)
+        updatedAt = try container.decode(Date.self, forKey: .updatedAt)
+        status = try container.decode(DownloadTaskStatus.self, forKey: .status)
+        attempt = try container.decode(Int.self, forKey: .attempt)
+        errorMessage = try container.decodeIfPresent(String.self, forKey: .errorMessage)
+    }
 }
 
 enum DownloadTaskStoreError: LocalizedError {
@@ -110,7 +136,26 @@ struct DownloadTaskStore {
             throw DownloadTaskStoreError.invalidRecord
         }
 
-        guard records.count <= 500, records.allSatisfy(Self.isValidRecord) else {
+        guard records.count <= 500, records.allSatisfy({ $0.queueOrder >= 0 }) else {
+            throw DownloadTaskStoreError.invalidRecord
+        }
+
+        // Migrate task ledgers created before queueOrder existed. createdAt preserves their
+        // original insertion order; the normalized sequence is written atomically once.
+        if records.contains(where: { $0.queueOrder == 0 }) {
+            let legacyOrder = records.indices.sorted {
+                if records[$0].createdAt == records[$1].createdAt {
+                    return records[$0].id.uuidString < records[$1].id.uuidString
+                }
+                return records[$0].createdAt < records[$1].createdAt
+            }
+            for (offset, index) in legacyOrder.enumerated() {
+                records[index].queueOrder = Int64(offset) + 1
+            }
+            try save(records)
+        }
+
+        guard records.allSatisfy(Self.isValidRecord) else {
             throw DownloadTaskStoreError.invalidRecord
         }
         return Self.sorted(records)

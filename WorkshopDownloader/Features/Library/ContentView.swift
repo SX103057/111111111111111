@@ -412,6 +412,10 @@ struct ContentView: View {
             activeTransferTask = nil
             isDownloading = false
             downloadProgress = nil
+            if taskStoreError != nil {
+                statusMessage = "任务状态无法保存，队列已停止；检查存储后可重新尝试。"
+                break
+            }
         }
     }
 

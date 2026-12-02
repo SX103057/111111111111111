@@ -597,6 +597,32 @@ enum ManifestParserSmokeTests {
         let taskAfterCancellation = try fifoStore.nextQueuedTask()
         precondition(taskAfterCancellation?.id == firstAttempt.id, "cancelling the active task discarded the next queued task")
 
+
+        let legacySupport = root.appendingPathComponent("LegacySupport", isDirectory: true)
+        try fileManager.createDirectory(at: legacySupport, withIntermediateDirectories: true)
+        let legacyJSON = """
+        [{
+          "id":"00000000-0000-4000-8000-000000000123",
+          "source":"steamAnonymous",
+          "sourceItemID":"123",
+          "title":"Legacy task without queue order",
+          "appID":"646570",
+          "publishedFileID":"123",
+          "method":"directFile",
+          "createdAt":"1970-01-01T00:00:01Z",
+          "updatedAt":"1970-01-01T00:00:02Z",
+          "status":"queued",
+          "attempt":1,
+          "errorMessage":null
+        }]
+        """
+        try Data(legacyJSON.utf8).write(to: legacySupport.appendingPathComponent("download-tasks.json"))
+        let legacyStore = DownloadTaskStore(fileManager: fileManager, directoryURL: legacySupport)
+        let migratedLegacyTasks = try legacyStore.load()
+        precondition(migratedLegacyTasks.count == 1 && migratedLegacyTasks[0].queueOrder == 1, "legacy task record did not receive a queue order")
+        let migratedJSON = try String(contentsOf: legacySupport.appendingPathComponent("download-tasks.json"), encoding: .utf8)
+        precondition(migratedJSON.contains("\"queueOrder\""), "legacy task file was not rewritten with the new queue order field")
+
         do {
             _ = try store.enqueue(
                 source: .steamAnonymous,

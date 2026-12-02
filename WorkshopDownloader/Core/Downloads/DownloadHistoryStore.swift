@@ -220,6 +220,27 @@ struct DownloadHistoryStore {
         }
     }
 
+    /// Resolves a stored relative path only when its current target remains a regular file inside Documents.
+    /// Symlinks are resolved before the containment check to prevent exporting files outside the app container.
+    static func existingFileURL(
+        for relativePath: String,
+        documentsDirectory: URL,
+        fileManager: FileManager = .default
+    ) -> URL? {
+        guard isSafeRelativePath(relativePath) else { return nil }
+
+        let root = documentsDirectory.standardizedFileURL.resolvingSymlinksInPath()
+        let rootPrefix = root.path.hasSuffix("/") ? root.path : root.path + "/"
+        let candidate = root.appendingPathComponent(relativePath, isDirectory: false)
+        let resolved = candidate.standardizedFileURL.resolvingSymlinksInPath()
+        guard resolved.path.hasPrefix(rootPrefix),
+              let attributes = try? fileManager.attributesOfItem(atPath: resolved.path),
+              attributes[.type] as? FileAttributeType == .typeRegular else {
+            return nil
+        }
+        return resolved
+    }
+
     private func historyFileURL() throws -> URL {
         let directory: URL
         if let directoryURL {

@@ -240,6 +240,14 @@ struct ContentView: View {
                                     .font(.footnote)
                                     .foregroundStyle(.secondary)
                             }
+                            if task.source == .steamAnonymous
+                                && (task.status == .failed || task.status == .cancelled || task.status == .interrupted) {
+                                Button("从头重试") {
+                                    retryDownloadTask(task)
+                                }
+                                .font(.caption)
+                                .disabled(isDownloading || isLookingUp || activeDownloadTask != nil)
+                            }
                         }
                         .padding(.vertical, 4)
                     }
@@ -359,6 +367,66 @@ struct ContentView: View {
             taskStoreError = nil
         } catch {
             taskStoreError = error.localizedDescription
+        }
+    }
+
+    private func retryDownloadTask(_ record: DownloadTaskRecord) {
+        guard activeDownloadTask == nil, !isDownloading, !isLookingUp else { return }
+        isDownloading = true
+        downloadProgress = nil
+        statusMessage = "正在重新查询 Steam 条目；本次会从头下载。"
+        activeDownloadTask = Task {
+            await performRetry(record)
+        }
+    }
+
+    @MainActor
+    private func performRetry(_ record: DownloadTaskRecord) async {
+        do {
+            guard record.source == .steamAnonymous,
+                  let appID = record.appID,
+                  let publishedFileID = record.publishedFileID else {
+                throw DownloadRetryError.invalidTask
+            }
+
+            _ = try taskStore.transition(id: record.id, to: .queued)
+            _ = try taskStore.transition(id: record.id, to: .running)
+            downloadTasks = try taskStore.load()
+            taskStoreError = nil
+
+            let item = try await steamClient.fetchDetails(
+                appID: appID,
+                publishedFileID: publishedFileID
+            )
+
+            switch record.method {
+            case .directFile:
+                guard item.fileURL != nil else {
+                    throw DownloadRetryError.directFileUnavailable
+                }
+                await downloadItem(item, existingTaskID: record.id)
+            case .steamPipe:
+                guard item.manifestID != nil, item.consumerAppID != nil else {
+                    throw DownloadRetryError.steamPipeUnavailable
+                }
+                await downloadWorkshopDepot(item, existingTaskID: record.id)
+            case .other:
+                throw DownloadRetryError.unsupportedMethod
+            }
+        } catch {
+            let wasCancelled = Task.isCancelled
+                || error is CancellationError
+                || (error as? URLError)?.code == .cancelled
+            if wasCancelled {
+                updateDownloadTask(record.id, status: .cancelled)
+                statusMessage = "重新下载已取消。"
+            } else {
+                updateDownloadTask(record.id, status: .failed, errorMessage: error.localizedDescription)
+                statusMessage = "重新下载失败：\(error.localizedDescription)"
+            }
+            downloadProgress = nil
+            isDownloading = false
+            activeDownloadTask = nil
         }
     }
 
@@ -484,7 +552,10 @@ struct ContentView: View {
     }
 
     @MainActor
-    private func downloadWorkshopDepot(_ item: SteamWorkshopItemDetails) async {
+    private func downloadWorkshopDepot(
+        _ item: SteamWorkshopItemDetails,
+        existingTaskID: UUID? = nil
+    ) async {
         defer {
             isDownloading = false
             activeDownloadTask = nil
@@ -497,9 +568,15 @@ struct ContentView: View {
             return
         }
 
-        guard let taskID = beginDownloadTask(for: item, method: .steamPipe) else {
-            statusMessage = "无法保存下载任务状态，请重试。"
-            return
+        let taskID: UUID
+        if let existingTaskID {
+            taskID = existingTaskID
+        } else {
+            guard let createdTaskID = beginDownloadTask(for: item, method: .steamPipe) else {
+                statusMessage = "无法保存下载任务状态，请重试。"
+                return
+            }
+            taskID = createdTaskID
         }
 
         isDownloading = true
@@ -590,7 +667,10 @@ struct ContentView: View {
     }
 
     @MainActor
-    private func downloadItem(_ item: SteamWorkshopItemDetails) async {
+    private func downloadItem(
+        _ item: SteamWorkshopItemDetails,
+        existingTaskID: UUID? = nil
+    ) async {
         defer {
             isDownloading = false
             activeDownloadTask = nil
@@ -602,9 +682,15 @@ struct ContentView: View {
             return
         }
 
-        guard let taskID = beginDownloadTask(for: item, method: .directFile) else {
-            statusMessage = "无法保存下载任务状态，请重试。"
-            return
+        let taskID: UUID
+        if let existingTaskID {
+            taskID = existingTaskID
+        } else {
+            guard let createdTaskID = beginDownloadTask(for: item, method: .directFile) else {
+                statusMessage = "无法保存下载任务状态，请重试。"
+                return
+            }
+            taskID = createdTaskID
         }
 
         isDownloading = true
@@ -648,6 +734,27 @@ struct ContentView: View {
                 downloadProgress = nil
                 statusMessage = "下载失败：\(error.localizedDescription)"
             }
+        }
+    }
+}
+
+
+private enum DownloadRetryError: LocalizedError {
+    case invalidTask
+    case directFileUnavailable
+    case steamPipeUnavailable
+    case unsupportedMethod
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidTask:
+            return "任务缺少可重新查询的 Steam 条目标识。"
+        case .directFileUnavailable:
+            return "Steam 当前未返回可用的直链文件。"
+        case .steamPipeUnavailable:
+            return "Steam 当前未返回可用的 UGC 清单信息。"
+        case .unsupportedMethod:
+            return "该任务类型暂不支持自动重试。"
         }
     }
 }

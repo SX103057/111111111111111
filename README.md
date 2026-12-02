@@ -11,7 +11,7 @@
 - 最新完整验证的实现代码：`de10acf2bb8377c95b59432b6e7c8e723dbe4cf9`（Actions Run 137）。Xcode 26.6 iOS arm64 Release 编译、28 项 Smoke Tests、普通下载进度/取消/HTTP 404/大小限制边界测试、Steam 在线探测和一个公开 Workshop 样本的完整下载均通过。
 - Run 135 attempt 2 的在线样本：AppID 646570 / PublishedFileID 3677098410。manifest 获取与解析、VZstd chunk 解码、文件组装、SHA-1 校验和暂存写入成功。此前 attempt 1 曾遇到 HTTP 502；相同代码的 attempt 2 成功，说明该次 502 未复现，不应据此判断代码回归。
 - Run 137 已验证精确大小边界：1024 字节恰好达到上限时接受；1025 字节时拒绝。Content-Length 和 chunked 两种响应均通过，且超限后清理 staging 文件。Run 137 同时验证 CDN/CM/Workshop 三类有界响应体、10 个 AppID 的 PICS AppInfo、匿名 CM 登录及一个公开 Workshop 样本的完整下载。
-- 最新功能提交：`c75eb2f20439aee5053f2ef8300d79ee9bcaaabe`，将普通直链超限错误改为中文、在设置页展示 256 MiB 上限，并增加错误文案断言。Actions Run 138 正在验证该提交；在结束前不将此改动标记为已验证。
+- 最新功能提交：`c75eb2f20439aee5053f2ef8300d79ee9bcaaabe` 已由 Actions Run 138 验证通过：超限错误已本地化，设置页展示 256 MiB 普通直链上限，错误文案断言通过。Run 138 已重新验证全部 28 项 smoke tests 和公开样本下载流程。
 - Pull Request #2 仍为 Draft，尚未合并。整合分支从当前 main 建立；main 尚不包含该分支全部改动。提交数量会随文档和测试更新变化，以 GitHub 当前 compare 结果为准。
 - CI 生成的是未签名 IPA。尚未完成真实 iPad 实机安装、运行和目标网络环境测试。
 
@@ -76,7 +76,7 @@ GitHub Actions 会构建并打包未签名 IPA。安装前需使用用户自己�
 
 ## 下一步
 
-1. 检查 Run 138 的本地化断言、Release 编译和完整集成测试；通过后开始持久化下载历史/队列。
+1. 实现持久化下载历史：记录完成的条目元数据与相对文件路径，重启后恢复列表；暂停/恢复队列另行设计。
 2. 继续评估公开工坊搜索：官方 QueryFiles 需要 key；合作伙伴搜索接口需要 publisher key 且要求安全服务器。首版继续手动输入 AppID / PublishedFileID，不把密钥放进客户端，也不依赖未验证的私有接口。
 3. 设计持久化下载历史/队列；普通直链下载与 SteamPipe UGC 的暂停/恢复机制必须分开处理。
 4. 在真实 iPad 和目标网络环境测试安装、下载、取消与文件导出。

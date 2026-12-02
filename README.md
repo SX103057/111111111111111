@@ -8,11 +8,11 @@
 
 **请区分已验证代码与最新待测提交：**
 
-- 最新完整验证的实现代码：`de10acf2bb8377c95b59432b6e7c8e723dbe4cf9`（Actions Run 137）。Xcode 26.6 iOS arm64 Release 编译、28 项 Smoke Tests、普通下载进度/取消/HTTP 404/大小限制边界测试、Steam 在线探测和一个公开 Workshop 样本的完整下载均通过。
+- 最新完整验证的实现代码：`19d6d3900c434adcf63f1be3255c404487f46ae0`（Actions Run 139）。Xcode 26.6 iOS arm64 Release 编译、29 项 Smoke Tests（含持久化跨来源下载历史）、普通下载/有界响应测试、Steam 在线探测和一个公开 Workshop 样本的完整下载均通过。
 - Run 135 attempt 2 的在线样本：AppID 646570 / PublishedFileID 3677098410。manifest 获取与解析、VZstd chunk 解码、文件组装、SHA-1 校验和暂存写入成功。此前 attempt 1 曾遇到 HTTP 502；相同代码的 attempt 2 成功，说明该次 502 未复现，不应据此判断代码回归。
 - Run 137 已验证精确大小边界：1024 字节恰好达到上限时接受；1025 字节时拒绝。Content-Length 和 chunked 两种响应均通过，且超限后清理 staging 文件。Run 137 同时验证 CDN/CM/Workshop 三类有界响应体、10 个 AppID 的 PICS AppInfo、匿名 CM 登录及一个公开 Workshop 样本的完整下载。
 - 最新功能提交：`c75eb2f20439aee5053f2ef8300d79ee9bcaaabe` 已由 Actions Run 138 验证通过：超限错误已本地化，设置页展示 256 MiB 普通直链上限，错误文案断言通过。Run 138 已重新验证全部 28 项 smoke tests 和公开样本下载流程。
-- 最新功能提交：`19d6d3900c434adcf63f1be3255c404487f46ae0` 增加跨来源的已完成下载历史、重启恢复和文件相对路径校验；Actions Run 139（ID `46988580819`）正在排队，新增历史测试未通过 CI 前不算验证完成。
+- 最新功能提交：`19d6d3900c434adcf63f1be3255c404487f46ae0` 增加跨来源的已完成下载历史、重启恢复和文件相对路径校验；Actions Run 139（ID `46988580819`）已通过全部 29 项 smoke tests，含新增历史测试。
 - Pull Request #2 仍为 Draft，尚未合并。整合分支从当前 main 建立；main 尚不包含该分支全部改动。提交数量会随文档和测试更新变化，以 GitHub 当前 compare 结果为准。
 - CI 生成的是未签名 IPA。尚未完成真实 iPad 实机安装、运行和目标网络环境测试。
 
@@ -78,8 +78,8 @@ GitHub Actions 会构建并打包未签名 IPA。安装前需使用用户自己�
 
 ## 下一步
 
-1. 检查 Run 139 的跨来源历史测试和 iOS Release 构建；确认重启读取、文件路径安全和历史数量上限。
-2. 在已完成历史之外，再独立设计排队、暂停、继续和失败重试；普通直链与 SteamPipe UGC 的恢复策略不能混为一谈。
+1. 在真实 iPad 上验证 Run 139 的 unsigned IPA 经合法签名后的安装、下载落盘、重启后历史恢复与记录删除；CI 不能代替实机文件系统验证。
+2. 在已完成历史之外，独立实现持久化下载任务账本：排队/运行/失败/取消状态与历史记录分离；重启后把遗留 running 标记为 interrupted，首版重试从头开始。不要在未实现 HTTP Range/ETag 或 SteamPipe checkpoint 前宣称支持断点续传。
 3. 评估 Steam Community 浏览页面解析的稳定性，并核实猫站实际可用接口。参考项目只用于学习，不要求强行移植或接入；不把短时 requestCode 当作永久下载地址。
 4. 在真实 iPad 和目标网络环境测试安装、下载、取消与文件导出。
 5. 若要支持增量更新，再设计 Steam patch metadata/source manifest/cache 流程；不把 VZd/VSZd 混入普通 chunk 解码。

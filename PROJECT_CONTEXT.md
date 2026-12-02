@@ -879,9 +879,9 @@
 - The queue worker and the active item transfer are separate Tasks. The cancel button cancels only the active transfer Task; the worker remains alive and continues with later queued items. A failure in one item is recorded, then the worker continues to the next queued item.
 - Retry now returns a failed/cancelled/interrupted item to queued and starts or joins the same FIFO worker; it no longer launches a separate parallel retry execution path.
 - Added FIFO unit assertions: the oldest queued record is selected first, and after it transitions to running the next-oldest queued record is selected. The existing smoke count remains 30.
-- Run 145 / ID `46993978745` was cancelled by workflow concurrency after the test assertion fix; it is not a code failure. Run 146 / ID `46994039388` tested SHA `c1a84e71b4122d8e9f0207149d92e69cb2f98600` but failed at Xcode compile because the ContentView struct closing brace was missing; the smoke-test steps were skipped. The brace was added in commit `1a2f457d032273db26b404549b8c4e1635190ec8`; Run 147 / ID `46994227977` is now validating that correction. Do not claim FIFO code validation until Run 147 succeeds.
+- Run 145 / ID `46993978745` was cancelled by workflow concurrency after a test assertion correction; it was not a code failure. Run 146 / ID `46994039388` failed at Xcode compile because a ContentView struct closing brace was missing; tests were skipped. Commit `1a2f457d032273db26b404549b8c4e1635190ec8` fixed the brace and passed in Run 147.
 - Scope: one active transfer, sequential queue execution only. On relaunch, queued/running tasks still become interrupted and are not auto-resumed. No pause/resume or byte-range/SteamPipe chunk checkpoint support.
-- Remaining review focus: compile/test the queue integration, ensure cancellation of current child task does not cancel the worker, confirm FIFO selector and existing live/HTTP regression suites, then update the exact tested SHA and artifact.
+- Run 149 later validated queue tail ordering and the cancellation-preserves-next-task store behavior; see section 10.74. Remaining hardening: backward-compatible task JSON migration and stopping the worker if persistence fails.
 
 
 ### 10.73 Run 147 validates the initial FIFO queue executor (2026-12-03)
@@ -894,3 +894,20 @@
 - Implemented FIFO semantics: one MainActor worker, one active transfer Task, new items can be queried/enqueued during an active transfer, cancel affects only the active transfer and the worker continues with later queued tasks, retry re-enters the same queue and re-fetches current Steam details. The app remains a single-transfer-at-a-time queue, not concurrent downloading.
 - Remaining review: define requeue ordering explicitly (a retried older task currently retains its original createdAt when FIFO selection sorts by createdAt), and ensure task-store write failures cannot cause a queued task to be selected repeatedly. Add tests for retries returning to the queue tail and storage/state-transition failure handling before calling the executor fully hardened.
 - Physical iPad UI testing is still outstanding: enqueue multiple different IDs while one transfer runs, observe order, cancel active item while later tasks continue, relaunch with queued tasks and confirm they appear interrupted rather than auto-starting. No pause/resume or byte-range/SteamPipe checkpoint continuation.
+
+
+### 10.74 Run 149 validates monotonic FIFO queue ordering (2026-12-03)
+
+- Code SHA `4fd9cc76cb93b0833e7fd34881fd02a2337f0480`; Actions Run 149 / ID `46994982155`; job `143871986860`; completed success.
+- `DownloadTaskRecord` now carries a monotonically increasing `queueOrder`. New entries receive the next sequence; retrying failed/cancelled/interrupted tasks receives a fresh sequence and therefore joins the queue tail. `nextQueuedTask()` orders by this sequence rather than creation timestamp precision.
+- Added tests proving a retry of an older task stays behind items already waiting, and cancelling the active task leaves the next queued item selectable.
+- Xcode 26.6 generic iOS arm64 Release build succeeded; all 30 smoke tests passed. Local HTTP integration and live Steam directory/PICS/anonymous CM/public UGC probes all succeeded.
+- Unsigned IPA artifact ID `15665119339`, 631,836 bytes, uploaded ZIP SHA-256 `a440e2d9446f0babafbac73f2fe1bb5566737a72438b7c0b0b95a5448b563971`; expires `2026-12-09T23:31:01Z`. URL: https://github.com/SX103057/111111111111111/actions/runs/46994982155/artifacts/15665119339. Unsigned; not installed on a physical iPad.
+- Run 149 validates exact code SHA `4fd9cc76...`. The subsequent compatibility/storage-failure hardening below is not covered by Run 149.
+
+### 10.75 Legacy task migration and queue persistence-failure stop added; Run 150 pending (2026-12-03)
+
+- Code commit `74b96cf79ff8b81c06ba22ee4f4410da7bdebbb4` adds backward decoding when older task JSON lacks `queueOrder` (decodes as zero), migrates all such legacy records to a stable sequence sorted by `createdAt` and UUID, then atomically writes the normalized file.
+- Added a regression fixture matching the prior task JSON shape without `queueOrder`; it asserts the old task loads with a valid queue sequence and the on-disk JSON is rewritten with the new field.
+- The FIFO worker now stops after a transfer if `taskStoreError` is non-nil. This prevents repeated selection of a task that remains queued because the transition to running could not be persisted.
+- Actions Run 150 / ID `46995461078` tests exact code SHA `74b96cf79ff8b81c06ba22ee4f4410da7bdebbb4`; currently queued. Do not call migration or persistence-failure handling validated until this run succeeds.

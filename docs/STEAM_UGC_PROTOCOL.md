@@ -419,3 +419,15 @@ VZd and VSZd should not be treated as ordinary standalone depot chunk encodings.
 This project currently downloads a selected Workshop manifest from scratch and does not persist a previous manifest/source chunk cache. Therefore VZd/VSZd support is not a blocker for the initial full-download flow. Consider it as an optional incremental-update optimization later; do not feed these patch streams into the ordinary chunk decoder without source context. Research reference: https://github.com/vanyapoker/steam-tui/tree/main/crates/steam-core/src/content (MIT); a separate C reference explicitly describes these as depot patch formats but is GPL-3.0-or-later and should not be copied into this project.
 
 Run 137 also restores the legacy oversized fixture routes because bounded metadata-response tests share them; exact 1,024/1,025-byte boundary tests are being validated separately.
+
+
+## Public Workshop search API scope (2026-12-03; documentation review)
+
+The official `IPublishedFileService/QueryFiles` Web API requires a `key` parameter described as a Steamworks Web API user authentication key. It is not documented as an anonymous no-key endpoint. The partner-focused `ISteamPublishedItemSearch` methods explicitly require a publisher authentication key and state they must be called from a secure server, never directly from a client. Do not ship either kind of API key inside the iOS binary.
+
+The documented `ISteamRemoteStorage/GetPublishedFileDetails` call accepts known published-file IDs and returns their details; it does not provide a free-text search operation. Therefore the no-login v1 should retain manual AppID + PublishedFileID input and metadata lookup by ID. No undocumented endpoint or HTML scraping behavior is assumed stable or implemented.
+
+References:
+- https://partner.steamgames.com/doc/webapi/iPublishedFileService
+- https://partner.steamgames.com/doc/webapi/isteampublisheditemsearch
+- https://partner.steamgames.com/doc/webapi/ISteamRemoteStorage

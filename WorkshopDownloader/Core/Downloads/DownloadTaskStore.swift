@@ -152,6 +152,9 @@ struct DownloadTaskStore {
             for (offset, index) in legacyOrder.enumerated() {
                 records[index].queueOrder = Int64(offset) + 1
             }
+            guard records.allSatisfy(Self.isValidRecord) else {
+                throw DownloadTaskStoreError.invalidRecord
+            }
             try save(records)
         }
 

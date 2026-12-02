@@ -623,6 +623,23 @@ enum ManifestParserSmokeTests {
         let migratedJSON = try String(contentsOf: legacySupport.appendingPathComponent("download-tasks.json"), encoding: .utf8)
         precondition(migratedJSON.contains("\"queueOrder\""), "legacy task file was not rewritten with the new queue order field")
 
+        let invalidLegacySupport = root.appendingPathComponent("InvalidLegacySupport", isDirectory: true)
+        try fileManager.createDirectory(at: invalidLegacySupport, withIntermediateDirectories: true)
+        let invalidLegacyJSON = legacyJSON.replacingOccurrences(
+            of: "\"sourceItemID\":\"123\"",
+            with: "\"sourceItemID\":\"https://example.invalid\""
+        )
+        let invalidLegacyData = Data(invalidLegacyJSON.utf8)
+        let invalidLegacyURL = invalidLegacySupport.appendingPathComponent("download-tasks.json")
+        try invalidLegacyData.write(to: invalidLegacyURL)
+        do {
+            _ = try DownloadTaskStore(fileManager: fileManager, directoryURL: invalidLegacySupport).load()
+            preconditionFailure("migration rewrote a legacy task record with an invalid URL identifier")
+        } catch DownloadTaskStoreError.invalidRecord {
+            // Expected: validation must happen before the migration write.
+        }
+        precondition(try Data(contentsOf: invalidLegacyURL) == invalidLegacyData, "invalid legacy task file was modified during migration")
+
         do {
             _ = try store.enqueue(
                 source: .steamAnonymous,

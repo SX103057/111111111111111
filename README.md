@@ -8,9 +8,9 @@
 
 **请区分已验证代码与最新待测提交：**
 
-- 最新完整验证的实现代码：`b1b68e88c6d873d1ddbf4b236e67c857d7040001`（Actions Run 135，attempt 2）。iOS arm64 Release 编译、28 项 Smoke Tests、普通下载进度/取消/HTTP 404/大小限制测试、Steam 在线探测和一个公开 Workshop 样本的完整下载均通过。
+- 最新完整验证的实现代码：`de10acf2bb8377c95b59432b6e7c8e723dbe4cf9`（Actions Run 137）。Xcode 26.6 iOS arm64 Release 编译、28 项 Smoke Tests、普通下载进度/取消/HTTP 404/大小限制边界测试、Steam 在线探测和一个公开 Workshop 样本的完整下载均通过。
 - Run 135 attempt 2 的在线样本：AppID 646570 / PublishedFileID 3677098410。manifest 获取与解析、VZstd chunk 解码、文件组装、SHA-1 校验和暂存写入成功。此前 attempt 1 曾遇到 HTTP 502；相同代码的 attempt 2 成功，说明该次 502 未复现，不应据此判断代码回归。
-- 最新代码/测试提交：`de10acf2bb8377c95b59432b6e7c8e723dbe4cf9`。它增加了下载大小边界测试，并恢复被其他测试共用的旧 HTTP fixture 路径。其后的提交仅更新了 README/项目文档，没有更改被测试的代码；对应 Actions Run 137 仍待验证。**不得把 Run 135 的通过结果等同于 Run 137 的新测试已通过。**
+- Run 137 已验证精确大小边界：1024 字节恰好达到上限时接受；1025 字节时拒绝。Content-Length 和 chunked 两种响应均通过，且超限后清理 staging 文件。Run 137 同时验证 CDN/CM/Workshop 三类有界响应体、10 个 AppID 的 PICS AppInfo、匿名 CM 登录及一个公开 Workshop 样本的完整下载。
 - Pull Request #2 仍为 Draft，尚未合并。整合分支从当前 main 建立；main 尚不包含该分支全部改动。提交数量会随文档和测试更新变化，以 GitHub 当前 compare 结果为准。
 - CI 生成的是未签名 IPA。尚未完成真实 iPad 实机安装、运行和目标网络环境测试。
 
@@ -75,8 +75,8 @@ GitHub Actions 会构建并打包未签名 IPA。安装前需使用用户自己�
 
 ## 下一步
 
-1. 等待 Run 137 验证精确大小边界：恰好 1,024 字节应成功，1,025 字节应拒绝（Content-Length 和 chunked 两种方式）。
-2. 审核 UI 的搜索、分页、详情、下载状态和错误提示，再实现 Steam Community 公开工坊搜索。
+1. 将直链大小超限错误提示本地化，并在设置页说明普通直链下载上限为 256 MiB；增加对应 smoke 断言。
+2. 继续评估公开工坊搜索：官方 QueryFiles 需要 key；合作伙伴搜索接口需要 publisher key 且要求安全服务器。首版继续手动输入 AppID / PublishedFileID，不把密钥放进客户端，也不依赖未验证的私有接口。
 3. 设计持久化下载历史/队列；普通直链下载与 SteamPipe UGC 的暂停/恢复机制必须分开处理。
 4. 在真实 iPad 和目标网络环境测试安装、下载、取消与文件导出。
 5. 若要支持增量更新，再设计 Steam patch metadata/source manifest/cache 流程；不把 VZd/VSZd 混入普通 chunk 解码。

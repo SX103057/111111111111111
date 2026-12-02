@@ -772,3 +772,13 @@
 - GitHub Actions Run 138 / ID `46984301090` was created for this code commit and is currently in progress. Do not call the localization or UI copy CI-validated until the exact run completes successfully.
 - This change does not alter the 256 MiB default, the HTTP streaming / staging logic, or the separate SteamPipe UGC per-chunk / per-file / aggregate limits.
 - After Run 138 completes: inspect all steps/logs/artifact and record the exact tested SHA. If successful, continue with persistent download history and queue design; keep Steam public keyword search deferred because official API docs require authentication keys (see section 10.60).
+
+### 10.63 Run 138 validates localized direct-download size feedback (2026-12-03)
+
+- Actions run `46984301090` / Run 138: https://github.com/SX103057/111111111111111/actions/runs/46984301090; job `143833676160`; completed success on code SHA `c75eb2f20439aee5053f2ef8300d79ee9bcaaabe`.
+- Xcode 26.6 generic iOS arm64 Release build succeeded; all 28 smoke tests passed, including the exact Chinese `DirectDownloadError.sizeLimitExceeded` message assertion.
+- Local HTTP tests passed: 2 MiB payload/progress; cancellation cleanup; HTTP 404; exact 1,024-byte acceptance / 1,025-byte rejection for Content-Length and chunked; bounded CDN/CM/Workshop metadata responses.
+- Live PICS AppInfo probe again succeeded for 10/10 requested public AppIDs. Anonymous CM + one known public Workshop full-depot pipeline also succeeded: manifest fetch/parse, authorized depot key, VZstd chunk decode, file assembly, SHA-1 and staged write. These online full-download results still cover one known public item only.
+- Unsigned IPA artifact ID `15661587376`, 553,342 bytes; archive SHA-256 `e9d8e8641dbf5e39ab842fc7511585c14450381eedf6c27521b135f0b152fab3`; expires `2026-12-09T22:24:35Z`. Artifact URL: https://github.com/SX103057/111111111111111/actions/runs/46984301090/artifacts/15661587376. Unsigned and not installed on a physical iPad.
+- Latest verified application code SHA is `c75eb2f...`; the following work on persistent download history has not yet been implemented or CI-validated.
+- Next feature scope: persist completed download metadata and safe relative paths in Application Support, restore the Downloads list after relaunch, and add bounded JSON-store tests. Do not persist absolute sandbox paths or pretend this is a resumable transfer queue; resume/pause is a separate future feature.

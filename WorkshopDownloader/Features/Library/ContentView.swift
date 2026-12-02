@@ -730,7 +730,7 @@ struct ContentView: View {
             }
         }
     }
-
+}
 
 private enum DownloadRetryError: LocalizedError {
     case invalidTask

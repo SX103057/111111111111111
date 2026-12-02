@@ -869,3 +869,16 @@
 - Unsigned IPA artifact `15666165473`, 631,002 bytes, SHA-256 `851b80b20ccbad99fa8ee73bd9c2e14219315ee3d7942369fa0d7753c6ecccf2`; expires `2026-12-09T23:12:49Z`. No signing or physical device test.
 - Run 144 does not validate actual tap/retry behavior on a physical iPad; it validates compilation plus the existing task-store tests and integration suite. The UI retry path itself has not been exercised against a real failed task/device scenario.
 - Next architecture step: convert download entry points to enqueue FIFO tasks; add an explicit nextQueued task selection in the persistent store, one MainActor worker, and tests that prove creation-order execution, no parallel transfers, cancellation stops the active task but preserves later queued items, and relaunch converts pending queued/running tasks to interrupted rather than unexpectedly auto-starting.
+
+
+### 10.72 FIFO download executor implementation submitted; Run 146 pending (2026-12-03)
+
+- Code commit `71585b3d120db26613167e25849f2c1e6db89c3f` introduces persistent FIFO selection via `DownloadTaskStore.nextQueuedTask()`, choosing the oldest queued task by `createdAt` with a stable UUID tie-break.
+- The Downloads UI can now enqueue another queried Steam item while a transfer is active; the lookup button is no longer blocked by a download. The item action changes to “加入下载队列” while another transfer is running.
+- One MainActor queue worker drains queued tasks sequentially. It re-fetches current Steam details for each item, then dispatches by the recorded method (direct `file_url` or SteamPipe UGC). Task URLs/request codes/tokens/keys are not persisted.
+- The queue worker and the active item transfer are separate Tasks. The cancel button cancels only the active transfer Task; the worker remains alive and continues with later queued items. A failure in one item is recorded, then the worker continues to the next queued item.
+- Retry now returns a failed/cancelled/interrupted item to queued and starts or joins the same FIFO worker; it no longer launches a separate parallel retry execution path.
+- Added FIFO unit assertions: the oldest queued record is selected first, and after it transitions to running the next-oldest queued record is selected. The existing smoke count remains 30.
+- The first Run 145 attempt was cancelled by workflow concurrency after a test assertion fix; it is not a code failure. The corrected code/test SHA is `c1a84e71b4122d8e9f0207149d92e69cb2f98600`; Actions Run 146 / ID `46994039388` is currently in progress. No FIFO code validation claim until this exact run finishes.
+- Scope: one active transfer, sequential queue execution only. On relaunch, queued/running tasks still become interrupted and are not auto-resumed. No pause/resume or byte-range/SteamPipe chunk checkpoint support.
+- Remaining review focus: compile/test the queue integration, ensure cancellation of current child task does not cancel the worker, confirm FIFO selector and existing live/HTTP regression suites, then update the exact tested SHA and artifact.

@@ -918,5 +918,5 @@
 - Its regression supplies an old-format task JSON with a URL-valued `sourceItemID`, expects `invalidRecord`, and asserts that the original bytes remain unchanged.
 - Actions Run 151 / ID `46995906395` tested this code SHA but failed during the iOS arm64 Release build: `DownloadTaskStore.swift:153:43: cannot mutate subscript of immutable value 'records'`. The migration tried assigning `queueOrder` through a local array declared `let`; no smoke tests or IPA packaging ran.
 - Fix commit `63f5b68b8253bf448df02f4340f82aec8e6d3c00` changes the local records array to `var`. It also removes a throwing expression from the smoke test's `precondition` autoclosure by reading the file into a local value first.
-- Actions Run 152 / ID `46997056856`, job `143879210687`, is queued for exact code SHA `63f5b68b8253bf448df02f4340f82aec8e6d3c00`. Do not mark the migration or the updated 31? smoke-test suite as validated until this run completes.
+- Actions Run 152 / ID `46997056856`, job `143879210687`, is queued for exact code SHA `63f5b68b8253bf448df02f4340f82aec8e6d3c00`. Do not mark the migration or the 30-smoke-test suite as validated until this run completes.
 

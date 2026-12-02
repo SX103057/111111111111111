@@ -765,3 +765,10 @@
 - Unsigned IPA artifact ID `15660043913`, size 553,905 bytes; archive SHA-256 `60c6e1b5273f689aa14ac13cb0d3b9d886bbe006cdfe37c8f96d714b62b52537`; expires `2026-12-09T22:20:12Z`. Artifact URL: https://github.com/SX103057/111111111111111/actions/runs/46982678803/artifacts/15660043913. Unsigned only; not installed or tested on a physical iPad.
 - Docs-only follow-up commits recorded API research after the tested code SHA. The feature branch remains PR #2, open Draft and unmerged. The above run validates code SHA `de10acf2...`, not any later application-code edits.
 - Next narrow improvement: localize `DirectDownloadError.sizeLimitExceeded` from English to Chinese, add a smoke assertion for the localized message, and update the app's help/settings copy to state the 256 MiB ordinary direct-download limit. Keep this as one code/test commit and rerun CI.
+
+### 10.62 Direct-download size-limit error localized; Run 138 pending (2026-12-03)
+
+- Code commit `c75eb2f20439aee5053f2ef8300d79ee9bcaaabe` updates `DirectDownloadError.sizeLimitExceeded` to a Chinese message that includes the configured byte limit, adds an exact smoke assertion for that message, and exposes the ordinary direct-download cap as 256 MiB in the Settings screen.
+- GitHub Actions Run 138 / ID `46984301090` was created for this code commit and is currently in progress. Do not call the localization or UI copy CI-validated until the exact run completes successfully.
+- This change does not alter the 256 MiB default, the HTTP streaming / staging logic, or the separate SteamPipe UGC per-chunk / per-file / aggregate limits.
+- After Run 138 completes: inspect all steps/logs/artifact and record the exact tested SHA. If successful, continue with persistent download history and queue design; keep Steam public keyword search deferred because official API docs require authentication keys (see section 10.60).

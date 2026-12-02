@@ -11,6 +11,7 @@ struct ContentView: View {
     @State private var isDownloading = false
     @State private var downloadProgress: WorkshopDownloadProgress?
     @State private var activeDownloadTask: Task<Void, Never>?
+    @State private var activeTransferTask: Task<Void, Never>?
     @State private var downloadHistory: [DownloadHistoryEntry] = []
     @State private var historyLoadError: String?
     @State private var downloadTasks: [DownloadTaskRecord] = []
@@ -85,7 +86,7 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(isLookingUp || isDownloading || appID.isEmpty || publishedFileID.isEmpty)
+                    .disabled(isLookingUp || appID.isEmpty || publishedFileID.isEmpty)
                 }
 
                 if let downloadProgress {
@@ -102,7 +103,7 @@ struct ContentView: View {
                         }
                         if isDownloading {
                             Button("取消下载") {
-                                activeDownloadTask?.cancel()
+                                activeTransferTask?.cancel()
                             }
                             .buttonStyle(.bordered)
                             .tint(.red)
@@ -154,32 +155,20 @@ struct ContentView: View {
                 Button {
                     startDirectDownload(item)
                 } label: {
-                    HStack {
-                        if isDownloading {
-                            ProgressView()
-                                .tint(.white)
-                        }
-                        Text(isDownloading ? "正在下载" : "下载文件")
-                    }
-                    .frame(maxWidth: .infinity)
+                    Label(isDownloading ? "加入下载队列" : "开始下载", systemImage: "arrow.down.circle")
+                        .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(isDownloading || isLookingUp)
+                .disabled(isLookingUp)
             } else if item.manifestID != nil, item.consumerAppID != nil {
                 Button {
                     startWorkshopDepotDownload(item)
                 } label: {
-                    HStack {
-                        if isDownloading {
-                            ProgressView()
-                                .tint(.white)
-                        }
-                        Text(isDownloading ? "正在下载工坊内容" : "下载工坊内容")
-                    }
-                    .frame(maxWidth: .infinity)
+                    Label(isDownloading ? "加入下载队列" : "开始下载工坊内容", systemImage: "arrow.down.circle")
+                        .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(isDownloading || isLookingUp)
+                .disabled(isLookingUp)
                 Text("通过 Steam 官方匿名内容服务获取公开内容；如果 Steam 不授予访问权限，下载会停止。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -246,7 +235,7 @@ struct ContentView: View {
                                     retryDownloadTask(task)
                                 }
                                 .font(.caption)
-                                .disabled(isDownloading || isLookingUp || activeDownloadTask != nil)
+                                .disabled(isLookingUp)
                             }
                         }
                         .padding(.vertical, 4)
@@ -371,45 +360,91 @@ struct ContentView: View {
     }
 
     private func retryDownloadTask(_ record: DownloadTaskRecord) {
-        guard activeDownloadTask == nil, !isDownloading, !isLookingUp else { return }
-        isDownloading = true
-        downloadProgress = nil
-        statusMessage = "正在重新查询 Steam 条目；本次会从头下载。"
-        activeDownloadTask = Task {
-            await performRetry(record)
+        do {
+            _ = try taskStore.transition(id: record.id, to: .queued)
+            downloadTasks = try taskStore.load()
+            taskStoreError = nil
+            statusMessage = "已重新加入队列；执行时会重新查询条目并从头下载。"
+            startQueueWorker()
+        } catch {
+            taskStoreError = error.localizedDescription
         }
     }
 
     @MainActor
-    private func performRetry(_ record: DownloadTaskRecord) async {
+    private func startQueueWorker() {
+        guard activeDownloadTask == nil else { return }
+        activeDownloadTask = Task {
+            await drainDownloadQueue()
+        }
+    }
+
+    @MainActor
+    private func drainDownloadQueue() async {
+        defer {
+            activeTransferTask = nil
+            isDownloading = false
+            downloadProgress = nil
+            activeDownloadTask = nil
+            if let records = try? taskStore.load() {
+                downloadTasks = records
+            }
+        }
+
+        while !Task.isCancelled {
+            let next: DownloadTaskRecord
+            do {
+                guard let queued = try taskStore.nextQueuedTask() else { break }
+                next = queued
+            } catch {
+                taskStoreError = error.localizedDescription
+                break
+            }
+
+            isDownloading = true
+            downloadProgress = WorkshopDownloadProgress(phase: .resolvingItemDetails)
+            statusMessage = "正在准备：\(next.title)"
+            let transfer = Task {
+                await executeQueuedTask(next)
+            }
+            activeTransferTask = transfer
+            await transfer.value
+            activeTransferTask = nil
+            isDownloading = false
+            downloadProgress = nil
+        }
+    }
+
+    @MainActor
+    private func executeQueuedTask(_ record: DownloadTaskRecord) async {
         do {
+            _ = try taskStore.transition(id: record.id, to: .running)
+            downloadTasks = try taskStore.load()
+            taskStoreError = nil
+
             guard record.source == .steamAnonymous,
                   let appID = record.appID,
                   let publishedFileID = record.publishedFileID else {
                 throw DownloadRetryError.invalidTask
             }
 
-            _ = try taskStore.transition(id: record.id, to: .queued)
-            _ = try taskStore.transition(id: record.id, to: .running)
-            downloadTasks = try taskStore.load()
-            taskStoreError = nil
-
             let item = try await steamClient.fetchDetails(
                 appID: appID,
                 publishedFileID: publishedFileID
             )
+            try Task.checkCancellation()
 
             switch record.method {
             case .directFile:
                 guard item.fileURL != nil else {
                     throw DownloadRetryError.directFileUnavailable
                 }
-                await downloadItem(item, existingTaskID: record.id)
+                await downloadItem(item, taskID: record.id)
             case .steamPipe:
                 guard item.manifestID != nil, item.consumerAppID != nil else {
                     throw DownloadRetryError.steamPipeUnavailable
                 }
-                await downloadWorkshopDepot(item, existingTaskID: record.id)
+                await downloadWorkshopDepot(item, taskID: record.id)
             case .other:
                 throw DownloadRetryError.unsupportedMethod
             }
@@ -419,23 +454,21 @@ struct ContentView: View {
                 || (error as? URLError)?.code == .cancelled
             if wasCancelled {
                 updateDownloadTask(record.id, status: .cancelled)
-                statusMessage = "重新下载已取消。"
+                statusMessage = "当前任务已取消；后续排队任务将继续。"
             } else {
                 updateDownloadTask(record.id, status: .failed, errorMessage: error.localizedDescription)
-                statusMessage = "重新下载失败：\(error.localizedDescription)"
+                statusMessage = "任务失败：\(error.localizedDescription)"
             }
             downloadProgress = nil
-            isDownloading = false
-            activeDownloadTask = nil
         }
     }
 
-    private func beginDownloadTask(
+    private func enqueueDownloadTask(
         for item: SteamWorkshopItemDetails,
         method: DownloadHistoryMethod
-    ) -> UUID? {
+    ) {
         do {
-            let record = try taskStore.enqueue(
+            _ = try taskStore.enqueue(
                 source: .steamAnonymous,
                 sourceItemID: item.publishedFileID,
                 title: item.title,
@@ -443,13 +476,14 @@ struct ContentView: View {
                 publishedFileID: item.publishedFileID,
                 method: method
             )
-            _ = try taskStore.transition(id: record.id, to: .running)
             downloadTasks = try taskStore.load()
             taskStoreError = nil
-            return record.id
+            statusMessage = isDownloading
+                ? "已加入下载队列，当前任务完成后开始。"
+                : "已加入下载队列，准备开始。"
+            startQueueWorker()
         } catch {
             taskStoreError = error.localizedDescription
-            return nil
         }
     }
 
@@ -537,7 +571,9 @@ struct ContentView: View {
                 appID: appID,
                 publishedFileID: publishedFileID
             )
-            statusMessage = "查询成功。支持 Steam 返回的公开直链，或已确认公开的 UGC manifest 下载路径。"
+            if !isDownloading {
+                statusMessage = "查询成功。可直接下载，或加入等待队列。"
+            }
         } catch {
             statusMessage = error.localizedDescription
         }
@@ -545,47 +581,25 @@ struct ContentView: View {
 
     @MainActor
     private func startWorkshopDepotDownload(_ item: SteamWorkshopItemDetails) {
-        guard activeDownloadTask == nil else { return }
-        activeDownloadTask = Task {
-            await downloadWorkshopDepot(item)
-        }
+        enqueueDownloadTask(for: item, method: .steamPipe)
     }
 
     @MainActor
     private func downloadWorkshopDepot(
         _ item: SteamWorkshopItemDetails,
-        existingTaskID: UUID? = nil
+        taskID: UUID
     ) async {
-        defer {
-            isDownloading = false
-            activeDownloadTask = nil
-        }
-
         guard let consumerAppID = item.consumerAppID,
               let manifestID = item.manifestID else {
-            downloadProgress = nil
+            updateDownloadTask(taskID, status: .failed, errorMessage: "Steam 返回的 UGC 标识不完整。")
             statusMessage = "Steam 返回的 UGC 标识不完整，无法开始下载。"
             return
         }
 
-        let taskID: UUID
-        if let existingTaskID {
-            taskID = existingTaskID
-        } else {
-            guard let createdTaskID = beginDownloadTask(for: item, method: .steamPipe) else {
-                statusMessage = "无法保存下载任务状态，请重试。"
-                return
-            }
-            taskID = createdTaskID
-        }
-
-        isDownloading = true
-        downloadProgress = nil
-        statusMessage = nil
+        downloadProgress = WorkshopDownloadProgress(phase: .resolvingWorkshopDepot)
         downloadedURL = nil
         downloadedDepotURLs = []
         do {
-            downloadProgress = WorkshopDownloadProgress(phase: .resolvingWorkshopDepot)
             let resolvedWorkshopDepotID = try await SteamCMAnonymousClient()
                 .requestWorkshopDepotID(appID: consumerAppID)
             let workshopDepotID = resolvedWorkshopDepotID ?? consumerAppID
@@ -649,7 +663,7 @@ struct ContentView: View {
             if wasCancelled {
                 updateDownloadTask(taskID, status: .cancelled)
                 downloadProgress = nil
-                statusMessage = "下载已取消。"
+                statusMessage = "当前任务已取消；后续排队任务将继续。"
             } else {
                 updateDownloadTask(taskID, status: .failed, errorMessage: error.localizedDescription)
                 downloadProgress = nil
@@ -660,42 +674,22 @@ struct ContentView: View {
 
     @MainActor
     private func startDirectDownload(_ item: SteamWorkshopItemDetails) {
-        guard activeDownloadTask == nil else { return }
-        activeDownloadTask = Task {
-            await downloadItem(item)
-        }
+        enqueueDownloadTask(for: item, method: .directFile)
     }
 
     @MainActor
     private func downloadItem(
         _ item: SteamWorkshopItemDetails,
-        existingTaskID: UUID? = nil
+        taskID: UUID
     ) async {
-        defer {
-            isDownloading = false
-            activeDownloadTask = nil
-        }
-
         guard let remoteURL = item.fileURL else {
+            updateDownloadTask(taskID, status: .failed, errorMessage: "Steam 未返回可用的直接下载地址。")
             downloadProgress = nil
             statusMessage = "Steam 未返回可用的直接下载地址。"
             return
         }
 
-        let taskID: UUID
-        if let existingTaskID {
-            taskID = existingTaskID
-        } else {
-            guard let createdTaskID = beginDownloadTask(for: item, method: .directFile) else {
-                statusMessage = "无法保存下载任务状态，请重试。"
-                return
-            }
-            taskID = createdTaskID
-        }
-
-        isDownloading = true
         downloadProgress = WorkshopDownloadProgress(phase: .downloadingDirectFile)
-        statusMessage = nil
         downloadedURL = nil
         downloadedDepotURLs = []
         do {
@@ -728,7 +722,7 @@ struct ContentView: View {
             if wasCancelled {
                 updateDownloadTask(taskID, status: .cancelled)
                 downloadProgress = nil
-                statusMessage = "下载已取消。"
+                statusMessage = "当前任务已取消；后续排队任务将继续。"
             } else {
                 updateDownloadTask(taskID, status: .failed, errorMessage: error.localizedDescription)
                 downloadProgress = nil
@@ -736,7 +730,6 @@ struct ContentView: View {
             }
         }
     }
-}
 
 
 private enum DownloadRetryError: LocalizedError {

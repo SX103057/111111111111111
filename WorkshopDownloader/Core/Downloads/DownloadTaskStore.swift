@@ -157,6 +157,18 @@ struct DownloadTaskStore {
         return record
     }
 
+    /// Returns the oldest queued task. The caller must transition it to running before awaiting work.
+    func nextQueuedTask() throws -> DownloadTaskRecord? {
+        try load()
+            .filter { $0.status == .queued }
+            .min {
+                if $0.createdAt == $1.createdAt {
+                    return $0.id.uuidString < $1.id.uuidString
+                }
+                return $0.createdAt < $1.createdAt
+            }
+    }
+
     @discardableResult
     func transition(
         id: UUID,

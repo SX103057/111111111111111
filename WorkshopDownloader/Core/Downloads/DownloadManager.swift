@@ -1,6 +1,7 @@
 import Foundation
 
 enum WorkshopDownloadPhase: Equatable, Sendable {
+    case resolvingItemDetails
     case resolvingWorkshopDepot
     case requestingManifestAuthorization
     case downloadingManifest
@@ -13,6 +14,7 @@ enum WorkshopDownloadPhase: Equatable, Sendable {
 
     var title: String {
         switch self {
+        case .resolvingItemDetails: return "正在查询队列中的 Steam 条目"
         case .resolvingWorkshopDepot: return "正在读取 Steam Workshop depot 配置"
         case .requestingManifestAuthorization: return "正在请求 Steam 下载授权"
         case .downloadingManifest: return "正在获取下载清单"

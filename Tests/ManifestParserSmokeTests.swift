@@ -33,7 +33,7 @@ enum ManifestParserSmokeTests {
         try testManifestZIPStoredAndDeflated()
         try testManifestZIPRejectsCorruptCRC()
         try testManifestZIPRejectsMultipleEntries()
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent task state, CDN/CM protocol and ZIP: 30 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection, CDN/CM protocol and ZIP: 30 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -461,8 +461,20 @@ enum ManifestParserSmokeTests {
         )
         precondition(queued.status == .queued && queued.attempt == 1, "new task was not queued as first attempt")
 
+        let secondQueued = try store.enqueue(
+            source: .steamAnonymous,
+            sourceItemID: "3677098412",
+            title: "Second queued sample",
+            appID: "646570",
+            publishedFileID: "3677098412",
+            method: .directFile,
+            at: Date(timeIntervalSince1970: 105)
+        )
+        precondition(try store.nextQueuedTask()?.id == queued.id, "FIFO selector did not choose the oldest queued task")
+
         let running = try store.transition(id: queued.id, to: .running, at: Date(timeIntervalSince1970: 110))
         precondition(running.status == .running, "queued task did not transition to running")
+        precondition(try store.nextQueuedTask()?.id == secondQueued.id, "FIFO selector did not advance to the next queued task")
 
         let persistedURL = support.appendingPathComponent("download-tasks.json")
         let persistedText = try String(contentsOf: persistedURL, encoding: .utf8)

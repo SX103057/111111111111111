@@ -398,6 +398,37 @@ enum ManifestParserSmokeTests {
         precondition(!DownloadHistoryStore.isSafeRelativePath(#"Downloads\file"#), "backslash path was accepted")
         precondition(DownloadHistoryStore.isSafeRelativePath("Downloads/Steam/mod.bin"), "valid nested relative path was rejected")
 
+        let resolvedSteamFile = DownloadHistoryStore.existingFileURL(
+            for: "Downloads/Steam/mod.bin",
+            documentsDirectory: documents,
+            fileManager: fileManager
+        )
+        precondition(
+            resolvedSteamFile?.standardizedFileURL == steamManifestFile.standardizedFileURL,
+            "existing in-container history path did not resolve"
+        )
+
+        let externalLink = documents.appendingPathComponent("Downloads/external-link.bin")
+        try fileManager.createSymbolicLink(at: externalLink, withDestinationURL: outside)
+        precondition(
+            DownloadHistoryStore.existingFileURL(
+                for: "Downloads/external-link.bin",
+                documentsDirectory: documents,
+                fileManager: fileManager
+            ) == nil,
+            "history resolver followed a symlink outside Documents"
+        )
+
+        try fileManager.removeItem(at: steamManifestFile)
+        precondition(
+            DownloadHistoryStore.existingFileURL(
+                for: "Downloads/Steam/mod.bin",
+                documentsDirectory: documents,
+                fileManager: fileManager
+            ) == nil,
+            "history resolver returned a missing file"
+        )
+
         let corruptSupport = root.appendingPathComponent("CorruptSupport", isDirectory: true)
         try fileManager.createDirectory(at: corruptSupport, withIntermediateDirectories: true)
         try Data("{not-json".utf8).write(to: corruptSupport.appendingPathComponent("download-history.json"))

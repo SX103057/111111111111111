@@ -403,3 +403,11 @@ Actions run 46767128152 / #135 succeeded against `b1b68e88c6d873d1ddbf4b236e67c8
 Steam live content-server directory, ten-AppID PICS, anonymous CM authorization, manifest fetch/parse and chunk decode succeeded. The follow-on full UGC download probe failed with HTTP 502 on a subsequent content-server request. This job's UGC full-download probe is therefore not a pass, even though the step is non-blocking and the Actions run succeeded. Run 134 had previously passed the one-item full sample; rerun once before attributing this to a stable service or code issue.
 
 Unsigned IPA artifact: ID `15550789272`, 553,905 bytes, SHA-256 `ba6ee2dba0ec5bc923f8ac04d176bc9723973ee9385e5f5fd8c007481b2207fb`, expires 2026-12-08T23:12:23Z. Not signed or installed.
+
+## Run 135 attempt 2 and direct-download boundary test refinement (2026-12-03)
+
+Rerunning job 143072734285 (attempt 2) for Actions run 46767128152 without changing code SHA b1b68e88c6d873d1ddbf4b236e67c857d7040001 succeeded. The full one-item live UGC path passed on the second attempt: manifest parse, VZstd chunk decode (4,678 bytes, Adler32 7FAA0C8E), file assembly, SHA-1 and staged write. The HTTP 502 seen on attempt 1 did not reproduce against the identical source; record it as a transient CDN/server response, not a demonstrated regression.
+
+Attempt-2 unsigned IPA artifact ID 15552610142, 553,905 bytes, archive SHA-256 feef54836739ccdef635c011b2338d70f4b0ad6b754a3857fba0047d4545689d, expires 2026-12-08T23:26:47Z; not signed or installed.
+
+Direct-download integration tests are being tightened to verify the inclusive size boundary: exactly 1,024 bytes accepted, 1,025 bytes rejected, both for Content-Length and chunked responses. Cleanup of app-owned staging files remains asserted. Await CI on the new commit.

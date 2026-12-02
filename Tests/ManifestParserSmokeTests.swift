@@ -230,22 +230,37 @@ enum ManifestParserSmokeTests {
     private static func runDirectDownloadLimitProbe(_ baseURL: URL) async throws {
         let stagingFilesBefore = try directDownloadStagingFiles()
         let manager = DownloadManager(maximumDirectDownloadBytes: 1024)
-        for path in ["oversized-known.bin", "oversized-chunked.bin"] {
+
+        // A response exactly at the configured limit must be accepted, with or without Content-Length.
+        for path in ["exact-limit-known.bin", "exact-limit-chunked.bin"] {
+            let remoteURL = baseURL.appendingPathComponent(path)
+            let fileName = "WorkshopDownloader-exact-limit-\(UUID().uuidString).bin"
+            let savedURL = try await manager.download(from: remoteURL, suggestedFileName: fileName)
+            let bytes = try Data(contentsOf: savedURL)
+            precondition(bytes.count == 1024, "exact-limit response had the wrong byte count: \(path)")
+            precondition(bytes.allSatisfy { $0 == 0x45 }, "exact-limit response content changed: \(path)")
+            try FileManager.default.removeItem(at: savedURL)
+        }
+
+        // One byte above the limit must be rejected in both response framing modes.
+        for path in ["limit-plus-one-known.bin", "limit-plus-one-chunked.bin"] {
             let remoteURL = baseURL.appendingPathComponent(path)
             do {
                 let unexpectedURL = try await manager.download(from: remoteURL)
                 try? FileManager.default.removeItem(at: unexpectedURL)
-                preconditionFailure("oversized direct download unexpectedly succeeded: \(path)")
+                preconditionFailure("over-limit direct download unexpectedly succeeded: \(path)")
             } catch DirectDownloadError.sizeLimitExceeded(let maximumBytes) {
                 precondition(maximumBytes == 1024)
             } catch let error as URLError where error.code == .cancelled {
                 preconditionFailure("size-limit rejection surfaced only as generic cancellation: \(path)")
             }
         }
+
         let stagingFilesAfter = try directDownloadStagingFiles()
         precondition(stagingFilesAfter == stagingFilesBefore, "size-limited direct download left a staging file")
-        print("DIRECT DOWNLOAD size-limit rejection succeeded: Content-Length and chunked bodies")
+        print("DIRECT DOWNLOAD size-limit boundaries succeeded: exactly 1024 accepted; 1025 rejected for Content-Length and chunked")
     }
+
     private static func testSteamAppInfoWorkshopDepotParser() throws {
         let appInfo = """
         // App metadata with nested depot configuration.

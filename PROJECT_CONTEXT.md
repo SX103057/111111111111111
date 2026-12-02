@@ -933,3 +933,11 @@
 - Unsigned IPA artifact ID `15668781389`, uploaded ZIP size 636,202 bytes, SHA-256 `41670e07f90bb8d72697de80fe2420a88f77f852f1e74e46111751c4cfa3a8aa`; expires `2026-12-09T23:49:08Z`. Download: https://github.com/SX103057/111111111111111/actions/runs/46997056856/artifacts/15668781389. This is an unsigned artifact, not signed or installed on a physical iPad.
 - Run 151's build failure was corrected by `63f5b68...`; Run 152 is the successful validation for the correction and legacy migration. The following branch-head changes are docs-only.
 - Remaining actual validation: install/sign on physical iPad, exercise queue UI (enqueue multiple entries, cancel active while later entries continue, relaunch and confirm interrupted tasks do not auto-start), test real target-network/domestic direct connection, and increase live full-UGC sample coverage. No pause/resume or byte-range/SteamPipe checkpoint support.
+
+
+### 10.78 Multi-record legacy queue migration ordering regression added; Run 153 pending (2026-12-03)
+
+- Test-only commit `d3c677ca3785bbf6beefe172a44196e9d73b5048` expands the legacy `download-tasks.json` migration fixture from one record to three.
+- The fixture asserts that earlier `createdAt` receives the earlier queue sequence and that equal timestamps are deterministically tie-broken by UUID. It still checks that a separate invalid legacy file is rejected without any byte changes.
+- No application source changed after Run 152; tested application code remains `63f5b68b8253bf448df02f4340f82aec8e6d3c00`. The broader regression is pending Run 153 / ID `46998624994` against test commit `d3c677c...`.
+- Do not describe the expanded three-record migration fixture as CI-passed until Run 153 completes. Run 152 remains the successful validation of the application migration implementation; Run 153 is additional regression coverage only.

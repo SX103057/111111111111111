@@ -871,9 +871,9 @@
 - Next architecture step: convert download entry points to enqueue FIFO tasks; add an explicit nextQueued task selection in the persistent store, one MainActor worker, and tests that prove creation-order execution, no parallel transfers, cancellation stops the active task but preserves later queued items, and relaunch converts pending queued/running tasks to interrupted rather than unexpectedly auto-starting.
 
 
-### 10.72 FIFO download executor implementation submitted; Run 146 pending (2026-12-03)
+### 10.72 FIFO download executor initial implementation and CI correction history (2026-12-03)
 
-- Code commit `71585b3d120db26613167e25849f2c1e6db89c3f` introduces persistent FIFO selection via `DownloadTaskStore.nextQueuedTask()`, choosing the oldest queued task by `createdAt` with a stable UUID tie-break.
+- Initial code commit `71585b3d120db26613167e25849f2c1e6db89c3f` introduced persistent FIFO selection via `DownloadTaskStore.nextQueuedTask()`; its initial `createdAt` ordering was later replaced by the monotonic `queueOrder` in section 10.74.
 - The Downloads UI can now enqueue another queried Steam item while a transfer is active; the lookup button is no longer blocked by a download. The item action changes to “加入下载队列” while another transfer is running.
 - One MainActor queue worker drains queued tasks sequentially. It re-fetches current Steam details for each item, then dispatches by the recorded method (direct `file_url` or SteamPipe UGC). Task URLs/request codes/tokens/keys are not persisted.
 - The queue worker and the active item transfer are separate Tasks. The cancel button cancels only the active transfer Task; the worker remains alive and continues with later queued items. A failure in one item is recorded, then the worker continues to the next queued item.

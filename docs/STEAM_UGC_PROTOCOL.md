@@ -411,3 +411,11 @@ Rerunning job 143072734285 (attempt 2) for Actions run 46767128152 without chang
 Attempt-2 unsigned IPA artifact ID 15552610142, 553,905 bytes, archive SHA-256 feef54836739ccdef635c011b2338d70f4b0ad6b754a3857fba0047d4545689d, expires 2026-12-08T23:26:47Z; not signed or installed.
 
 Direct-download integration tests are being tightened to verify the inclusive size boundary: exactly 1,024 bytes accepted, 1,025 bytes rejected, both for Content-Length and chunked responses. Cleanup of app-owned staging files remains asserted. Await CI on the new commit.
+
+## Delta patch format scope: VZd / VSZd (2026-12-03; research, not implemented)
+
+VZd and VSZd should not be treated as ordinary standalone depot chunk encodings. A public MIT reference implementation separates full chunk decoding (VZa, VSZa, ZIP/raw) from delta reconstruction. Its delta flow requires the source manifest/chunk, target manifest/chunk descriptors, Steam patch metadata (`ContentDeltaChunks`), and patch bytes. Patch method 1 decompresses a delta then XORs it with source bytes; method 2 applies the source chunk as a preset dictionary (VZd uses LZMA, VSZd uses Zstandard). The Steam patch fetch path is distinct from `/depot/{depot}/chunk/{sha}`.
+
+This project currently downloads a selected Workshop manifest from scratch and does not persist a previous manifest/source chunk cache. Therefore VZd/VSZd support is not a blocker for the initial full-download flow. Consider it as an optional incremental-update optimization later; do not feed these patch streams into the ordinary chunk decoder without source context. Research reference: https://github.com/vanyapoker/steam-tui/tree/main/crates/steam-core/src/content (MIT); a separate C reference explicitly describes these as depot patch formats but is GPL-3.0-or-later and should not be copied into this project.
+
+Run 137 also restores the legacy oversized fixture routes because bounded metadata-response tests share them; exact 1,024/1,025-byte boundary tests are being validated separately.

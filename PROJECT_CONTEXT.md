@@ -935,9 +935,13 @@
 - Remaining actual validation: install/sign on physical iPad, exercise queue UI (enqueue multiple entries, cancel active while later entries continue, relaunch and confirm interrupted tasks do not auto-start), test real target-network/domestic direct connection, and increase live full-UGC sample coverage. No pause/resume or byte-range/SteamPipe checkpoint support.
 
 
-### 10.78 Multi-record legacy queue migration ordering regression added; Run 153 pending (2026-12-03)
+### 10.78 Run 153 validates multi-record legacy migration ordering (2026-12-03)
 
-- Test-only commit `d3c677ca3785bbf6beefe172a44196e9d73b5048` expands the legacy `download-tasks.json` migration fixture from one record to three.
-- The fixture asserts that earlier `createdAt` receives the earlier queue sequence and that equal timestamps are deterministically tie-broken by UUID. It still checks that a separate invalid legacy file is rejected without any byte changes.
-- No application source changed after Run 152; tested application code remains `63f5b68b8253bf448df02f4340f82aec8e6d3c00`. The broader regression is pending Run 153 / ID `46998624994` against test commit `d3c677c...`.
-- Do not describe the expanded three-record migration fixture as CI-passed until Run 153 completes. Run 152 remains the successful validation of the application migration implementation; Run 153 is additional regression coverage only.
+- Test-only commit `d3c677ca3785bbf6beefe172a44196e9d73b5048` expands the legacy `download-tasks.json` migration fixture from one record to three. Application source is unchanged from the Run 152-tested SHA `63f5b68b8253bf448df02f4340f82aec8e6d3c00`.
+- The fixture asserts earlier `createdAt` receives the earlier queue sequence, equal timestamps are deterministically tie-broken by UUID, all three records survive migration, and an invalid legacy file is rejected without any byte changes.
+- Actions Run 153 / ID `46998624994`, job `143884790633`, tested exact commit `d3c677ca3785bbf6beefe172a44196e9d73b5048`; completed **success**. Xcode 26.6 iOS arm64 Release build and all 30 smoke tests passed.
+- Local HTTP integration passed: 2 MiB direct-download payload/progress, cancellation/no partial file, exact 1,024/1,025-byte boundaries for Content-Length and chunked framing, and bounded CDN/CM/Workshop response bodies.
+- Live Steam directory probe succeeded: AppID 570 returned 9 eligible SteamCache endpoints, all HTTPS mandatory. PICS AppInfo succeeded for ten AppIDs (570, 730, 440, 4000, 646570, 252490, 221100, 255710, 294100, 105600); all ten returned nonzero workshopdepot equal to their AppID. This finite sample is not a universal rule.
+- Anonymous CM/UGC probe succeeded again for the public sample AppID 646570 / PublishedFileID 3677098410, including authorization, manifest, VZstd chunk decode, file assembly, SHA-1 verification and staged write.
+- Unsigned IPA artifact ID `15668399043`, uploaded ZIP size 636,202 bytes, SHA-256 `a9abab5346a10f38f335042e72e8cdad1fac30a0419e56533053566a1a267a1f`; expires `2026-12-09T23:55:16Z`. Download: https://github.com/SX103057/111111111111111/actions/runs/46998624994/artifacts/15668399043. Unsigned; not installed on a physical iPad.
+- Run 153 verifies the broader test fixture and rebuilds the same application source already validated by Run 152. Remaining: real iPad install/runtime, queue UI test, target-network verification and broader full-UGC item coverage.

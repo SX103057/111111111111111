@@ -17,6 +17,7 @@ enum ManifestParserSmokeTests {
         try testTransactionalDepotWriter()
         try testDiskBackedDepotWriter()
         try testDepotDownloadProgressValues()
+        try testDownloadHistoryStore()
         try testSteamAppInfoWorkshopDepotParser()
         try testSteamPICSRequestAndResponseParsing()
         try testUnsafePathsAreRejected()
@@ -31,7 +32,7 @@ enum ManifestParserSmokeTests {
         try testManifestZIPStoredAndDeflated()
         try testManifestZIPRejectsCorruptCRC()
         try testManifestZIPRejectsMultipleEntries()
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, CDN/CM protocol and ZIP: 28 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, CDN/CM protocol and ZIP: 29 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -264,6 +265,148 @@ enum ManifestParserSmokeTests {
         let stagingFilesAfter = try directDownloadStagingFiles()
         precondition(stagingFilesAfter == stagingFilesBefore, "size-limited direct download left a staging file")
         print("DIRECT DOWNLOAD size-limit boundaries succeeded: exactly 1024 accepted; 1025 rejected for Content-Length and chunked")
+    }
+
+
+    private static func testDownloadHistoryStore() throws {
+        let fileManager = FileManager.default
+        let root = fileManager.temporaryDirectory
+            .appendingPathComponent("WorkshopDownloader-History-\(UUID().uuidString)", isDirectory: true)
+        let documents = root.appendingPathComponent("Documents", isDirectory: true)
+        let support = root.appendingPathComponent("ApplicationSupport", isDirectory: true)
+        let outside = root.appendingPathComponent("outside.bin")
+        defer { try? fileManager.removeItem(at: root) }
+
+        try fileManager.createDirectory(
+            at: documents.appendingPathComponent("Downloads/Steam", isDirectory: true),
+            withIntermediateDirectories: true
+        )
+        try fileManager.createDirectory(
+            at: documents.appendingPathComponent("Downloads/CatStation", isDirectory: true),
+            withIntermediateDirectories: true
+        )
+        let steamManifestFile = documents.appendingPathComponent("Downloads/Steam/mod.bin")
+        let steamConfigFile = documents.appendingPathComponent("Downloads/Steam/config.json")
+        let catArchiveFile = documents.appendingPathComponent("Downloads/CatStation/cat-mod.zip")
+        try Data("steam-payload".utf8).write(to: steamManifestFile)
+        try Data(#"{"enabled":true}"#.utf8).write(to: steamConfigFile)
+        try Data("cat-station-payload".utf8).write(to: catArchiveFile)
+        try Data("outside".utf8).write(to: outside)
+
+        let store = DownloadHistoryStore(
+            fileManager: fileManager,
+            directoryURL: support,
+            maximumEntries: 10
+        )
+        let steamEntry = try store.record(
+            source: .steamAnonymous,
+            sourceItemID: "3677098410",
+            title: "Steam public sample",
+            gameName: "Test game",
+            authorName: "Test author",
+            appID: "646570",
+            publishedFileID: "3677098410",
+            method: .steamPipe,
+            fileURLs: [steamManifestFile, steamConfigFile],
+            documentsDirectory: documents,
+            completedAt: Date(timeIntervalSince1970: 100)
+        )
+        precondition(steamEntry.count == 1, "Steam history entry was not stored")
+        precondition(steamEntry[0].source == .steamAnonymous, "Steam source kind was not preserved")
+        precondition(steamEntry[0].fileCount == 2, "Steam multi-file history count is incorrect")
+        precondition(steamEntry[0].totalBytes == Int64("steam-payload".utf8.count + #"{"enabled":true}"#.utf8.count), "Steam history byte total is incorrect")
+        precondition(steamEntry[0].relativePaths.allSatisfy(DownloadHistoryStore.isSafeRelativePath), "Steam history contains an unsafe relative path")
+
+        let catEntries = try store.record(
+            source: .supplyStation,
+            sourceItemID: "cat-mod-42",
+            title: "Cat Station sample",
+            gameName: "Slay the Spire 2",
+            authorName: "Cat author",
+            version: "v1.2",
+            method: .other,
+            fileURLs: [catArchiveFile],
+            documentsDirectory: documents,
+            completedAt: Date(timeIntervalSince1970: 200)
+        )
+        precondition(catEntries.count == 2, "Cat Station history entry was not stored beside Steam history")
+        precondition(catEntries[0].source == .supplyStation, "Cat Station source kind was not preserved")
+        precondition(catEntries[0].relativePaths == ["Downloads/CatStation/cat-mod.zip"], "Cat Station relative path is incorrect")
+
+        let persistedURL = support.appendingPathComponent("download-history.json")
+        let persistedText = try String(contentsOf: persistedURL, encoding: .utf8)
+        precondition(!persistedText.contains(documents.path), "history persisted an absolute sandbox path")
+        precondition(!persistedText.contains("http://") && !persistedText.contains("https://"), "history unexpectedly persisted a URL or possible short-lived token")
+
+        let reloaded = try DownloadHistoryStore(
+            fileManager: fileManager,
+            directoryURL: support,
+            maximumEntries: 10
+        ).load()
+        precondition(reloaded.count == 2, "history did not survive store recreation")
+        precondition(reloaded[0].source == .supplyStation && reloaded[1].source == .steamAnonymous, "history chronological order is incorrect")
+        precondition(reloaded[1].relativePaths.count == 2, "Steam file list did not survive reload")
+
+        do {
+            _ = try store.record(
+                source: .supplyStation,
+                sourceItemID: "outside-test",
+                title: "Outside path",
+                method: .other,
+                fileURLs: [outside],
+                documentsDirectory: documents
+            )
+            preconditionFailure("history accepted a file outside Documents")
+        } catch DownloadHistoryStoreError.fileOutsideDocuments {
+            // Expected: history paths must stay inside the app Documents directory.
+        }
+
+        let limitedStore = DownloadHistoryStore(
+            fileManager: fileManager,
+            directoryURL: root.appendingPathComponent("LimitedSupport", isDirectory: true),
+            maximumEntries: 1
+        )
+        _ = try limitedStore.record(
+            source: .supplyStation,
+            sourceItemID: "first",
+            title: "First",
+            method: .other,
+            fileURLs: [catArchiveFile],
+            documentsDirectory: documents,
+            completedAt: Date(timeIntervalSince1970: 100)
+        )
+        let limited = try limitedStore.record(
+            source: .steamAnonymous,
+            sourceItemID: "3677098410",
+            title: "Second",
+            appID: "646570",
+            publishedFileID: "3677098410",
+            method: .directFile,
+            fileURLs: [steamManifestFile],
+            documentsDirectory: documents,
+            completedAt: Date(timeIntervalSince1970: 200)
+        )
+        precondition(limited.count == 1 && limited[0].title == "Second", "history retention limit was not enforced")
+
+        let removed = try store.remove(id: reloaded[0].id)
+        precondition(removed.count == 1 && removed[0].source == .steamAnonymous, "history entry removal failed")
+
+        precondition(!DownloadHistoryStore.isSafeRelativePath("../outside"), "parent traversal path was accepted")
+        precondition(!DownloadHistoryStore.isSafeRelativePath("/absolute/path"), "absolute path was accepted")
+        precondition(!DownloadHistoryStore.isSafeRelativePath("Downloads//empty"), "empty path component was accepted")
+        precondition(!DownloadHistoryStore.isSafeRelativePath("Downloads/./file"), "dot path component was accepted")
+        precondition(!DownloadHistoryStore.isSafeRelativePath(#"Downloads\file"#), "backslash path was accepted")
+        precondition(DownloadHistoryStore.isSafeRelativePath("Downloads/Steam/mod.bin"), "valid nested relative path was rejected")
+
+        let corruptSupport = root.appendingPathComponent("CorruptSupport", isDirectory: true)
+        try fileManager.createDirectory(at: corruptSupport, withIntermediateDirectories: true)
+        try Data("{not-json".utf8).write(to: corruptSupport.appendingPathComponent("download-history.json"))
+        do {
+            _ = try DownloadHistoryStore(fileManager: fileManager, directoryURL: corruptSupport).load()
+            preconditionFailure("corrupt history JSON was accepted")
+        } catch DownloadHistoryStoreError.invalidRecord {
+            // Expected: malformed persisted history is rejected without being overwritten.
+        }
     }
 
     private static func testSteamAppInfoWorkshopDepotParser() throws {

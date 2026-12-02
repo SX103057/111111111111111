@@ -65,6 +65,7 @@ jobs:
             -I Vendor/CZlib -I Vendor/CLZMA \
             -I "$ZSTD_PREFIX/include" \
             WorkshopDownloader/Core/Downloads/DownloadManager.swift \
+            WorkshopDownloader/Core/Downloads/DownloadHistoryStore.swift \
             WorkshopDownloader/Core/Sources/WorkshopSource.swift \
             WorkshopDownloader/Core/Models/WorkshopItem.swift \
             WorkshopDownloader/Core/Manifest/SteamDepotManifest.swift \

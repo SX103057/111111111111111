@@ -11,9 +11,12 @@ struct ContentView: View {
     @State private var isDownloading = false
     @State private var downloadProgress: WorkshopDownloadProgress?
     @State private var activeDownloadTask: Task<Void, Never>?
+    @State private var downloadHistory: [DownloadHistoryEntry] = []
+    @State private var historyLoadError: String?
 
     private let steamClient = SteamWorkshopClient()
     private let downloadManager = DownloadManager()
+    private let historyStore = DownloadHistoryStore()
 
     var body: some View {
         TabView {
@@ -41,6 +44,7 @@ struct ContentView: View {
                 Label("设置", systemImage: "gearshape")
             }
         }
+        .onAppear(perform: loadDownloadHistory)
     }
 
     private var discoveryContent: some View {
@@ -191,60 +195,69 @@ struct ContentView: View {
     }
 
     private var downloadsContent: some View {
-        Group {
-            if !downloadedDepotURLs.isEmpty {
-                VStack(alignment: .leading, spacing: 12) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 36))
-                        .foregroundStyle(.green)
-                        .frame(maxWidth: .infinity)
-
-                    Text("工坊内容已保存")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-
-                    Text("共保存 \(downloadedDepotURLs.count) 个文件")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-
-                    ForEach(downloadedDepotURLs, id: \.path) { url in
-                        Text(url.lastPathComponent)
-                            .font(.footnote)
-                            .textSelection(.enabled)
-                    }
-
-                    Text("可在“文件”App → 我的 iPad → WorkshopDownloader → Documents → Downloads 中查看。")
-                        .font(.footnote)
+        List {
+            if let historyLoadError {
+                Section {
+                    Label("下载历史读取失败：\(historyLoadError)", systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.secondary)
                 }
-                .padding()
-            } else if let downloadedURL {
-                VStack(spacing: 14) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 40))
-                        .foregroundStyle(.green)
-
-                    Text("文件已保存")
-                        .font(.headline)
-
-                    Text(downloadedURL.lastPathComponent)
-                        .font(.subheadline)
-                        .multilineTextAlignment(.center)
-                        .textSelection(.enabled)
-
-                    Text("可在“文件”App → 我的 iPad → WorkshopDownloader → Downloads 中查看。")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                }
-                .padding()
-            } else {
-                ContentPlaceholder(
-                    symbol: "arrow.down.circle",
-                    title: "暂无下载记录",
-                    message: "通过“发现”页面下载的文件会保存到应用的 Documents/Downloads 目录。"
-                )
             }
+
+            Section("已完成") {
+                if downloadHistory.isEmpty {
+                    ContentPlaceholder(
+                        symbol: "arrow.down.circle",
+                        title: "暂无下载记录",
+                        message: "Steam 和其他数据源完成下载后，记录会保存在这里。"
+                    )
+                } else {
+                    ForEach(downloadHistory) { entry in
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(entry.title)
+                                    .font(.headline)
+                                    .lineLimit(2)
+                                Spacer(minLength: 8)
+                                Text(entry.source.displayName)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+
+                            if let gameName = entry.gameName, !gameName.isEmpty {
+                                Text(gameName)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+
+                            Text("\(entry.fileCount) 个文件 · \(ByteCountFormatter.string(fromByteCount: entry.totalBytes, countStyle: .file))")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+
+                            Text(entry.completedAt.formatted(date: .numeric, time: .shortened))
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+
+                            ForEach(Array(entry.relativePaths.prefix(3)), id: \.self) { path in
+                                Text(URL(fileURLWithPath: path).lastPathComponent)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .textSelection(.enabled)
+                            }
+                            if entry.relativePaths.count > 3 {
+                                Text("另有 \(entry.relativePaths.count - 3) 个文件")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.vertical, 5)
+                    }
+                    .onDelete(perform: deleteDownloadHistory)
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .refreshable {
+            loadDownloadHistory()
         }
     }
 
@@ -263,6 +276,62 @@ struct ContentView: View {
                 LabeledContent("最低系统", value: "iOS 16.0")
                 LabeledContent("登录", value: "无需 Steam 登录（公开条目）")
             }
+        }
+    }
+
+    private func loadDownloadHistory() {
+        do {
+            downloadHistory = try historyStore.load()
+            historyLoadError = nil
+        } catch {
+            historyLoadError = error.localizedDescription
+        }
+    }
+
+    private func recordCompletedDownload(
+        source: WorkshopSourceKind,
+        sourceItemID: String,
+        title: String,
+        appID: String?,
+        publishedFileID: String?,
+        method: DownloadHistoryMethod,
+        fileURLs: [URL]
+    ) -> String? {
+        do {
+            let documentsDirectory = try FileManager.default.url(
+                for: .documentDirectory,
+                in: .userDomainMask,
+                appropriateFor: nil,
+                create: true
+            )
+            downloadHistory = try historyStore.record(
+                source: source,
+                sourceItemID: sourceItemID,
+                title: title,
+                appID: appID,
+                publishedFileID: publishedFileID,
+                method: method,
+                fileURLs: fileURLs,
+                documentsDirectory: documentsDirectory
+            )
+            historyLoadError = nil
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    private func deleteDownloadHistory(at offsets: IndexSet) {
+        let ids = offsets.compactMap { index in
+            downloadHistory.indices.contains(index) ? downloadHistory[index].id : nil
+        }
+        do {
+            for id in ids {
+                downloadHistory = try historyStore.remove(id: id)
+            }
+            historyLoadError = nil
+        } catch {
+            historyLoadError = error.localizedDescription
         }
     }
 
@@ -357,7 +426,19 @@ struct ContentView: View {
                 }
             )
             downloadedDepotURLs = urls
-            statusMessage = "SteamPipe 下载完成，已保存 \(urls.count) 个文件。"
+            if let warning = recordCompletedDownload(
+                source: .steamAnonymous,
+                sourceItemID: item.publishedFileID,
+                title: item.title,
+                appID: item.appID,
+                publishedFileID: item.publishedFileID,
+                method: .steamPipe,
+                fileURLs: urls
+            ) {
+                statusMessage = "SteamPipe 下载完成，但历史记录保存失败：\(warning)"
+            } else {
+                statusMessage = "SteamPipe 下载完成，已保存 \(urls.count) 个文件。"
+            }
         } catch {
             let wasCancelled = Task.isCancelled
                 || error is CancellationError
@@ -399,14 +480,27 @@ struct ContentView: View {
         downloadedURL = nil
         downloadedDepotURLs = []
         do {
-            downloadedURL = try await downloadManager.download(
+            let savedURL = try await downloadManager.download(
                 from: remoteURL,
                 suggestedFileName: item.fileName,
                 progress: { value in
                     downloadProgress = value
                 }
             )
-            statusMessage = "下载完成，文件已保存到应用 Documents/Downloads。"
+            downloadedURL = savedURL
+            if let warning = recordCompletedDownload(
+                source: .steamAnonymous,
+                sourceItemID: item.publishedFileID,
+                title: item.title,
+                appID: item.appID,
+                publishedFileID: item.publishedFileID,
+                method: .directFile,
+                fileURLs: [savedURL]
+            ) {
+                statusMessage = "下载完成，但历史记录保存失败：\(warning)"
+            } else {
+                statusMessage = "下载完成，文件已保存到应用 Documents/Downloads。"
+            }
         } catch {
             let wasCancelled = Task.isCancelled
                 || error is CancellationError

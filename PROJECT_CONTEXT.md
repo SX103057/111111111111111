@@ -905,18 +905,31 @@
 - Unsigned IPA artifact ID `15665119339`, 631,836 bytes, uploaded ZIP SHA-256 `a440e2d9446f0babafbac73f2fe1bb5566737a72438b7c0b0b95a5448b563971`; expires `2026-12-09T23:31:01Z`. URL: https://github.com/SX103057/111111111111111/actions/runs/46994982155/artifacts/15665119339. Unsigned; not installed on a physical iPad.
 - Run 149 validates exact code SHA `4fd9cc76...`. The subsequent compatibility/storage-failure hardening below is not covered by Run 149.
 
-### 10.75 Legacy task migration and queue persistence-failure stop added; Run 150 pending (2026-12-03)
+### 10.75 Legacy task migration and queue persistence-failure stop added; later validated in Run 152 (2026-12-03)
 
 - Code commit `74b96cf79ff8b81c06ba22ee4f4410da7bdebbb4` adds backward decoding when older task JSON lacks `queueOrder` (decodes as zero), migrates all such legacy records to a stable sequence sorted by `createdAt` and UUID, then atomically writes the normalized file.
 - Added a regression fixture matching the prior task JSON shape without `queueOrder`; it asserts the old task loads with a valid queue sequence and the on-disk JSON is rewritten with the new field.
 - The FIFO worker now stops after a transfer if `taskStoreError` is non-nil. This prevents repeated selection of a task that remains queued because the transition to running could not be persisted.
-- Actions Run 150 / ID `46995461078` for SHA `74b96cf79ff8b81c06ba22ee4f4410da7bdebbb4` was cancelled by workflow concurrency before its job was assigned; this is not a code failure and produced no test result. Commit `f2d639dfe19bc226578916298dc6377e72d278db` additionally validates legacy records before writing migrated data and adds a regression asserting invalid legacy files remain byte-for-byte unchanged. Run 151 is the required validation for this final migration patch.
+- Actions Run 150 / ID `46995461078` for SHA `74b96cf79ff8b81c06ba22ee4f4410da7bdebbb4` was cancelled by workflow concurrency before its job was assigned; it is not a code failure and produced no test result. Commit `f2d639dfe19bc226578916298dc6377e72d278db` then added validation before writing migrated records and a regression asserting invalid legacy files remain byte-for-byte unchanged. These final migration changes were compiled and tested successfully in Run 152; see section 10.77.
 
 ### 10.76 Migration write safety refinement; Run 151 failed and Run 152 pending (2026-12-03)
 
 - Commit `f2d639dfe19bc226578916298dc6377e72d278db` validates every normalized legacy task record before writing the migration. A legacy entry whose source item identifier contains a URL or otherwise violates the current record rules is rejected without changing the original JSON file.
 - Its regression supplies an old-format task JSON with a URL-valued `sourceItemID`, expects `invalidRecord`, and asserts that the original bytes remain unchanged.
-- Actions Run 151 / ID `46995906395` tested this code SHA but failed during the iOS arm64 Release build: `DownloadTaskStore.swift:153:43: cannot mutate subscript of immutable value 'records'`. The migration tried assigning `queueOrder` through a local array declared `let`; no smoke tests or IPA packaging ran.
-- Fix commit `63f5b68b8253bf448df02f4340f82aec8e6d3c00` changes the local records array to `var`. It also removes a throwing expression from the smoke test's `precondition` autoclosure by reading the file into a local value first.
-- Actions Run 152 / ID `46997056856`, job `143879210687`, is queued for exact code SHA `63f5b68b8253bf448df02f4340f82aec8e6d3c00`. Do not mark the migration or the 30-smoke-test suite as validated until this run completes.
+- Actions Run 151 / ID `46995906395` tested the migration code but failed during iOS arm64 Release compilation because the local task array was declared `let` and later mutated. No smoke tests or IPA packaging ran on that attempt.
+- Fix commit `63f5b68b8253bf448df02f4340f82aec8e6d3c00` changes the local array to `var` and makes the invalid-legacy-file assertion perform throwing I/O before the `precondition` autoclosure.
+- Run 152 / ID `46997056856` then completed successfully for that exact code SHA. See section 10.77 for the full validation and artifact.
 
+
+
+### 10.77 Run 152 validates legacy task migration and queue-state hardening (2026-12-03)
+
+- Actions Run 152: https://github.com/SX103057/111111111111111/actions/runs/46997056856 ; job `143879210687`; exact tested application-code SHA `63f5b68b8253bf448df02f4340f82aec8e6d3c00`; completed **success**.
+- Xcode 26.6 generic iOS arm64 Release build succeeded. All 30 smoke tests passed, including persistent FIFO retry-to-tail, preserving the next queued task after cancellation, decoding legacy task JSON without `queueOrder`, assigning stable queue order, atomically rewriting valid legacy data, and rejecting invalid legacy data without changing its original bytes.
+- Local HTTP integration passed: 2 MiB direct download payload/progress, cancellation with no published partial file or leftover staging file, exact 1,024-byte acceptance and 1,025-byte rejection for both Content-Length and chunked responses, and bounded CDN/CM/Workshop metadata responses.
+- Live Steam content-server directory probe succeeded: appID 570 returned 11 eligible SteamCache endpoints, all requiring HTTPS.
+- Live PICS AppInfo succeeded for all ten diagnostic AppIDs: 570, 730, 440, 4000, 646570, 252490, 221100, 255710, 294100 and 105600. All ten returned a nonzero `workshopdepot` equal to the AppID. This remains a finite sample, not a universal mapping guarantee; keep runtime PICS resolution.
+- Anonymous CM/UGC full-flow probe succeeded for public sample AppID 646570 / PublishedFileID 3677098410: anonymous logon, manifest request-code grant, 458-byte manifest parse (one file/one chunk), authorized 32-byte depot key (secret value not logged), VZstd decode (4,678 bytes; Adler32 `7FAA0C8E`), file assembly, SHA-1 verification and staged write.
+- Unsigned IPA artifact ID `15668781389`, uploaded ZIP size 636,202 bytes, SHA-256 `41670e07f90bb8d72697de80fe2420a88f77f852f1e74e46111751c4cfa3a8aa`; expires `2026-12-09T23:49:08Z`. Download: https://github.com/SX103057/111111111111111/actions/runs/46997056856/artifacts/15668781389. This is an unsigned artifact, not signed or installed on a physical iPad.
+- Run 151's build failure was corrected by `63f5b68...`; Run 152 is the successful validation for the correction and legacy migration. The following branch-head changes are docs-only.
+- Remaining actual validation: install/sign on physical iPad, exercise queue UI (enqueue multiple entries, cancel active while later entries continue, relaunch and confirm interrupted tasks do not auto-start), test real target-network/domestic direct connection, and increase live full-UGC sample coverage. No pause/resume or byte-range/SteamPipe checkpoint support.

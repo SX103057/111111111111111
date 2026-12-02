@@ -823,3 +823,15 @@
 - Code commits: cf4c6333195c5d3a9c9c30d2cfaff811c497e5e1 (resolver), 738cda0d14b554c0c99030fcebda8b6c8f0ac413 (regressions), c0a514d4ffdcc9fc8017c911d3212dae60ed231e (ShareLink UI). Latest tested code before this feature is Run 139 SHA 19d6d390...; do not claim the share UI or new tests passed until Run 142 completes.
 - Actions Run 142 / ID 46990193597 is queued for code head c0a514d4ffdcc9fc8017c911d3212dae60ed231e. Because workflow concurrency cancels earlier jobs on new code pushes, avoid further application-code pushes while this run is queued/in progress.
 - Next: inspect Run 142 build, all 29 smoke tests, local HTTP integration steps and artifact. If successful, record exact SHA and artifact. Then validate share-sheet behavior and stale-file display on a physical iPad. This feature is still file sharing, not a download queue or resume capability.
+
+
+### 10.68 Run 142 validates safe download-history file sharing (2026-12-03)
+
+- Actions Run 142 / ID `46990193597`: https://github.com/SX103057/111111111111111/actions/runs/46990193597; job `143854793706`; exact application code SHA `c0a514d4ffdcc9fc8017c911d3212dae60ed231e`; completed success.
+- Xcode 26.6 generic iOS arm64 Release build succeeded. All 29 smoke tests passed; `testDownloadHistoryStore` now also checks that normal in-container files resolve, symlinks escaping Documents are rejected, and missing files are unavailable. The UI's SwiftUI ShareLink compiles successfully.
+- Local HTTP integration passed: 2 MiB payload/progress, cancellation and no partial file, HTTP 404 cleanup, exact 1,024-byte acceptance / 1,025-byte rejection for both Content-Length and chunked bodies, and bounded CDN/CM/Workshop response checks.
+- Live Steam content-server directory probe succeeded. PICS AppInfo succeeded for all ten requested public AppIDs (570, 730, 440, 4000, 646570, 252490, 221100, 255710, 294100, 105600); each returned a nonzero `workshopdepot` equal to its AppID. This remains a ten-sample observation only.
+- The one public UGC sample AppID 646570 / PublishedFileID 3677098410 completed anonymous CM authorization, manifest retrieval/parse, VZstd chunk decode, file assembly, SHA-1 verification and staged write. This remains one-item end-to-end coverage.
+- Unsigned IPA artifact ID `15665465176`, 593,176 bytes, uploaded ZIP SHA-256 `f15f4f0ed234aff525844ea5c4659f0e1a4683c02f4e258cedcecfae3b93332b`; expires `2026-12-09T23:00:10Z`. Artifact URL: https://github.com/SX103057/111111111111111/actions/runs/46990193597/artifacts/15665465176. Unsigned; not installed on a physical iPad.
+- PR #2 remains open, Draft and unmerged. The latest docs-only branch head is newer than the tested application code SHA; Run 142 validates exactly `c0a514d4...`.
+- Remaining verification: sign with the user's own legitimate certificate, install on a physical iPad, test history restoration after app relaunch, open the system share sheet for an existing file, then move/delete the file and confirm the row is marked unavailable. Also test on the intended network; none of these device/network checks are covered by CI.

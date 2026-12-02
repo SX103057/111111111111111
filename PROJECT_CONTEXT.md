@@ -815,15 +815,14 @@
 - Next engineering target: keep completed history separate from active transfer state. Design a persistent task ledger for queued/running/failed/cancelled tasks, mark tasks left `running` as interrupted on relaunch, and expose retry as a fresh attempt initially. Do not label a transfer as resumable until direct-download HTTP Range/ETag behavior and SteamPipe manifest/chunk checkpoint semantics are implemented and tested. Pause/resume is not equivalent between the two download methods.
 
 
-### 10.67 Download-history file sharing and path revalidation (2026-12-03; Run 142 pending)
+### 10.67 Download-history file sharing and path revalidation (2026-12-03; Run 142 succeeded)
 
-- Added DownloadHistoryStore.existingFileURL(for:documentsDirectory:fileManager:). It validates the stored relative-path syntax, resolves symlinks, checks the resolved target remains beneath the resolved Documents root, and returns a URL only for an existing regular file. Missing files, directories and symlinks escaping Documents return nil.
-- The Downloads history rows now show a SwiftUI ShareLink only after this resolver returns a valid file URL. If the file has been moved/deleted or is otherwise unavailable, the row displays 文件不可用; the app does not blindly turn persisted strings into shareable URLs.
-- Smoke coverage added to testDownloadHistoryStore: a normal in-container file resolves, an external symlink is rejected, and a file removed after recording is treated as unavailable.
-- Code commits: cf4c6333195c5d3a9c9c30d2cfaff811c497e5e1 (resolver), 738cda0d14b554c0c99030fcebda8b6c8f0ac413 (regressions), c0a514d4ffdcc9fc8017c911d3212dae60ed231e (ShareLink UI). Latest tested code before this feature is Run 139 SHA 19d6d390...; do not claim the share UI or new tests passed until Run 142 completes.
-- Actions Run 142 / ID 46990193597 is queued for code head c0a514d4ffdcc9fc8017c911d3212dae60ed231e. Because workflow concurrency cancels earlier jobs on new code pushes, avoid further application-code pushes while this run is queued/in progress.
-- Next: inspect Run 142 build, all 29 smoke tests, local HTTP integration steps and artifact. If successful, record exact SHA and artifact. Then validate share-sheet behavior and stale-file display on a physical iPad. This feature is still file sharing, not a download queue or resume capability.
-
+- Added `DownloadHistoryStore.existingFileURL(for:documentsDirectory:fileManager:)`. It validates relative-path syntax, resolves symlinks, checks the target remains beneath the resolved Documents root, and returns only existing regular files. Missing files, directories and symlinks escaping Documents return nil.
+- The Downloads history rows show SwiftUI `ShareLink` only after this resolver returns a valid file URL. A moved/deleted file is displayed as unavailable; persisted strings are not blindly converted into shareable URLs.
+- Smoke coverage in `testDownloadHistoryStore` verifies in-container resolution, external-symlink rejection and missing-file handling.
+- Code commits: `cf4c6333195c5d3a9c9c30d2cfaff811c497e5e1` (resolver), `738cda0d14b554c0c99030fcebda8b6c8f0ac413` (regression tests), `c0a514d4ffdcc9fc8017c911d3212dae60ed231e` (ShareLink UI).
+- Actions Run 142 / ID `46990193597` completed successfully for exact application code SHA `c0a514d4ffdcc9fc8017c911d3212dae60ed231e`; all 29 smoke tests, iOS arm64 Release build, local HTTP probes, Steam diagnostic probes, one public UGC sample and unsigned IPA packaging/upload passed. Full results and artifact are recorded in section 10.68.
+- CI does not validate behavior of the system share sheet or the app's sandbox on a real iPad. Device verification remains outstanding.
 
 ### 10.68 Run 142 validates safe download-history file sharing (2026-12-03)
 
@@ -835,3 +834,15 @@
 - Unsigned IPA artifact ID `15665465176`, 593,176 bytes, uploaded ZIP SHA-256 `f15f4f0ed234aff525844ea5c4659f0e1a4683c02f4e258cedcecfae3b93332b`; expires `2026-12-09T23:00:10Z`. Artifact URL: https://github.com/SX103057/111111111111111/actions/runs/46990193597/artifacts/15665465176. Unsigned; not installed on a physical iPad.
 - PR #2 remains open, Draft and unmerged. The latest docs-only branch head is newer than the tested application code SHA; Run 142 validates exactly `c0a514d4...`.
 - Remaining verification: sign with the user's own legitimate certificate, install on a physical iPad, test history restoration after app relaunch, open the system share sheet for an existing file, then move/delete the file and confirm the row is marked unavailable. Also test on the intended network; none of these device/network checks are covered by CI.
+
+### 10.69 Persistent download task-state ledger added; Run 143 pending (2026-12-03)
+
+- Code commit `607e5f9f9ec0cc862d237ba818b34432e187ef38` adds `Core/Downloads/DownloadTaskStore.swift`, registers it in the Xcode project and CI smoke-test compiler, and integrates task-state writes into the current direct-file and SteamPipe download flows.
+- The separate task ledger records source, source item ID, title, AppID/PublishedFileID where applicable, download method, status, attempt count, timestamps and a sanitized error summary. It does not store direct URLs, file URLs, request codes, CDN tokens or depot keys.
+- Supported states: queued, running, completed, failed, cancelled and interrupted. State transitions are validated; a retry transition from failed/cancelled/interrupted returns to queued and increments the attempt counter. Completed tasks cannot be restarted through an invalid transition.
+- On app restoration, queued/running tasks are marked interrupted with an explanation that the next attempt starts from the beginning. This app version does not schedule background work or resume partial transfers.
+- Retention is bounded (default 100 records / 1 MiB, hard caps 500 / 4 MiB). The store does not evict queued/running tasks to make room; it prunes terminal records first and reports capacity reached if all retained entries are live.
+- The Downloads screen now displays non-completed task statuses separately from completed file history. The existing single-active-download UI remains; this is a persistent task-state ledger, not yet a multi-item FIFO executor.
+- Smoke test `testDownloadTaskStore` checks persistence/reload, status transitions, relaunch interruption, retry attempt count, cancelled/completed transitions, invalid completed-state transition, URL/token redaction, active-task retention and invalid Steam IDs. Total expected smoke count is now 30.
+- Actions Run 143 / ID `46991541744` tests code SHA `607e5f9f9ec0cc862d237ba818b34432e187ef38`; it is currently in progress. Do not claim compile/test validation until the run completes.
+- Remaining work after CI: optionally add a user-triggered retry action using saved AppID/PublishedFileID and method, then design a real FIFO task executor separately. Do not claim pause/resume or byte-range/SteamPipe checkpoint continuation without implementing and testing those protocols.

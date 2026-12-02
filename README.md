@@ -78,12 +78,11 @@ GitHub Actions 会构建并打包未签名 IPA。安装前需使用用户自己�
 
 ## 下一步
 
-1. 检查 Run 139 的跨来源历史测试和 iOS Release 构建；通过后再决定是否扩展 Steam 浏览或核实猫站可用接口。
-2. 继续评估公开工坊搜索：官方 QueryFiles 需要 key；合作伙伴搜索接口需要 publisher key 且要求安全服务器。首版继续手动输入 AppID / PublishedFileID，不把密钥放进客户端，也不依赖未验证的私有接口。
-3. 设计持久化下载历史/队列；普通直链下载与 SteamPipe UGC 的暂停/恢复机制必须分开处理。
+1. 检查 Run 139 的跨来源历史测试和 iOS Release 构建；确认重启读取、文件路径安全和历史数量上限。
+2. 在已完成历史之外，再独立设计排队、暂停、继续和失败重试；普通直链与 SteamPipe UGC 的恢复策略不能混为一谈。
+3. 评估 Steam Community 浏览页面解析的稳定性，并核实猫站实际可用接口。参考项目只用于学习，不要求强行移植或接入；不把短时 requestCode 当作永久下载地址。
 4. 在真实 iPad 和目标网络环境测试安装、下载、取消与文件导出。
 5. 若要支持增量更新，再设计 Steam patch metadata/source manifest/cache 流程；不把 VZd/VSZd 混入普通 chunk 解码。
-6. 核实补给站接口后再决定是否接入。
 
 ## 项目长期说明
 

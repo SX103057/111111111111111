@@ -15,6 +15,7 @@
 - 最新功能提交：`19d6d3900c434adcf63f1be3255c404487f46ae0` 增加跨来源的已完成下载历史、重启恢复和文件相对路径校验；Actions Run 139（ID `46988580819`）已通过全部 29 项 smoke tests，含新增历史测试。
 - 下载历史文件分享提交：`c0a514d4ffdcc9fc8017c911d3212dae60ed231e` 加入安全文件解析与系统分享入口，并通过外部符号链接/文件缺失测试；Actions Run 142（ID `46990193597`）已完整成功，unsigned IPA artifact `15665465176`。
 - 持久化任务状态账本：`607e5f9f9ec0cc862d237ba818b34432e187ef38` 新增 queued/running/completed/failed/cancelled/interrupted 状态，并接入普通直链与 SteamPipe 下载流程；Run 143（ID `46991541744`）的 30 项测试和完整 CI 已通过。unsigned IPA artifact `15665302515`。
+- 待验证的重试入口：`773aa53771a4618604f5c28b02e78dec71c98c78` 为失败/取消/中断的 Steam 任务添加“从头重试”，先重新查询当前条目详情，再按原下载方式重新执行；Run 144（ID `46992007387`）正在验证。
 - Pull Request #2 仍为 Draft，尚未合并。整合分支从当前 main 建立；main 尚不包含该分支全部改动。提交数量会随文档和测试更新变化，以 GitHub 当前 compare 结果为准。
 - CI 生成的是未签名 IPA。尚未完成真实 iPad 实机安装、运行和目标网络环境测试。
 
@@ -82,7 +83,7 @@ GitHub Actions 会构建并打包未签名 IPA。安装前需使用用户自己�
 
 1. 检查 Run 143 的 iOS Release 编译、30 项 smoke tests 和任务状态接入；以准确代码 SHA 记录结果。
 2. 在真实 iPad 上验证签名安装、下载、重启后任务恢复为“已中断”、历史恢复、文件分享和删除后的不可用提示。
-3. 为失败/取消/中断任务增加明确的重新尝试入口；重试应重新查询 Steam 条目并从头下载，不能复用可能过期的 URL 或授权码。
+3. 验证 Run 144 的从头重试按钮；失败/取消/中断任务应重新查询 Steam 条目并从头下载，不能复用可能过期的 URL 或授权码。
 4. 再设计真正的 FIFO 多任务执行器。只有在实现并验证 HTTP Range/ETag 或 SteamPipe chunk checkpoint 后，才能考虑断点续传；两种下载方式的恢复机制不能混为一谈。
 5. 在真实 iPad 和目标网络环境测试 Steam 直连、UGC 下载、取消与文件导出；评估 Steam Community 浏览页面的稳定性，并核实猫站实际接口。参考项目只是学习来源，不强制接入。
 6. 若要支持增量更新，再设计 Steam patch metadata/source manifest/cache 流程；不把 VZd/VSZd 混入普通 chunk 解码。

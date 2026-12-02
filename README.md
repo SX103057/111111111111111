@@ -11,7 +11,7 @@
 - 最新完整验证的实现代码：`b1b68e88c6d873d1ddbf4b236e67c857d7040001`（Actions Run 135，attempt 2）。iOS arm64 Release 编译、28 项 Smoke Tests、普通下载进度/取消/HTTP 404/大小限制测试、Steam 在线探测和一个公开 Workshop 样本的完整下载均通过。
 - Run 135 attempt 2 的在线样本：AppID 646570 / PublishedFileID 3677098410。manifest 获取与解析、VZstd chunk 解码、文件组装、SHA-1 校验和暂存写入成功。此前 attempt 1 曾遇到 HTTP 502；相同代码的 attempt 2 成功，说明该次 502 未复现，不应据此判断代码回归。
 - 最新集成分支提交：`de10acf2bb8377c95b59432b6e7c8e723dbe4cf9`。它增加了下载大小边界测试，并恢复被其他测试共用的旧 HTTP fixture 路径；对应 Actions Run 137 正在排队/待验证。**不得把 Run 135 的通过结果等同于 Run 137 的新测试已通过。**
-- Pull Request #2 仍为 Draft，尚未合并。当前整合分支基于 main，比较时 ahead 62、behind 0；main 尚不包含该分支全部改动。
+- Pull Request #2 仍为 Draft，尚未合并。整合分支从当前 main 建立；main 尚不包含该分支全部改动。提交数量会随文档和测试更新变化，以 GitHub 当前 compare 结果为准。
 - CI 生成的是未签名 IPA。尚未完成真实 iPad 实机安装、运行和目标网络环境测试。
 
 ## 已验证能力

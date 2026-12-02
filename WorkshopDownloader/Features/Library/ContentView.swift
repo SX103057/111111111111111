@@ -238,10 +238,23 @@ struct ContentView: View {
                                 .foregroundStyle(.tertiary)
 
                             ForEach(Array(entry.relativePaths.prefix(3)), id: \.self) { path in
-                                Text(URL(fileURLWithPath: path).lastPathComponent)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .textSelection(.enabled)
+                                HStack {
+                                    Text(URL(fileURLWithPath: path).lastPathComponent)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .textSelection(.enabled)
+                                    Spacer(minLength: 8)
+                                    if let fileURL = resolvedHistoryFileURL(for: path) {
+                                        ShareLink(item: fileURL) {
+                                            Label("分享", systemImage: "square.and.arrow.up")
+                                                .font(.caption)
+                                        }
+                                    } else {
+                                        Label("文件不可用", systemImage: "exclamationmark.triangle")
+                                            .font(.caption)
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                }
                             }
                             if entry.relativePaths.count > 3 {
                                 Text("另有 \(entry.relativePaths.count - 3) 个文件")
@@ -277,6 +290,21 @@ struct ContentView: View {
                 LabeledContent("登录", value: "无需 Steam 登录（公开条目）")
             }
         }
+    }
+
+    private func resolvedHistoryFileURL(for relativePath: String) -> URL? {
+        guard let documentsDirectory = try? FileManager.default.url(
+            for: .documentDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: false
+        ) else {
+            return nil
+        }
+        return DownloadHistoryStore.existingFileURL(
+            for: relativePath,
+            documentsDirectory: documentsDirectory
+        )
     }
 
     private func loadDownloadHistory() {

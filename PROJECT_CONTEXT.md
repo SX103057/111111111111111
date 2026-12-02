@@ -912,8 +912,11 @@
 - The FIFO worker now stops after a transfer if `taskStoreError` is non-nil. This prevents repeated selection of a task that remains queued because the transition to running could not be persisted.
 - Actions Run 150 / ID `46995461078` for SHA `74b96cf79ff8b81c06ba22ee4f4410da7bdebbb4` was cancelled by workflow concurrency before its job was assigned; this is not a code failure and produced no test result. Commit `f2d639dfe19bc226578916298dc6377e72d278db` additionally validates legacy records before writing migrated data and adds a regression asserting invalid legacy files remain byte-for-byte unchanged. Run 151 is the required validation for this final migration patch.
 
-### 10.76 Migration write safety refinement; Run 151 pending (2026-12-03)
+### 10.76 Migration write safety refinement; Run 151 failed and Run 152 pending (2026-12-03)
 
-- Follow-up commit `f2d639dfe19bc226578916298dc6377e72d278db` adds validation of every normalized legacy task record before the migration save. A legacy entry whose source item identifier contains a URL or otherwise violates the current record rules is rejected without changing the original JSON file.
-- Added a smoke regression which supplies an old-format task JSON with a URL-valued `sourceItemID`, expects `invalidRecord`, and asserts the on-disk bytes are unchanged.
-- Run 150 was cancelled before runner allocation by the new commit; no compile/test result exists for SHA `74b96cf...`. The exact latest code requiring validation is `f2d639dfe19bc226578916298dc6377e72d278db` and the next Actions run must test that SHA.
+- Commit `f2d639dfe19bc226578916298dc6377e72d278db` validates every normalized legacy task record before writing the migration. A legacy entry whose source item identifier contains a URL or otherwise violates the current record rules is rejected without changing the original JSON file.
+- Its regression supplies an old-format task JSON with a URL-valued `sourceItemID`, expects `invalidRecord`, and asserts that the original bytes remain unchanged.
+- Actions Run 151 / ID `46995906395` tested this code SHA but failed during the iOS arm64 Release build: `DownloadTaskStore.swift:153:43: cannot mutate subscript of immutable value 'records'`. The migration tried assigning `queueOrder` through a local array declared `let`; no smoke tests or IPA packaging ran.
+- Fix commit `63f5b68b8253bf448df02f4340f82aec8e6d3c00` changes the local records array to `var`. It also removes a throwing expression from the smoke test's `precondition` autoclosure by reading the file into a local value first.
+- Actions Run 152 / ID `46997056856`, job `143879210687`, is queued for exact code SHA `63f5b68b8253bf448df02f4340f82aec8e6d3c00`. Do not mark the migration or the updated 31? smoke-test suite as validated until this run completes.
+

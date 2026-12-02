@@ -8,8 +8,8 @@
 
 **请区分已验证代码与最新待测提交：**
 
-- 最新完整验证的实现代码：`4fd9cc76cb93b0833e7fd34881fd02a2337f0480`（Actions Run 149）。Xcode 26.6 iOS arm64 Release 编译、30 项 Smoke Tests（含重试排队到队尾、取消后保留下一项）、普通下载/有界响应测试、Steam 在线探测和一个公开 Workshop 样本的完整下载均通过。
-- Run 135 attempt 2 的在线样本：AppID 646570 / PublishedFileID 3677098410。manifest 获取与解析、VZstd chunk 解码、文件组装、SHA-1 校验和暂存写入成功。此前 attempt 1 曾遇到 HTTP 502；相同代码的 attempt 2 成功，说明该次 502 未复现，不应据此判断代码回归。
+- 最新完整验证的应用代码：`63f5b68b8253bf448df02f4340f82aec8e6d3c00`（Actions Run 152）。Xcode 26.6 iOS arm64 Release 编译、30 项 Smoke Tests（含 FIFO 重试排队到队尾、取消后保留下一项、旧任务 JSON 迁移和无效旧数据不写回）、直链/HTTP 限制测试、Steam 在线探测和一个公开 Workshop 样本的完整下载均通过。
+- Run 152 再次验证在线公开样本 AppID 646570 / PublishedFileID 3677098410：匿名 CM 授权、manifest 获取与解析、32-byte depot key 授权、VZstd chunk 解码、文件组装、SHA-1 校验和暂存写入成功。PICS 十个 AppID 的探测也全部成功；这仍是有限样本，不构成所有游戏通用性的证明。
 - Run 137 已验证精确大小边界：1024 字节恰好达到上限时接受；1025 字节时拒绝。Content-Length 和 chunked 两种响应均通过，且超限后清理 staging 文件。Run 137 同时验证 CDN/CM/Workshop 三类有界响应体、10 个 AppID 的 PICS AppInfo、匿名 CM 登录及一个公开 Workshop 样本的完整下载。
 - 最新功能提交：`c75eb2f20439aee5053f2ef8300d79ee9bcaaabe` 已由 Actions Run 138 验证通过：超限错误已本地化，设置页展示 256 MiB 普通直链上限，错误文案断言通过。Run 138 已重新验证全部 28 项 smoke tests 和公开样本下载流程。
 - 最新功能提交：`19d6d3900c434adcf63f1be3255c404487f46ae0` 增加跨来源的已完成下载历史、重启恢复和文件相对路径校验；Actions Run 139（ID `46988580819`）已通过全部 29 项 smoke tests，含新增历史测试。
@@ -17,7 +17,7 @@
 - 持久化任务状态账本：`607e5f9f9ec0cc862d237ba818b34432e187ef38` 新增 queued/running/completed/failed/cancelled/interrupted 状态，并接入普通直链与 SteamPipe 下载流程；Run 143（ID `46991541744`）的 30 项测试和完整 CI 已通过。unsigned IPA artifact `15665302515`。
 - Steam 任务重试入口：`773aa53771a4618604f5c28b02e78dec71c98c78` 为失败/取消/中断任务添加“从头重试”，重新查询当前条目详情，再按原下载方式执行；Run 144（ID `46992007387`）已通过完整 CI。
 - Pull Request #2 仍为 Draft，尚未合并。整合分支从当前 main 建立；main 尚不包含该分支全部改动。提交数量会随文档和测试更新变化，以 GitHub 当前 compare 结果为准。
-- CI 生成的是未签名 IPA。尚未完成真实 iPad 实机安装、运行和目标网络环境测试。
+- Run 152 unsigned IPA artifact：`15668781389`，636,202 bytes，ZIP SHA-256 `41670e07f90bb8d72697de80fe2420a88f77f852f1e74e46111751c4cfa3a8aa`；[下载未签名 IPA 构建产物](https://github.com/SX103057/111111111111111/actions/runs/46997056856/artifacts/15668781389)，有效至 2026-12-09 23:49:08 UTC。CI 生成的是未签名 IPA。尚未完成真实 iPad 实机安装、运行和目标网络环境测试。
 
 ## 已验证能力
 
@@ -84,7 +84,7 @@ GitHub Actions 会构建并打包未签名 IPA。安装前需使用用户自己�
 - 当前分支加入了持久化 FIFO 执行器：使用单调递增 queueOrder 选择等待任务，重试进入队尾；单 worker 顺序下载；取消当前项后保留后续任务；每项执行前重新查询 Steam 条目详情。
 - 用户可在当前任务执行期间继续查询并把新条目加入队列。重试也重新进入同一 FIFO 队列，不会并行启动第二个 worker。
 - 基础执行器代码 SHA `1a2f457d032273db26b404549b8c4e1635190ec8` 已由 Run 147 通过；重试尾部排序 SHA `4fd9cc76cb93b0833e7fd34881fd02a2337f0480` 已由 Run 149 通过；旧任务迁移与状态写入失败保护 SHA `63f5b68b8253bf448df02f4340f82aec8e6d3c00` 已由 Run 152 完整验证。
-- 仍是单活动传输。应用重启后等待/运行任务转为中断，不自动重启；不支持暂停或断点续传。旧版 JSON 缺失 `queueOrder` 时，会按 `createdAt` 与 UUID 稳定排序并分配队列序号；写回前先验证全部记录，采用原子写入。无效旧数据会被拒绝，原文件保持不变。任务状态写入失败时，队列 worker 停止而不是重复选取同一任务。这些迁移与容错改动已由 Run 152（代码 SHA `63f5b68b8253bf448df02f4340f82aec8e6d3c00`）通过 30 项 smoke tests 验证。
+- 仍是单活动传输。应用重启后等待/运行任务转为中断，不自动重启；不支持暂停或断点续传。旧版 JSON 缺失 `queueOrder` 时，会按 `createdAt` 与 UUID 稳定排序并分配队列序号；写回前先验证全部记录，采用原子写入。无效旧数据会被拒绝，原文件保持不变。任务状态写入失败时，队列 worker 停止而不是重复选取同一任务。旧 JSON 迁移和无效旧数据不写回的行为已由 Run 152 的 smoke tests 验证；worker 停止分支目前已编译通过，但尚未在执行器级故障注入或真机上单独验证。
 
 ## 下一步
 

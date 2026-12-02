@@ -127,7 +127,7 @@ struct DownloadTaskStore {
             throw DownloadTaskStoreError.storeTooLarge
         }
 
-        let records: [DownloadTaskRecord]
+        var records: [DownloadTaskRecord]
         do {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601

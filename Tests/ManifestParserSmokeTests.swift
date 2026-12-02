@@ -638,7 +638,8 @@ enum ManifestParserSmokeTests {
         } catch DownloadTaskStoreError.invalidRecord {
             // Expected: validation must happen before the migration write.
         }
-        precondition(try Data(contentsOf: invalidLegacyURL) == invalidLegacyData, "invalid legacy task file was modified during migration")
+        let invalidLegacyAfter = try Data(contentsOf: invalidLegacyURL)
+        precondition(invalidLegacyAfter == invalidLegacyData, "invalid legacy task file was modified during migration")
 
         do {
             _ = try store.enqueue(

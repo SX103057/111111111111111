@@ -470,11 +470,13 @@ enum ManifestParserSmokeTests {
             method: .directFile,
             at: Date(timeIntervalSince1970: 105)
         )
-        precondition(try store.nextQueuedTask()?.id == queued.id, "FIFO selector did not choose the oldest queued task")
+        let firstPendingTask = try store.nextQueuedTask()
+        precondition(firstPendingTask?.id == queued.id, "FIFO selector did not choose the oldest queued task")
 
         let running = try store.transition(id: queued.id, to: .running, at: Date(timeIntervalSince1970: 110))
         precondition(running.status == .running, "queued task did not transition to running")
-        precondition(try store.nextQueuedTask()?.id == secondQueued.id, "FIFO selector did not advance to the next queued task")
+        let nextPendingTask = try store.nextQueuedTask()
+        precondition(nextPendingTask?.id == secondQueued.id, "FIFO selector did not advance to the next queued task")
 
         let persistedURL = support.appendingPathComponent("download-tasks.json")
         let persistedText = try String(contentsOf: persistedURL, encoding: .utf8)

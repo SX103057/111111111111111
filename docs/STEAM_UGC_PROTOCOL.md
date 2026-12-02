@@ -431,3 +431,13 @@ References:
 - https://partner.steamgames.com/doc/webapi/iPublishedFileService
 - https://partner.steamgames.com/doc/webapi/isteampublisheditemsearch
 - https://partner.steamgames.com/doc/webapi/ISteamRemoteStorage
+
+## Run 137 — exact direct-download boundary and full sample validated (2026-12-03)
+
+Actions run 46982678803 completed successfully against code SHA `de10acf2bb8377c95b59432b6e7c8e723dbe4cf9`. Xcode 26.6 generic iOS arm64 Release build succeeded; all 28 smoke tests passed. Direct-download tests accepted exactly 1,024 bytes and rejected 1,025 bytes for both Content-Length and chunked responses, with staging cleanup. Existing bounded response tests for CDN, CM directory and Workshop details also passed for known-length and chunked oversized responses.
+
+Steam live probes: 9 eligible SteamCache directory endpoints for AppID 570, all HTTPS mandatory; PICS AppInfo succeeded for ten AppIDs (570, 730, 440, 4000, 646570, 252490, 221100, 255710, 294100, 105600), each with nonzero workshopdepot equal to its AppID. This is finite sample evidence only.
+
+For the known public sample AppID 646570 / PublishedFileID 3677098410, anonymous CM login and manifest request-code authorization succeeded. The 458-byte manifest parsed as one file/one chunk; Steam returned an authorized 32-byte depot key; the VZstd chunk decoded to 4,678 bytes with Adler32 7FAA0C8E; full file assembly, SHA-1 verification and staged write succeeded.
+
+Unsigned IPA artifact ID 15660043913, size 553,905 bytes, SHA-256 60c6e1b5273f689aa14ac13cb0d3b9d886bbe006cdfe37c8f96d714b62b52537, expiry 2026-12-09T22:20:12Z. It is not signed or installed on a physical device.

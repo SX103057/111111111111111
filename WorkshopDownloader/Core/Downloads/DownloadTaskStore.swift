@@ -261,7 +261,7 @@ struct DownloadTaskStore {
     }
 
     private static func nextQueueOrder(after records: [DownloadTaskRecord]) throws -> Int64 {
-        let currentMaximum = records.map(\\.queueOrder).max() ?? 0
+        let currentMaximum = records.map { $0.queueOrder }.max() ?? 0
         let (next, overflow) = currentMaximum.addingReportingOverflow(1)
         guard !overflow, next > 0 else {
             throw DownloadTaskStoreError.invalidRecord

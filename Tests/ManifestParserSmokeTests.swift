@@ -19,6 +19,7 @@ enum ManifestParserSmokeTests {
         try testDepotDownloadProgressValues()
         try testDownloadHistoryStore()
         try testDownloadTaskStore()
+        try testWorkshopLocalizedDescriptionFallback()
         try testSteamWorkshopItemInputParsing()
         try testSteamAppInfoWorkshopDepotParser()
         try testSteamPICSRequestAndResponseParsing()
@@ -45,7 +46,7 @@ enum ManifestParserSmokeTests {
         try testManifestZIPStoredAndDeflated()
         try testManifestZIPRejectsCorruptCRC()
         try testManifestZIPRejectsMultipleEntries()
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection, CDN/CM protocol, Workshop browse parser/sort, diagnostic redaction and ZIP: 41 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, diagnostic redaction and ZIP: 42 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -573,6 +574,14 @@ enum ManifestParserSmokeTests {
             at: Date(timeIntervalSince1970: 220)
         )
         precondition(errorRecord.errorMessage == "任务未完成；请重新查询条目后从头重试。", "task error message did not redact URL data")
+        let afterFailedRemoval = try store.remove(id: errorRecord.id)
+        precondition(!afterFailedRemoval.contains(where: { $0.id == errorRecord.id }), "failed task removal did not persist")
+        do {
+            _ = try store.remove(id: completed.id)
+            preconditionFailure("completed task was allowed to be deleted")
+        } catch DownloadTaskStoreError.invalidTransition {
+            // Expected: completed history is not removed through the task-delete action.
+        }
         let refreshedText = try String(contentsOf: persistedURL, encoding: .utf8)
         precondition(!refreshedText.contains("cdn.example") && !refreshedText.contains("secret"), "task error text leaked a URL or token")
 
@@ -2645,6 +2654,21 @@ enum ManifestParserSmokeTests {
         let middlePage = try parsePage(currentPage: 2, totalPages: 3, fallbackPage: 1)
         precondition(middlePage.page == 2)
         precondition(middlePage.hasNextPage, "SSR pages before total_pages must advertise a next page")
+    }
+
+    private static func testWorkshopLocalizedDescriptionFallback() throws {
+        let chineseBrowse = "中文简介"
+        let localized = SteamWorkshopBrowseParser.localizedDescription(
+            apiDescription: "English full description",
+            browseDescription: chineseBrowse
+        )
+        precondition(localized == chineseBrowse, "Chinese browse summary did not override English-only API description")
+        let chineseAPI = "完整中文简介"
+        let preferredAPI = SteamWorkshopBrowseParser.localizedDescription(
+            apiDescription: chineseAPI,
+            browseDescription: chineseBrowse
+        )
+        precondition(preferredAPI == chineseAPI, "full Chinese API description was incorrectly replaced by browse summary")
     }
 
     private static func testWorkshopDescriptionBBCodeFormatting() throws {

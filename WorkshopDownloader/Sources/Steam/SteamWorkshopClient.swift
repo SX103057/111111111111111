@@ -226,7 +226,7 @@ struct SteamWorkshopClient {
         }
     }
 
-    func fetchDetails(appID: String, publishedFileID: String) async throws -> SteamWorkshopItemDetails {
+    func fetchDetails(appID: String, publishedFileID: String, preferredSummary: String? = nil) async throws -> SteamWorkshopItemDetails {
         let normalizedAppID = appID.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalizedFileID = publishedFileID.trimmingCharacters(in: .whitespacesAndNewlines)
         SteamDiagnosticLog.shared.append("Steam details API: requesting AppID=\(normalizedAppID), PublishedFileID=\(normalizedFileID).")
@@ -305,7 +305,10 @@ struct SteamWorkshopClient {
             publishedFileID: normalizedFileID,
             title: stringValue(item["title"]) ?? "Workshop \(normalizedFileID)",
             fileName: fileName,
-            summary: SteamWorkshopBrowseParser.plainTextDescription(stringValue(item["description"]) ?? ""),
+            summary: SteamWorkshopBrowseParser.localizedDescription(
+                apiDescription: stringValue(item["description"]) ?? "",
+                browseDescription: preferredSummary
+            ),
             fileURL: resolvedFileURL,
             previewURL: previewURL,
             fileSize: int64Value(item["file_size"]),
@@ -490,6 +493,20 @@ enum SteamWorkshopBrowseParser {
             }
             return nil
         }
+    }
+
+    static func localizedDescription(apiDescription: String, browseDescription: String?) -> String {
+        let apiText = plainTextDescription(apiDescription)
+        let browseText = plainTextDescription(browseDescription ?? "")
+        // Browse SSR is requested with l=schinese. Prefer its Chinese text when
+        // the details endpoint supplies only an English description.
+        if apiText.range(of: #"\p{Han}"#, options: .regularExpression) != nil {
+            return apiText
+        }
+        if browseText.range(of: #"\p{Han}"#, options: .regularExpression) != nil {
+            return browseText
+        }
+        return apiText.isEmpty ? browseText : apiText
     }
 
     static func plainTextDescription(_ source: String) -> String {

@@ -253,6 +253,23 @@ struct DownloadTaskStore {
         return records[index]
     }
 
+    /// Remove a terminal non-completed task record. Active work cannot be deleted from the ledger.
+    @discardableResult
+    func remove(id: UUID) throws -> [DownloadTaskRecord] {
+        var records = try load()
+        guard let index = records.firstIndex(where: { $0.id == id }) else {
+            throw DownloadTaskStoreError.taskNotFound
+        }
+        guard records[index].status == .failed
+            || records[index].status == .cancelled
+            || records[index].status == .interrupted else {
+            throw DownloadTaskStoreError.invalidTransition
+        }
+        records.remove(at: index)
+        try save(records)
+        return Self.sorted(records)
+    }
+
     /// This release does not replay work automatically; queued/running entries become interrupted on launch.
     func recoverAfterRelaunch(at date: Date = Date()) throws -> [DownloadTaskRecord] {
         var records = try load()

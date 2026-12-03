@@ -191,7 +191,7 @@ struct ContentView: View {
                                     Task {
                                         appID = item.appID
                                         publishedFileID = item.publishedFileID
-                                        await lookupItem()
+                                        await lookupItem(preferredSummary: item.description)
                                     }
                                 }
                                 .buttonStyle(.bordered)
@@ -264,6 +264,7 @@ struct ContentView: View {
     }
 
     private func itemCard(_ item: SteamWorkshopItemDetails) -> some View {
+        let taskStatus = downloadTasks.first { $0.publishedFileID == item.publishedFileID && ($0.status == .queued || $0.status == .running) }?.status
         VStack(alignment: .leading, spacing: 12) {
             Text(item.title)
                 .font(.title3.weight(.semibold))
@@ -295,20 +296,30 @@ struct ContentView: View {
                 Button {
                     startDirectDownload(item)
                 } label: {
-                    Label(isDownloading ? "加入下载队列" : "开始下载", systemImage: "arrow.down.circle")
+                    Label(taskStatus == .running ? "正在下载" : (taskStatus == .queued ? "已加入队列" : "开始下载"), systemImage: taskStatus == .running ? "arrow.down.circle.fill" : "arrow.down.circle")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(isLookingUp)
+                .disabled(isLookingUp || taskStatus != nil)
+                if let taskStatus {
+                    Label(taskStatus == .running ? "任务已开始执行" : "任务已加入下载队列", systemImage: "checkmark.circle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.green)
+                }
             } else if item.manifestID != nil, item.consumerAppID != nil {
                 Button {
                     startWorkshopDepotDownload(item)
                 } label: {
-                    Label(isDownloading ? "加入下载队列" : "开始下载工坊内容", systemImage: "arrow.down.circle")
+                    Label(taskStatus == .running ? "正在下载" : (taskStatus == .queued ? "已加入队列" : "开始下载工坊内容"), systemImage: taskStatus == .running ? "arrow.down.circle.fill" : "arrow.down.circle")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(isLookingUp)
+                .disabled(isLookingUp || taskStatus != nil)
+                if let taskStatus {
+                    Label(taskStatus == .running ? "任务已开始执行" : "任务已加入下载队列", systemImage: "checkmark.circle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.green)
+                }
                 Text("通过 Steam 官方匿名内容服务获取公开内容；如果 Steam 不授予访问权限，下载会停止。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -371,11 +382,17 @@ struct ContentView: View {
                             }
                             if task.source == .steamAnonymous
                                 && (task.status == .failed || task.status == .cancelled || task.status == .interrupted) {
-                                Button("从头重试") {
-                                    retryDownloadTask(task)
+                                HStack(spacing: 16) {
+                                    Button("从头重试") {
+                                        retryDownloadTask(task)
+                                    }
+                                    .font(.caption)
+                                    .disabled(isLookingUp)
+                                    Button("删除任务", role: .destructive) {
+                                        deleteDownloadTask(task)
+                                    }
+                                    .font(.caption)
                                 }
-                                .font(.caption)
-                                .disabled(isLookingUp)
                             }
                         }
                         .padding(.vertical, 4)
@@ -512,6 +529,16 @@ struct ContentView: View {
         do {
             downloadTasks = try taskStore.recoverAfterRelaunch()
             taskStoreError = nil
+        } catch {
+            taskStoreError = error.localizedDescription
+        }
+    }
+
+    private func deleteDownloadTask(_ record: DownloadTaskRecord) {
+        do {
+            downloadTasks = try taskStore.remove(id: record.id)
+            taskStoreError = nil
+            statusMessage = "已删除失败任务：\(record.title)"
         } catch {
             taskStoreError = error.localizedDescription
         }
@@ -770,7 +797,7 @@ struct ContentView: View {
     }
 
     @MainActor
-    private func lookupItem() async {
+    private func lookupItem(preferredSummary: String? = nil) async {
         // Ignore secondary entry points (such as a result-row tap) while a lookup is active.
         guard !isLookingUp else { return }
         guard let normalizedID = normalizedPublishedFileID else {
@@ -789,7 +816,8 @@ struct ContentView: View {
         do {
             itemDetails = try await steamClient.fetchDetails(
                 appID: appID,
-                publishedFileID: publishedFileID
+                publishedFileID: publishedFileID,
+                preferredSummary: preferredSummary
             )
             SteamDiagnosticLog.shared.append("Lookup: Steam returned item details successfully.")
             if !isDownloading {

@@ -384,7 +384,7 @@ enum ManifestParserSmokeTests {
         )
         precondition(catEntries.count == 2, "Cat Station history entry was not stored beside Steam history")
         precondition(catEntries[0].source == .supplyStation, "Cat Station source kind was not preserved")
-        precondition(catEntries[0].relativePaths == ["Downloads/CatStation/cat-mod.zip"], "Cat Station relative path is incorrect")
+        precondition(catEntries[0].relativePaths == ["Downloads/CatStation/Assets/Icons/cat-mod.zip"], "Cat Station relative path is incorrect")
 
         let persistedURL = support.appendingPathComponent("download-history.json")
         let persistedText = try String(contentsOf: persistedURL, encoding: .utf8)

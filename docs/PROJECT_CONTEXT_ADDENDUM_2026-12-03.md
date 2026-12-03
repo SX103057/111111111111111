@@ -64,3 +64,11 @@
 - 下一步：停止盲目调整请求字段；对照检查公开 AppInfo 的 Workshop depot 定义、branch/manifest 元数据与 item 的 `consumer_appid`、`hcontent_file` 对应关系；寻找同 AppID 下可公开验证的授权正向样本。若服务端持续拒绝，保留准确错误并评估由作者/发行方提供的合法下载渠道，不尝试绕过 Steam 权限。
 - Run 227 unsigned IPA artifact：ID `15712922228`，ZIP 大小 781,917 bytes，SHA-256 `d86c29e9e9d549c6504c7b99a2ba3be702dab9c496d526225d5e73f9dae36ffa`；链接：<https://github.com/SX103057/111111111111111/actions/runs/47093211677/artifacts/15712922228>；到期 2026-12-10 11:12:42 UTC。未签名，尚未进行 iPad 真机安装测试。
 - PR #2 继续保持 Draft/Open，未合并。仓库 API 当前显示为 Public；如原本预期为私有，请用户自行核对可见性设置。
+
+
+## Run 227 后的协议边界复核
+
+- Run 225 的早期 STS2 探测显式发送 `app_branch=public`，三个样本均 AccessDenied；Run 227 对六个样本省略 public branch 字段后仍全部 AccessDenied。因此当前证据不支持把 branch 字段编码视为拒绝的根因；不要继续围绕 public 字段做无依据的反复改动。
+- 当前 `SteamAppInfoParser.workshopDepotID(from:)` 只读取 PICS `depots/workshopdepot` 数值，不读取该 Depot 的其他 manifest/branch 元数据。Run 227 日志只确认 `workshopdepot=2868840`，不能据此声称已经验证完整 branch/manifest 元数据一致性。
+- 第三方公开协议实现与 SteamKit/DepotDownloader 资料显示，UGC 下载流程仍会检查 App/Depot 访问权限；这与付费 App 的匿名授权失败现象相符，但不构成 Steam 对 STS2 具体拒绝原因的官方确认。EResult 15 只表示 AccessDenied。
+- 后续只做可证实的只读诊断：记录并核对 Workshop details 的 `consumer_app_id`、PICS `workshopdepot`、item `hcontent_file` 映射及公开 AppInfo 中可见的 depot 元数据；若仍无权威证据，结论保持“匿名会话无权获得该 Manifest 的下载授权”。不加入凭据伪造、token 重用或访问控制绕过逻辑。

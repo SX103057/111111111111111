@@ -101,6 +101,11 @@ struct ContentView: View {
                     .pickerStyle(.menu)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .disabled(isBrowsing)
+                    .onChange(of: browseSort) { _ in
+                        if !browseItems.isEmpty {
+                            Task { await searchWorkshop(reset: true) }
+                        }
+                    }
 
                     HStack(spacing: 8) {
                         TextField("搜索公开工坊条目（STS2）", text: $browseQuery)

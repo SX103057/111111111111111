@@ -39,3 +39,16 @@
 - 当前开发分支 HEAD：`a0858191b7e3363c25b92583679e0a16e36c9501`（本清单提交前）。
 - PR #2 继续保持 Draft/Open，不擅自合并。
 - 仓库 GitHub 元数据显示为 Public；若预期为私有，需要用户在 GitHub 设置中自行确认。
+
+
+## Run 226：public branch 编码修正后的 STS2 授权复测（2026-12-03 11:01 UTC）
+
+- 代码提交：`f60cd4c42028e4bea886192e6da01e6d2aafb227`，将 public 分支从 Manifest Request Code 请求中省略 field 4；非 public 分支仍发送 `app_branch`。新增默认 public、大小写 PUBLIC、beta 三组回归断言。
+- Actions Run 226：<https://github.com/SX103057/111111111111111/actions/runs/47091445808>，HEAD 与上述提交一致，结果 **success**。
+- 验证结果：Xcode generic iOS arm64 Release build 成功；42 项 smoke tests 通过；本地 HTTP 下载进度/取消测试通过； unsigned IPA 成功打包并上传。
+- 在线正向对照：公开样本 AppID `646570` / PublishedFileID `3677098410` 的匿名 CM 登录、Manifest Request Code、Depot Key（32 bytes）、VZstd Chunk 解码、文件组装、SHA-1 校验及 staged write 全部成功。
+- STS2 在线复测：PICS AppInfo 确认 Workshop depot 为 `2868840`；三个公开条目 `3737335127`、`3747602295`、`3747501308` 均解析出 manifest，使用 `appID=2868840`、`depotID=2868840`、`branch=public` 请求授权，结果全部为 `EResult=15 (AccessDenied)`；汇总 `requested=3, eligibleManifestItems=3, granted=0, accessDenied=3`。
+- 结论边界：public branch 字段编码已按 ValvePython 的公开实现对齐，但未改变 STS2 授权结果。通用匿名下载链路由 646570 正向样本证明可工作；STS2 当前拒绝发生在 Manifest Request Code 阶段。仅凭 EResult 15 不能确定服务端拒绝的具体规则，不能把它直接等同于“所有公开 STS2 Mod 均禁止匿名下载”。
+- 下一步诊断顺序：核对 STS2 的公开 AppInfo 中 Workshop depot / manifest branch 元数据与 item 的 `consumer_appid`、`hcontent_file` 映射；再检查是否存在可公开验证的同 AppID 授权样本。若仍无授权，保留明确的 AccessDenied 错误并评估合规替代来源，不尝试绕过 Steam 权限。
+- Run 226 unsigned IPA artifact：ID `15711016345`，大小 781,918 bytes，SHA-256 `a36f1dab7032d1da7dad90f22c9d2f8b62724c0d9d05b2d8e77f12e753137e03`；链接：<https://github.com/SX103057/111111111111111/actions/runs/47091445808/artifacts/15711016345>；到期 2026-12-10 11:01:08 UTC。未签名，尚未进行 iPad 真机安装测试。
+- PR #2 继续保持 Draft/Open，未合并。仓库 API 当前显示为 Public；如原本预期为私有，请用户自行核对可见性设置。

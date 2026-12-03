@@ -1,4 +1,5 @@
 import Foundation
+import Security
 
 private struct SteamCMDirectoryEnvelope: Decodable {
     let response: SteamCMDirectoryResponse
@@ -965,19 +966,40 @@ private final class SteamCMWebSocketDelegate: NSObject, URLSessionWebSocketDeleg
         connectionGate.resolve(.success(()))
     }
 
+    // TLS server-trust challenges are session-level challenges. Record them here
+    // explicitly, while leaving the actual trust decision to URLSession.
+    func urlSession(
+        _ session: URLSession,
+        didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        logAuthenticationChallenge(challenge, scope: "session")
+        completionHandler(.performDefaultHandling, nil)
+    }
+
+    // Keep task-level diagnostics for non-session authentication challenges.
     func urlSession(
         _ session: URLSession,
         task: URLSessionTask,
         didReceive challenge: URLAuthenticationChallenge,
         completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
     ) {
-        let space = challenge.protectionSpace
-        SteamDiagnosticLog.shared.append(
-            "Steam CM TLS challenge: host=\(space.host), port=\(space.port), authenticationMethod=\(space.authenticationMethod); using system default trust handling."
-        )
-        // Preserve URLSession's normal certificate and ATS validation. Never accept
-        // an untrusted Steam endpoint merely to make the WebSocket connect.
+        logAuthenticationChallenge(challenge, scope: "task")
         completionHandler(.performDefaultHandling, nil)
+    }
+
+    private func logAuthenticationChallenge(_ challenge: URLAuthenticationChallenge, scope: String) {
+        let space = challenge.protectionSpace
+        var trustDetails = "not-applicable"
+        if let serverTrust = space.serverTrust {
+            var trustError: CFError?
+            let trusted = SecTrustEvaluateWithError(serverTrust, &trustError)
+            let errorDescription = trustError.map { String(describing: $0) } ?? "none"
+            trustDetails = "evaluated=\(trusted), evaluationError=\(errorDescription)"
+        }
+        SteamDiagnosticLog.shared.append(
+            "Steam CM TLS challenge: scope=\(scope), host=\(space.host), port=\(space.port), authenticationMethod=\(space.authenticationMethod), previousFailures=\(challenge.previousFailureCount), serverTrust=\(trustDetails); system default handling retained."
+        )
     }
 
     func urlSession(
@@ -1002,7 +1024,6 @@ private final class SteamCMWebSocketDelegate: NSObject, URLSessionWebSocketDeleg
         connectionGate.resolve(.failure(error))
     }
 }
-
 
 
 /// Bounded on-device diagnostics. Packet bodies, tokens, keys and request codes are never logged.
@@ -1060,10 +1081,22 @@ final class SteamDiagnosticLog: @unchecked Sendable {
         var current: NSError? = error as NSError
         var depth = 0
         while let nsError = current, depth < 4 {
-            components.append(
-                "domain=\(nsError.domain), code=\(nsError.code), description=\(nsError.localizedDescription)"
-            )
-            current = nsError.userInfo[NSUnderlyingErrorKey] as? NSError
+            var detail = "domain=\(nsError.domain), code=\(nsError.code), description=\(nsError.localizedDescription)"
+            let info = nsError.userInfo
+            if let failingURL = info[NSURLErrorFailingURLStringErrorKey] as? String,
+               let url = URL(string: failingURL) {
+                detail += ", failingHost=\(url.host ?? "unknown"), failingPort=\(url.port.map(String.init) ?? "default"), scheme=\(url.scheme ?? "unknown")"
+            }
+            for key in ["_kCFStreamErrorDomainKey", "_kCFStreamErrorCodeKey"] {
+                if let value = info[key] {
+                    detail += ", \(key)=\(value)"
+                }
+            }
+            if let reason = info[NSLocalizedFailureReasonErrorKey] as? String, !reason.isEmpty {
+                detail += ", failureReason=\(reason)"
+            }
+            components.append(detail)
+            current = info[NSUnderlyingErrorKey] as? NSError
             depth += 1
         }
         return redact("\(type(of: error)): " + components.joined(separator: "; underlying: "))

@@ -1088,3 +1088,38 @@
 - STS2 manifest request remains denied with EResult 15 (AccessDenied); no authorization bypass is implemented.
 - Latest artifact ID `15679580422`, ZIP SHA-256 `8f9459efb7dce131c99de65e05c8e4dc38b4800c35dbeb9570041d81c2673057`, inner IPA SHA-256 `0e8c5163445c7e6d61094d6755f36d57cc05343ae7fa065d6cecef7a027d1c0a`; both ZIP and IPA integrity checks passed. Unsigned, expires 2026-12-10.
 - Remaining unknowns: actual iPad navigation behavior, Steam's server-side result ordering versus parser order, preview CDN reachability, and mainland China direct connectivity. A 30-second timeout + one retry improves resilience but cannot overcome an unreachable Steam endpoint. Do not claim these issues are fixed on-device until the user tests the new IPA.
+
+---
+
+## 2026-12-03 — 工作经验与当前状态更新（Workshop 排序）
+
+### 当前分支与验证状态
+
+- 当前工作分支：`feat/pics-workshop-depot-integrated`。本轮操作前已重新读取分支头；当前代码头为 `7f03c23a0d5b3f3942ecedb3374370f199517ac9`。
+- 排序功能已提供五个选项：近 7 天热门（`trend + days=7`）、近 30 天热门（`trend + days=30`）、最多订阅（`totaluniquesubscribers`）、最近更新（`lastupdated`）、最新发布（`mostrecent`）。
+- CI Run `47028680040`（提交 `0a2eb20c6ecee82c06daa02a1a8af7c1b0a6d59b`）已成功：iOS Release 编译通过、38 项 smoke tests 通过、本地直链进度/取消测试通过、未签名 IPA 已上传。
+- 同一 Run 的在线 STS2 工坊探测中，五种排序均返回 30 条记录，前 10 个 ID 的顺序各不相同（5/5 成功、5 种不同顺序）。这证明请求参数改变了 Steam 返回结果，但**不同顺序本身不能证明每种排序的语义正确**。
+- 为验证排序语义，后续测试会通过 `GetPublishedFileDetails` 批量读取结果的 `subscriptions`、`time_updated`、`time_created`，检查最多订阅、最近更新、最新发布三种结果是否按对应字段递减。对应修订提交为 `7f03c23a0d5b3f3942ecedb3374370f199517ac9`；其 Actions Run `47030706594` 当前正在执行，**尚未验证通过**。先前未修正元组比较的测试提交 Run `47030675342` 已因后续提交触发并发取消，不应作为失败或成功依据。
+- 当前最新 IPA artifact（Run `47028680040`）ID `15682666917`，ZIP 大小 737,304 bytes，未签名；它对应提交 `0a2eb20`，不包含后续排序元数据核验测试代码。若需要包含最新代码的 IPA，必须等待 Run `47030706594` 成功并检查其新 artifact。
+- STS2 下载授权仍未解决：AppID `2868840`、DepotID `2868840`、ManifestID `6635831939682559514`、branch `public` 的匿名 `GetManifestRequestCode` 返回 `EResult=15 (AccessDenied)`。详情查询、匿名 CM Logon、PICS AppInfo 和公开工坊列表浏览成功，不能替代 Manifest 授权成功。不得通过账号凭据转交、伪造授权或绕过 Steam 检查解决。
+
+### 本轮沉淀的开发经验（后续代理必须遵守）
+
+1. **先查真实仓库，再动手。** 每次“继续”先读取当前分支头、相关文件和最近 Actions；不要只相信聊天摘要或旧的项目文档。确认工作分支与目标分支，不要误把旧仓库或 `main` 当作当前开发分支。
+2. **一次提交围绕一个完整逻辑单元。** 先准备所有相关文件，再创建 blob/tree/commit；更新分支时使用刚读取的 expected SHA。避免多个紧邻提交造成 Actions 互相取消。若必须修复，先确认上一个 Run 状态，再提交修复。
+3. **CI 结果必须绑定精确 commit SHA。** Run 成功只证明它实际检出的那个 SHA。检查 run 的 `head_sha` 是否等于当前分支头；不能拿前一个提交的成功结果替最新代码背书。
+4. **区分构建通过与在线探测通过。** 当前 workflow 的 Steam 在线探测步骤设置了 `continue-on-error: true`，所以整个 job 绿色不代表所有在线探测均成功。必须检查 step 结论与日志里的明确结果；`queued/in_progress` 不算完成。
+5. **区分“参数被接受”与“语义正确”。** 排序结果各不相同，只能说明参数影响了排序/筛选。要核验排序含义，需读取同一批条目的真实元数据并验证单调顺序；若元数据缺失，报告覆盖率，不能静默跳过后声称正确。
+6. **不要把推测写成接口事实。** `trend + days=30`、`totaluniquesubscribers`、`lastupdated`、`mostrecent` 已在当前 STS2 页面探测中返回不同列表；但只有进一步核验元数据，才能确认其排序含义。没有证据的下载量/收藏量排序不能伪装成已支持功能。
+7. **日志只记录诊断所需的最小信息。** 可记录公开 AppID、PublishedFileID、HTTP 状态、分页、排序参数、错误码和数量；不得记录 Steam 密码、Cookie、刷新令牌、request code、CDN token、depot key 或签名私钥。用户可见日志功能应优先提供可导出的诊断文件，并在导出前避免敏感字段。
+8. **测试分层。** 解析器/协议 fixture 测试验证确定性逻辑；本地 HTTP 测试验证下载进度、取消、状态码和大小限制；Steam 在线探测验证当前服务端行为；iPad 实机测试验证真实网络、界面、预览图和文件导出。四类证据不可互相替代。
+9. **成功样本不能外推全部游戏。** AppID `646570` / PublishedFileID `3677098410` 的完整匿名下载成功，只证明该公开样本。STS2 的 `EResult=15` 必须单独报告，不能用通用样本覆盖。
+10. **遇到授权拒绝要停止盲目改协议。** 先核对 AppID、DepotID、ManifestID、branch 与公开 AppInfo 的一致性；若参数已核对仍被拒绝，就把它作为当前访问边界记录，不尝试复用他人会话或绕过授权。
+
+### 下一步执行顺序
+
+1. 等待 Run `47030706594` 完成，检查是否编译通过、38 项测试是否通过、三种元数据排序是否递减且覆盖率是否完整。
+2. 若测试失败，只修复明确的编译/测试问题；更新前重新读取 branch head 和 expected SHA。
+3. 若排序元数据核验通过，再更新本文件记录具体验证结果；若失败或字段缺失，按实际情况修正选项或标记为未经验证。
+4. 后续优先改善搜索相关性诊断、列表/详情体验和日志导出；不要反复重试已明确返回 AccessDenied 的 STS2 Manifest 请求，除非出现新的授权或参数证据。
+5. 仍需用户在 iPad 上验证当前 IPA 的真实搜索、预览图、分页、详情弹窗、下载/导出和目标网络表现。GitHub Actions 不能替代实机验收。

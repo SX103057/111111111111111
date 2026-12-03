@@ -325,6 +325,7 @@ struct DownloadManager {
         progress: (@MainActor @Sendable (WorkshopDownloadProgress) -> Void)? = nil
     ) async throws -> URL {
         try Task.checkCancellation()
+        SteamDiagnosticLog.shared.append("Direct download engine: staging download started.")
 
         let documentsDirectory = try fileManager.url(
             for: .documentDirectory,
@@ -389,6 +390,7 @@ struct DownloadManager {
 
         do {
             try Task.checkCancellation()
+            SteamDiagnosticLog.shared.append("Direct download engine: transfer completed and file committed.")
             await progress?(.init(
                 phase: .completed,
                 completedUnits: 1,

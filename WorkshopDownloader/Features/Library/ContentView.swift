@@ -587,15 +587,18 @@ struct ContentView: View {
         statusMessage = nil
         defer { isLookingUp = false }
 
+        SteamDiagnosticLog.shared.append("Lookup: started for AppID=\(appID), PublishedFileID=\(publishedFileID).")
         do {
             itemDetails = try await steamClient.fetchDetails(
                 appID: appID,
                 publishedFileID: publishedFileID
             )
+            SteamDiagnosticLog.shared.append("Lookup: Steam returned item details successfully.")
             if !isDownloading {
                 statusMessage = "查询成功。可直接下载，或加入等待队列。"
             }
         } catch {
+            SteamDiagnosticLog.shared.append("Lookup: failed: \(SteamDiagnosticLog.describe(error)).")
             statusMessage = error.localizedDescription
         }
     }
@@ -617,12 +620,15 @@ struct ContentView: View {
             return
         }
 
+        SteamDiagnosticLog.shared.append("SteamPipe task: starting PublishedFileID=\(item.publishedFileID), consumerAppID=\(consumerAppID), manifestID=\(manifestID).")
         downloadProgress = WorkshopDownloadProgress(phase: .resolvingWorkshopDepot)
         downloadedURL = nil
         downloadedDepotURLs = []
         do {
+            SteamDiagnosticLog.shared.append("SteamPipe task: resolving Workshop depot through public AppInfo.")
             let resolvedWorkshopDepotID = try await SteamCMAnonymousClient()
                 .requestWorkshopDepotID(appID: consumerAppID)
+            SteamDiagnosticLog.shared.append("SteamPipe task: Workshop depot resolution finished; resolved=\(resolvedWorkshopDepotID.map(String.init) ?? "consumer_app_id fallback").")
             let workshopDepotID = resolvedWorkshopDepotID ?? consumerAppID
             if let resolvedWorkshopDepotID {
                 statusMessage = "Steam AppInfo 已确认 Workshop depot ID：\(resolvedWorkshopDepotID)。"
@@ -678,6 +684,7 @@ struct ContentView: View {
             }
             updateDownloadTask(taskID, status: .completed)
         } catch {
+            SteamDiagnosticLog.shared.append("SteamPipe task: failed: \\(SteamDiagnosticLog.describe(error)).")
             let wasCancelled = Task.isCancelled
                 || error is CancellationError
                 || (error as? URLError)?.code == .cancelled
@@ -737,6 +744,7 @@ struct ContentView: View {
             }
             updateDownloadTask(taskID, status: .completed)
         } catch {
+            SteamDiagnosticLog.shared.append("Direct download task: failed: \\(SteamDiagnosticLog.describe(error)).")
             let wasCancelled = Task.isCancelled
                 || error is CancellationError
                 || (error as? URLError)?.code == .cancelled

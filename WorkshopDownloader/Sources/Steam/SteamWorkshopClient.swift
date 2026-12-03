@@ -34,6 +34,7 @@ struct SteamWorkshopClient {
     func fetchDetails(appID: String, publishedFileID: String) async throws -> SteamWorkshopItemDetails {
         let normalizedAppID = appID.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalizedFileID = publishedFileID.trimmingCharacters(in: .whitespacesAndNewlines)
+        SteamDiagnosticLog.shared.append("Steam details API: requesting AppID=\(normalizedAppID), PublishedFileID=\(normalizedFileID).")
 
         guard UInt32(normalizedAppID) != nil, UInt64(normalizedFileID) != nil else {
             throw SteamWorkshopClientError.invalidIdentifier
@@ -69,6 +70,7 @@ struct SteamWorkshopClient {
         guard let httpResponse = response as? HTTPURLResponse else {
             throw SteamWorkshopClientError.invalidResponse
         }
+        SteamDiagnosticLog.shared.append("Steam details API: HTTP \(httpResponse.statusCode), responseBytes=\(data.count).")
         guard (200..<300).contains(httpResponse.statusCode) else {
             throw SteamWorkshopClientError.httpStatus(httpResponse.statusCode)
         }

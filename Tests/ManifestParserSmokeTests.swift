@@ -1015,7 +1015,7 @@ enum ManifestParserSmokeTests {
         let packageBuffer = Data("package-info-fixture".utf8)
         let packageEntry = SteamProtobufMessage.fieldVarint(1, UInt64(packageID))
             + SteamProtobufMessage.fieldVarint(3, 0)
-            + SteamProtobufMessage.fieldBytes(5, Array(packageBuffer))
+            + SteamProtobufMessage.fieldBytes(5, packageBuffer)
         let packagePendingResponse = SteamProtobufMessage.fieldVarint(6, 1)
         let packageFinalResponse = SteamProtobufMessage.fieldBytes(3, packageEntry)
             + SteamProtobufMessage.fieldVarint(6, 0)

@@ -107,16 +107,11 @@ struct SteamWorkshopClient {
         }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
-        request.timeoutInterval = 20
+        request.timeoutInterval = 45
         request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
         request.setValue("Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
         SteamDiagnosticLog.shared.append("Workshop browse: requesting AppID=\(normalizedAppID), page=\(page), queryLength=\(query.utf8.count).")
-        let (data, response) = try await SteamContentDirectoryClient.boundedResponse(
-            for: request,
-            using: session,
-            maximumBytes: maximumResponseBytes,
-            tooLarge: SteamWorkshopClientError.responseTooLarge
-        )
+        let (data, response) = try await browseResponseWithRetry(request)
         guard let http = response as? HTTPURLResponse else {
             throw SteamWorkshopClientError.invalidResponse
         }
@@ -127,6 +122,35 @@ struct SteamWorkshopClient {
         let result = SteamWorkshopBrowseParser.parse(html, appID: normalizedAppID, fallbackPage: page)
         SteamDiagnosticLog.shared.append("Workshop browse: parsed items=\(result.items.count), hasNextPage=\(result.hasNextPage).")
         return result
+    }
+
+    private func browseResponseWithRetry(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        let retryDelays: [UInt64] = [1, 3]
+        var attempt = 0
+        while true {
+            do {
+                return try await SteamContentDirectoryClient.boundedResponse(
+                    for: request,
+                    using: session,
+                    maximumBytes: maximumResponseBytes,
+                    tooLarge: SteamWorkshopClientError.responseTooLarge
+                )
+            } catch let error as URLError {
+                let retryable: Set<URLError.Code> = [
+                    .timedOut, .cannotFindHost, .cannotConnectToHost,
+                    .networkConnectionLost, .notConnectedToInternet, .dnsLookupFailed
+                ]
+                guard retryable.contains(error.code), attempt < retryDelays.count else {
+                    if error.code == .timedOut { throw SteamWorkshopClientError.networkTimeout }
+                    if retryable.contains(error.code) { throw SteamWorkshopClientError.networkUnavailable }
+                    throw error
+                }
+                let delay = retryDelays[attempt]
+                attempt += 1
+                SteamDiagnosticLog.shared.append("Workshop browse: transient network error=\(error.code.rawValue), retry=\(attempt)/\(retryDelays.count), delay=\(delay)s.")
+                try await Task.sleep(nanoseconds: delay * 1_000_000_000)
+            }
+        }
     }
 
     func fetchDetails(appID: String, publishedFileID: String) async throws -> SteamWorkshopItemDetails {
@@ -256,6 +280,8 @@ enum SteamWorkshopClientError: LocalizedError {
     case responseTooLarge(Int)
     case itemUnavailable(Int)
     case itemNotPublic
+    case networkTimeout
+    case networkUnavailable
 
     var errorDescription: String? {
         switch self {
@@ -273,6 +299,10 @@ enum SteamWorkshopClientError: LocalizedError {
             return "Steam 未返回可用的创意工坊条目（result=\(code)）。条目可能不存在或暂时无法访问。"
         case .itemNotPublic:
             return "该条目不是已确认的公开且未封禁内容，已停止下载。"
+        case .networkTimeout:
+            return "连接 Steam 工坊超时。已进行有限重试；若仍失败，可能是当前网络无法稳定访问 Steam Community。可检查网络/VPN 后重试，或使用工坊链接/ID 查询。"
+        case .networkUnavailable:
+            return "当前网络无法连接 Steam 工坊。请检查网络连接或系统 VPN 后重试；应用不会通过第三方凭证服务中转。"
         }
     }
 }

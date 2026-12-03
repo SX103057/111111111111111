@@ -1,6 +1,6 @@
 # Workshop Downloader for iOS
 
-一个面向 iPhone / iPad 的原生 SwiftUI 工坊内容下载器。当前先实现 Steam 公开工坊条目；数据源按模块隔离，猫站等来源可作为参考方向，但未经验证的接口不会被强行接入。首版 Steam 路径不要求登录，只处理 Steam 实际允许匿名访问的公开条目；不会绕过访问限制、伪造授权或规避限速。
+一个面向 iPhone / iPad 的原生 SwiftUI Steam Workshop 下载器，**首要应用场景是《Slay the Spire 2》（STS2，Steam Workshop AppID 2868840）**，底层下载协议仍保持通用。用户输入工坊条目 ID 后查询并下载公开内容；当前不支持关键词搜索。首版 Steam 路径不要求登录，只处理 Steam 实际允许匿名访问的公开条目；不会绕过访问限制、伪造授权或规避限速。
 
 ## 当前状态
 
@@ -20,7 +20,7 @@
 - Pull Request #2 仍为 Draft，尚未合并。整合分支从当前 main 建立；main 尚不包含该分支全部改动。提交数量会随文档和测试更新变化，以 GitHub 当前 compare 结果为准。
 - Run 153（测试提交 `d3c677ca3785bbf6beefe172a44196e9d73b5048`；应用源代码仍为 Run 152 验证的 `63f5b68b8253bf448df02f4340f82aec8e6d3c00`）再次完整通过 CI，并扩展了三条旧任务的稳定迁移排序测试。最新 unsigned IPA artifact：`15668399043`，636,202 bytes，ZIP SHA-256 `a9abab5346a10f38f335042e72e8cdad1fac30a0419e56533053566a1a267a1f`；[下载未签名 IPA 构建产物](https://github.com/SX103057/111111111111111/actions/runs/46998624994/artifacts/15668399043)，有效至 2026-12-09 23:55:16 UTC。CI 生成的是未签名 IPA。尚未完成真实 iPad 实机安装、运行和目标网络环境测试。
 
-## 已验证能力
+## STS2 专项说明\n\n- STS2 Steam Workshop AppID：`2868840`。发现页默认填入该 AppID，但仍允许修改为其他 Steam 游戏。\n- 当前下载结果保存在 App 的 `Documents/Downloads/Workshop-{PublishedFileID}` 目录，保留 Steam manifest 中的相对目录结构，便于导出后人工整理。\n- STS2 Mod 常见组成包括 JSON manifest，以及按 Mod 需要提供的 DLL / PCK；不是每个 Mod 都必须同时包含三者。下载器不修改、合并或重命名 Mod 文件。\n- iOS 下载器只负责获取和导出文件，不在 iOS 上加载或执行 STS2 Mod。将文件转移到运行 STS2 的电脑后，仍需按游戏的 Mod 安装方式处理。\n- 目前已在真机验证的 `3677098410` 属于 AppID `646570`，**不是 STS2 样本**。STS2 专项端到端验收仍需使用 AppID `2868840` 下的真实公开条目。\n\n## 已验证能力
 
 - Steam `GetPublishedFileDetails` 公开条目查询；检查可见性和 banned 状态。
 - Steam 内容服务器目录查询、候选 CDN 筛选和有界 HTTP 响应读取。
@@ -31,7 +31,7 @@
 - 普通直链下载改用 `URLSessionDataTask` 分段接收并写入应用自有 staging 文件；默认上限 256 MiB，超限前检查累计字节，完成后才发布文件，取消/错误清理 staging。
 - 本地 HTTP 集成测试覆盖正常内容/进度、取消、404、已知 Content-Length 和 chunked 超限及 staging 清理。
 
-## 重要限制
+STS2 的专项测试计划与文件结构要求见 [`docs/STS2_PRODUCT_REQUIREMENTS.md`](docs/STS2_PRODUCT_REQUIREMENTS.md)。\n\n## 重要限制
 
 - 当前 UI 仍以手动输入 AppID 和 PublishedFileID 为主，不是完整的 Steam Community 搜索/浏览器。
 - 普通直链下载的 256 MiB 上限约束应用自有 staging 文件，不等于约束 URLSession 内部网络缓冲或单次回调 Data 的内存大小。

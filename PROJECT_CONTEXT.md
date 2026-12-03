@@ -970,3 +970,16 @@
 - **首次用户真实设备下载反馈：** 用户于 2026-12-03 报告，使用当前交付版本下载公开样本 PublishedFileID `3677098410` 成功。该样本对应 AppID `646570`。因此该样本的完整下载路径现有 CI 在线端到端验证和用户真实设备实测两项证据；此前“尚未真机验证”的状态对该样本已更新为通过。
 - 实测范围仅限 AppID `646570` / PublishedFileID `3677098410`。尚不能据此推断其他 Workshop 项目、不同内容类型、不同网络环境或所有 iOS 设备均可正常下载。
 - 下一步优先在真实设备验证：不同公开条目、下载队列多任务顺序、取消当前任务后后续任务继续、重启后 queued/running 项目转为 interrupted 且不自动启动；同时记录实际网络环境，验证国内直连情况。若出现失败，先从设置页导出诊断日志并检查敏感信息，再分析。
+
+
+### 10.81 STS2 首要应用场景确立（2026-12-03）
+
+- 产品优先目标调整为《Slay the Spire 2》（STS2）Steam Workshop 下载；Steam Workshop AppID 已核实为 `2868840`。底层 Steam 下载协议保持通用，不把协议实现写死为 STS2。
+- 发现页默认 AppID 设为 `2868840`，用户仍可编辑 AppID，因此不会移除其他 Steam 游戏的通用能力。
+- STS2 Workshop 页面：`https://steamcommunity.com/app/2868840/workshop/`。当前无登录客户端仍采用手动输入 PublishedFileID → GetPublishedFileDetails → direct file / SteamPipe UGC 下载；不嵌入需要认证的搜索 API key，不依赖未经验证的 HTML 抓取。
+- STS2 Mod 常见交付内容为 JSON manifest，按 Mod 实际需要附带 DLL 和/或 PCK；不假定每个 Mod 都同时包含三者。必须保留 manifest 的原始相对路径和同一 Mod 的文件关系，不扁平化、不擅自重命名、不自动修改内容。
+- 当前 UGC 文件保存到 `Documents/Downloads/Workshop-{PublishedFileID}`，每个条目独立目录；Steam manifest 的相对路径由安全文件组装流程保留。当前没有面向 STS2 的专用 manifest 结构检查器，也没有自动部署到 PC 的能力。
+- **重要样本区分：** 用户真机验证成功的 PublishedFileID `3677098410` 对应 AppID `646570`，只能证明 Steam UGC 通用下载链路在该样本上成功，不能作为 STS2 AppID `2868840` 的专项验收结果。
+- STS2 专项验收必须至少覆盖：仅含 PCK/资源的 Mod、含 DLL 的 Mod、包含依赖库的 Mod、多文件/多层目录 Mod、较大文件 Mod；每个测试都记录 PublishedFileID、返回的文件清单、文件数量/大小、SHA-1 校验结果和真机结果。只使用公开且可匿名访问的条目；Steam 拒绝授权时停止。
+- 不在 iOS 上执行 DLL、PCK 或其他 Mod 内容。下载器职责是安全下载、保留目录结构、提供导出；用户在目标电脑上按 STS2 的 Mod 加载方式使用。
+- 下一步优先级：① 用 STS2 公开样本验证 AppID 2868840 的详情查询、PICS workshopdepot 解析和真实 UGC 完整下载；② 对照真实 Mod 目录检查文件结构是否完整；③ 真机测试导出/分享；④ 再考虑 STS2 专用条目列表、收藏/历史和更新检查。未取得真实样本前不臆造 PublishedFileID 或声称兼容性。

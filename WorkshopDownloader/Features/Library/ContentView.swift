@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct ContentView: View {
-    @State private var appID = ""
+    @State private var appID = "2868840"
     @State private var publishedFileID = ""
     @State private var itemDetails: SteamWorkshopItemDetails?
     @State private var statusMessage: String?
@@ -56,20 +56,20 @@ struct ContentView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("公开条目测试")
+                    Text("STS2 工坊下载")
                         .font(.headline)
 
-                    Text("输入游戏 AppID 和创意工坊 PublishedFileID，查询 Steam 返回的公开条目信息。此入口用于先验证单个条目，不代表已经支持关键词搜索。")
+                    Text("默认使用 Slay the Spire 2 的 AppID 2868840。输入 Steam 工坊条目的 PublishedFileID 查询并下载；也可以修改 AppID 下载其他游戏的公开条目。当前不支持关键词搜索。")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
 
                 VStack(spacing: 12) {
-                    TextField("游戏 AppID，例如 646570", text: $appID)
+                    TextField("游戏 AppID（STS2：2868840）", text: $appID)
                         .keyboardType(.numberPad)
                         .textFieldStyle(.roundedBorder)
 
-                    TextField("PublishedFileID", text: $publishedFileID)
+                    TextField("PublishedFileID（工坊条目 ID）", text: $publishedFileID)
                         .keyboardType(.numberPad)
                         .textFieldStyle(.roundedBorder)
 

@@ -2117,6 +2117,80 @@ enum ManifestParserSmokeTests {
         } catch {
             print("LIVE STS2 Workshop sort metadata probe failed: \(error.localizedDescription)")
         }
+
+        // Compare Steam search results against title, short description, tags,
+        // and the full description returned by GetPublishedFileDetails.
+        let diagnosticQuery = "baselib"
+        do {
+            let queryPage = try await client.searchWorkshop(
+                appID: "2868840",
+                query: diagnosticQuery,
+                page: 1,
+                sort: .trending7Days
+            )
+            let queryItems = Array(queryPage.items.prefix(10))
+            let queryIDs = queryItems.map(\.publishedFileID)
+            print("LIVE STS2 Workshop query diagnostic: query=\(diagnosticQuery), items=\(queryPage.items.count), hasNextPage=\(queryPage.hasNextPage), inspected=\(queryItems.count).")
+            guard !queryIDs.isEmpty else {
+                print("LIVE STS2 Workshop query diagnostic: no items returned for targeted query.")
+                return
+            }
+
+            var detailForm = URLComponents()
+            detailForm.queryItems = [URLQueryItem(name: "itemcount", value: String(queryIDs.count))]
+            detailForm.queryItems?.append(contentsOf: queryIDs.enumerated().map {
+                URLQueryItem(name: "publishedfileids[\($0.offset)]", value: $0.element)
+            })
+            detailForm.queryItems?.append(URLQueryItem(name: "appid", value: "2868840"))
+            guard let detailBody = detailForm.percentEncodedQuery?.data(using: .utf8) else {
+                print("LIVE STS2 Workshop query diagnostic: could not encode details request.")
+                return
+            }
+            var detailRequest = URLRequest(
+                url: URL(string: "https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/")!,
+                timeoutInterval: 30
+            )
+            detailRequest.httpMethod = "POST"
+            detailRequest.httpBody = detailBody
+            detailRequest.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
+            detailRequest.setValue("application/json", forHTTPHeaderField: "Accept")
+            detailRequest.setValue("WorkshopDownloader-iOS/0.1", forHTTPHeaderField: "User-Agent")
+
+            let (detailData, detailResponse) = try await URLSession.shared.data(for: detailRequest)
+            guard let detailHTTP = detailResponse as? HTTPURLResponse,
+                  (200..<300).contains(detailHTTP.statusCode),
+                  let detailRoot = try JSONSerialization.jsonObject(with: detailData) as? [String: Any],
+                  let detailResponseObject = detailRoot["response"] as? [String: Any],
+                  let detailRecords = detailResponseObject["publishedfiledetails"] as? [[String: Any]] else {
+                print("LIVE STS2 Workshop query diagnostic: details API returned an invalid response.")
+                return
+            }
+
+            let detailsByID = Dictionary(
+                detailRecords.compactMap { record -> (String, [String: Any])? in
+                    guard let id = stringValue(record["publishedfileid"]) else { return nil }
+                    return (id, record)
+                },
+                uniquingKeysWith: { first, _ in first }
+            )
+            for item in queryItems {
+                let record = detailsByID[item.publishedFileID]
+                let rawFullDescription = stringValue(record?["description"]) ?? ""
+                let fullDescription = SteamWorkshopBrowseParser.plainTextDescription(rawFullDescription)
+                let titleMatch = item.title.localizedStandardContains(diagnosticQuery)
+                let shortDescriptionMatch = item.description.localizedStandardContains(diagnosticQuery)
+                let tagMatch = item.tags.contains { $0.localizedStandardContains(diagnosticQuery) }
+                let fullDescriptionAvailable = !fullDescription.isEmpty
+                let fullDescriptionMatch = fullDescriptionAvailable
+                    && fullDescription.localizedStandardContains(diagnosticQuery)
+                let detailResult = integerValue(record?["result"]) ?? 0
+                print(
+                    "LIVE STS2 Workshop query item: id=\(item.publishedFileID), detailResult=\(detailResult), titleMatch=\(titleMatch), shortDescriptionMatch=\(shortDescriptionMatch), tagMatch=\(tagMatch), fullDescriptionAvailable=\(fullDescriptionAvailable), fullDescriptionMatch=\(fullDescriptionMatch), fullDescriptionCharacters=\(fullDescription.count)."
+                )
+            }
+        } catch {
+            print("LIVE STS2 Workshop query diagnostic failed: \(error.localizedDescription)")
+        }
     }
 
     private static func runLiveSTS2ManifestAuthorizationProbe() async throws {

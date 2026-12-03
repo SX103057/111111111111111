@@ -126,7 +126,7 @@ jobs:
         run: |
           "$RUNNER_TEMP/manifest-parser-tests" --live-sts2-manifest-authorization-probe
 
-      - name: Probe public STS2 Steam Workshop browse (non-blocking)
+      - name: Probe public STS2 Steam Workshop browse and query fields (non-blocking)
         continue-on-error: true
         timeout-minutes: 1
         run: |

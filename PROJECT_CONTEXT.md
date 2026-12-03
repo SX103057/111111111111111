@@ -1161,3 +1161,14 @@
 - 本次 unsigned IPA artifact：ID `15683264540`，名称 `WorkshopDownloader-unsigned-IPA`，上传大小 737,773 bytes；artifact ZIP SHA-256 `288018d7654132e3c4a3951867767ba64ca903d71fdc80a97ea6415c7f10fcd5`。下载地址：<https://github.com/SX103057/111111111111111/actions/runs/47032360358/artifacts/15683264540>。未签名、未进行 iPad 实机验证，保留 7 天。
 - 在线 Steam 探测步骤为 non-blocking；Run overall success 仅代表 job 成功，不代表 STS2 Manifest 探测成功。
 - 下一步：优先在 iPad 安装并验证本次 IPA 的搜索、分页、详情、预览图、下载队列和文件导出；继续分析搜索词命中完整描述/分类的情况，避免仅凭 short_description 本地诊断误判 Steam 搜索结果。不要盲目重试已明确 AccessDenied 的 STS2 Manifest 请求，也不要绕过 Steam 授权。
+
+
+## 2026-12-03 — 搜索相关性诊断增强（待 CI 验证）
+
+- 重新核对分支 HEAD：`fc8c5aeb88f94ce9ac08f40ff3f1af2c28e2c6bc`；Run 194 对应代码 SHA 为 `91531449cd2e7242d9c090aef6c72a57d9ba14a8`，Run overall success，但在线探测仍需逐项读取日志。
+- 现有 Workshop SSR 解析只提供 `title`、`short_description`、`tags`；详情 API 的 `description` 才是完整描述。此前仅检查前三项，不能据此断言 Steam 搜索返回了无关内容。
+- 在线 STS2 Workshop 探测增加固定关键词 `baselib` 的只读诊断：取搜索前 10 条，批量调用公开 GetPublishedFileDetails，分别输出标题、短简介、标签、完整描述是否命中，以及完整描述是否存在和字符数。不会输出完整描述或认证材料。
+- 这项改动只增强 CI 诊断，不会在 App 每次搜索时额外请求 10 条详情，也不改变用户看到的搜索结果或 Steam 排序参数。
+- 排序元数据核验暂时保持原样：不同列表顺序不等于排序语义已验证；mostSubscribed 与 recentlyUpdated 仍须保留“未证实”状态。
+- STS2 匿名 Manifest Request Code 的 EResult=15 仍作为访问边界处理，不因本次搜索诊断改动而重试或绕过。
+- 下一步：等待本次代码提交的 CI，核对 query diagnostic 是否拿到详情 API 的完整描述；若完整描述也没有命中，则继续检查 Steam 的分类/过滤条件和 SSR queryKey，而不是本地过滤搜索结果。

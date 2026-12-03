@@ -1026,3 +1026,14 @@
 - The generic live CM test used AppID `646570` / PublishedFileID `3677098410` and successfully received a manifest request code. This is protocol evidence only; it does not establish STS2 access.
 - Artifact ID `15672914459`, SHA-256 `4fc1d18ae79bff21d16a280daab2072beaf904c46d66a98fd62b3be52145d54a`, unsigned IPA inside ZIP size 664331 bytes.
 - A separate non-blocking CI probe is being added for STS2 AppID `2868840` / PublishedFileID `3737335127`, fetching current public item details and requesting the manifest code with branch `public`.
+
+ 
+## 2026-12-03 — Run 169 STS2 authorization result and next step
+
+- Run 169 ID 47010445612, retry attempt 2, completed successfully; commit 8cdad325c96fecb3cb32020c711205c659bd9395.
+- Xcode iOS arm64 Release build, 31 smoke tests, local direct-download tests, Steam directory/PICS probes, generic anonymous CM authorization probe, STS2-specific probe step, IPA packaging and artifact upload all completed successfully.
+- Important distinction: the workflow succeeded, but the STS2 authorization probe itself reported EResult=15 (AccessDenied). The exact target tuple was AppID 2868840 / DepotID 2868840 / ManifestID 6635831939682559514 / branch public. Anonymous CM Logon and PICS AppInfo succeeded; Manifest Request Code was denied.
+- SteamDB lists STS2 workshopdepot=2868840; regular install depots are 2868841/2868842/2868843. Do not compare the UGC hcontent_file manifest with regular install-depot public manifests.
+- Explicit app_branch=public did not fix the denial. No evidence identifies the precise server-side reason. Do not continue blind protocol changes or bypass Steam access checks.
+- Latest unsigned IPA artifact ZIP SHA-256: 5017ed1da6d76d46afd1372dd1670cf0cbd17968074b366ec522e86671347c35; contained IPA SHA-256: 10a8a0cd9fd4857c7fce4705039b727b36075df2ed121299a9a688278ceff69a. The verified file is available at /mnt/data/WorkshopDownloader-Run47010445612-attempt2-unsigned.ipa; artifact expires 2026-12-10.
+- Next: add a specific user-facing AccessDenied explanation for ContentServerDirectory.GetManifestRequestCode#1 with EResult 15, test it, then shift effort back to product usability and a documented authorization limitation rather than repeated live retries.

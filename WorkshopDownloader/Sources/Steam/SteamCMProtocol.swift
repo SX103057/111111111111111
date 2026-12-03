@@ -44,6 +44,9 @@ enum SteamCMProtocolError: LocalizedError {
         case .anonymousLogonRejected(let result, let message):
             return Self.failureMessage("Steam anonymous CM logon was rejected", result, message)
         case .serviceMethodRejected(let method, let result, let message):
+            if method == "ContentServerDirectory.GetManifestRequestCode#1", result == 15 {
+                return "Steam 拒绝了该工坊内容的 Manifest 授权请求（AccessDenied）。当前匿名会话无法获得下载授权；同时请核对 AppID、DepotID、ManifestID 和分支是否匹配。该条目暂不可通过匿名 SteamPipe 下载。"
+            }
             return Self.failureMessage("Steam service method \(method) was rejected", result, message)
         case .requestTimedOut:
             return "Steam CM did not return a response before the request timed out."

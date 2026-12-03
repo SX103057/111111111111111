@@ -475,3 +475,20 @@ Steam 官方 Web API 将 `GetCollectionDetails` 作为单独接口列出，用�
 ## 13. Dedicated STS2 authorization probe
 
 The generic anonymous CM probe uses a separate public sample (AppID 646570) and must not be treated as proof that STS2 is anonymously authorized. A dedicated non-blocking CI probe now queries the public details for STS2 item `3737335127`, verifies that Steam reports a public, unbanned manifest-backed item, resolves its public `workshopdepot`, and requests a Manifest Request Code for branch `public`. It logs only public identifiers and the EResult; it never logs request codes, CDN tokens or depot keys. This separates a generic transport/protocol smoke test from the actual STS2 authorization result.
+
+ 
+## 14. Run 169 — STS2 anonymous authorization confirmed denied; user-facing error clarified (2026-12-03)
+
+GitHub Actions Run 169 (47010445612, retry attempt 2) completed successfully on commit 8cdad325c96fecb3cb32020c711205c659bd9395.
+
+- Xcode generic iOS arm64 Release build passed.
+- All 31 existing smoke tests passed before the new error-message test was added.
+- Direct-download progress/cancellation checks passed.
+- Steam directory, public PICS AppInfo and generic anonymous CM manifest probes completed successfully.
+- The dedicated STS2 probe again resolved AppID 2868840, DepotID 2868840, ManifestID 6635831939682559514, branch public; anonymous CM Logon succeeded, but ContentServerDirectory.GetManifestRequestCode#1 returned EResult=15 (AccessDenied).
+- The run packaged and uploaded an unsigned IPA. Artifact ZIP SHA-256: 5017ed1da6d76d46afd1372dd1670cf0cbd17968074b366ec522e86671347c35; contained IPA SHA-256: 10a8a0cd9fd4857c7fce4705039b727b36075df2ed121299a9a688278ceff69a. This artifact predates the error-message clarification below.
+- SteamDB current STS2 depot metadata lists workshopdepot=2868840, while regular platform depots are 2868841/2868842/2868843. This supports the resolved Workshop depot mapping; it does not prove anonymous authorization for an individual Workshop manifest. Reference: https://steamdb.info/app/2868840/depots/
+- The item's hcontent_file is the UGC manifest identifier. Do not compare it directly with public game-install manifest IDs for depots 2868841–2868843; those are different depots/content.
+- Explicit app_branch=public did not change the STS2 result. The current evidence establishes that the anonymous session is denied; it does not reveal whether Steam's server-side cause is ownership/entitlement or another access check. Do not keep changing protocol fields without new evidence, and do not attempt to bypass the denial.
+
+The app now maps this exact service-method/EResult combination to a clear Chinese error message: Steam denied the Workshop manifest authorization for the anonymous session; the user should verify the public identifiers/branch, and the item cannot currently be downloaded through anonymous SteamPipe. Other service-method errors retain their generic diagnostics. A smoke test covers this mapping.

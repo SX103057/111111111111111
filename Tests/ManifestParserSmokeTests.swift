@@ -29,12 +29,13 @@ enum ManifestParserSmokeTests {
         try testCDNAuthQueryPreserved()
         try testSteamCMPacketRoundTripAndAnonymousFields()
         try testSteamDepotKeyRequestPacket()
+        try testManifestAccessDeniedMessage()
         try testSteamCMRejectsMalformedInput()
         try testSteamCMMultiExpansion()
         try testManifestZIPStoredAndDeflated()
         try testManifestZIPRejectsCorruptCRC()
         try testManifestZIPRejectsMultipleEntries()
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection, CDN/CM protocol and ZIP: 31 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection, CDN/CM protocol and ZIP: 32 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -2239,6 +2240,26 @@ enum ManifestParserSmokeTests {
         let fields = try SteamProtobufMessage.decode(packet.body)
         precondition(SteamProtobufMessage.firstVarint(1, in: fields) == 646571)
         precondition(SteamProtobufMessage.firstVarint(2, in: fields) == 646570)
+    }
+
+    private static func testManifestAccessDeniedMessage() throws {
+        let error = SteamCMProtocolError.serviceMethodRejected(
+            "ContentServerDirectory.GetManifestRequestCode#1",
+            15,
+            nil
+        )
+        let message = error.localizedDescription
+        precondition(message.contains("AccessDenied"))
+        precondition(message.contains("匿名会话"))
+        precondition(message.contains("AppID、DepotID、ManifestID"))
+        precondition(message.contains("暂不可通过匿名 SteamPipe 下载"))
+
+        let otherError = SteamCMProtocolError.serviceMethodRejected(
+            "SomeOtherMethod",
+            15,
+            nil
+        )
+        precondition(otherError.localizedDescription.contains("SomeOtherMethod"))
     }
 
     private static func testSteamCMRejectsMalformedInput() throws {

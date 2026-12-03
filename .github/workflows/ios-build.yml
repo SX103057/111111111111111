@@ -126,6 +126,13 @@ jobs:
         run: |
           "$RUNNER_TEMP/manifest-parser-tests" --live-sts2-manifest-authorization-probe
 
+      - name: Probe public STS2 Steam Workshop browse (non-blocking)
+        continue-on-error: true
+        timeout-minutes: 1
+        run: |
+          set -o pipefail
+          xcrun swift "$RUNNER_TEMP/ManifestParserSmokeTests" --live-sts2-workshop-browse-probe
+
       - name: Package unsigned IPA
         run: |
           set -euo pipefail

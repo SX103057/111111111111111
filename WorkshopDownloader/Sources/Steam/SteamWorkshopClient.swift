@@ -280,7 +280,7 @@ enum SteamWorkshopClientError: LocalizedError {
 
 enum SteamWorkshopBrowseParser {
     static func parse(_ html: String, appID: String, fallbackPage: Int) -> SteamWorkshopBrowsePage {
-        if let ssr = parseSSR(html, fallbackPage: fallbackPage) {
+        if let ssr = parseSSR(html, appID: appID, fallbackPage: fallbackPage) {
             return ssr
         }
         let blockPattern = #"<div\b[^>]*class="workshopItem"[^>]*>(.*?<div class="workshopItemAuthorName ellipsis">.*?</div>.*?)</div>"#
@@ -306,7 +306,7 @@ enum SteamWorkshopBrowseParser {
         return SteamWorkshopBrowsePage(items: items, page: fallbackPage, hasNextPage: next)
     }
 
-    private static func parseSSR(_ html: String, fallbackPage: Int) -> SteamWorkshopBrowsePage? {
+    private static func parseSSR(_ html: String, appID: String, fallbackPage: Int) -> SteamWorkshopBrowsePage? {
         let scriptPattern = #"<script\b[^>]*id="valve-ssr-data"[^>]*>(.*?)</script>"#
         guard let raw = firstCapture(scriptPattern, in: html),
               let data = raw.data(using: .utf8),
@@ -349,7 +349,8 @@ enum SteamWorkshopBrowseParser {
                   let id = string(item["publishedfileid"]),
                   UInt64(id) != nil,
                   let itemAppID = string(item["consumer_appid"]),
-                  UInt32(itemAppID) != nil else { return nil }
+                  UInt32(itemAppID) != nil,
+                  itemAppID == appID else { return nil }
             let creator = string(item["creator"]) ?? ""
             let preview = string(item["preview_url"])
             return SteamWorkshopBrowseItem(
@@ -399,7 +400,21 @@ enum SteamWorkshopBrowseParser {
         for (entity, replacement) in [("&nbsp;", " "), ("&amp;", "&"), ("&quot;", "\""), ("&#39;", "'"), ("&lt;", "<"), ("&gt;", ">")] {
             decoded = decoded.replacingOccurrences(of: entity, with: replacement)
         }
-        decoded = decoded.replacingOccurrences(of: #"&#(\d+);"#, with: "", options: .regularExpression)
+        if let regex = try? NSRegularExpression(pattern: #"&#(x[0-9A-Fa-f]+|\d+);"#) {
+            let matches = regex.matches(in: decoded, range: NSRange(decoded.startIndex..., in: decoded))
+            for match in matches.reversed() {
+                guard match.numberOfRanges > 1,
+                      let tokenRange = Range(match.range(at: 1), in: decoded),
+                      let fullRange = Range(match.range, in: decoded) else { continue }
+                let token = String(decoded[tokenRange])
+                let value = token.hasPrefix("x")
+                    ? Int(token.dropFirst(), radix: 16)
+                    : Int(token)
+                if let value, let scalar = UnicodeScalar(value) {
+                    decoded.replaceSubrange(fullRange, with: String(scalar))
+                }
+            }
+        }
         return decoded.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

@@ -505,3 +505,12 @@ Added an initial in-app public Workshop browser using Steam Community's public `
 - Requests go directly to Steam Community over HTTPS. No third-party proxy, credential relay, or Steam login is introduced.
 - Parser smoke tests cover legacy HTML and Valve SSR. Search failures are shown in the UI and logged locally; manual URL/ID lookup remains available as fallback.
 - This is an initial browse implementation, not a guarantee that Steam's undocumented HTML structure will remain stable. It should be tested on the iPad against the live STS2 page.
+
+ 
+## 16. Live public browse probe and parser hardening (2026-12-03)
+
+- Added a non-blocking GitHub Actions live probe against the public STS2 Steam Community Workshop browse page.
+- The probe reports parsed item count, pagination state, and only public PublishedFileIDs plus title byte counts; it does not log descriptions, credentials, or download tokens.
+- The SSR parser now filters returned records to the requested AppID.
+- HTML entity decoding now handles decimal and hexadecimal numeric entities instead of silently deleting them.
+- The probe is diagnostic only. A successful browse does not imply SteamPipe manifest authorization; the STS2 EResult=15 result remains separate.

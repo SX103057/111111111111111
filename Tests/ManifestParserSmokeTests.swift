@@ -49,6 +49,9 @@ enum ManifestParserSmokeTests {
         if CommandLine.arguments.contains("--live-sts2-manifest-authorization-probe") {
             try await runLiveSTS2ManifestAuthorizationProbe()
         }
+        if CommandLine.arguments.contains("--live-sts2-workshop-browse-probe") {
+            try await runLiveSTS2WorkshopBrowseProbe()
+        }
         if CommandLine.arguments.contains("--live-pics-appinfo-probe") {
             try await runLivePICSAppInfoProbe()
         }
@@ -2013,6 +2016,22 @@ enum ManifestParserSmokeTests {
         }
     }
 
+
+
+    private static func runLiveSTS2WorkshopBrowseProbe() async throws {
+        let page = try await SteamWorkshopClient().searchWorkshop(
+            appID: "2868840",
+            query: "",
+            page: 1
+        )
+        print("LIVE STS2 Workshop browse: page=\\(page.page), items=\\(page.items.count), hasNextPage=\\(page.hasNextPage).")
+        for item in page.items.prefix(5) {
+            print("LIVE STS2 Workshop item: PublishedFileID=\\(item.publishedFileID), titleBytes=\\(item.title.utf8.count), preview=\\(item.previewURL != nil).")
+        }
+        guard !page.items.isEmpty else {
+            throw SteamWorkshopClientError.invalidResponse
+        }
+    }
 
     private static func runLiveSTS2ManifestAuthorizationProbe() async throws {
         let appID: UInt32 = 2868840

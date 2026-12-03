@@ -1048,3 +1048,11 @@
 - No Steam credentials or third-party proxy are used. Manual URL/PublishedFileID entry remains as fallback.
 - Added two parser smoke tests; expected suite count is now 34.
 - Next: wait for CI; then live-test the STS2 browse page on iPad. Do not claim live browsing works until the actual response is verified. Keep SteamPipe AccessDenied separate from browse success.
+
+ 
+## 2026-12-03 — Live STS2 browse verification added
+
+- Added optional flag --live-sts2-workshop-browse-probe and a non-blocking CI step for the public Steam Community browse route.
+- SSR results are filtered to the requested AppID; numeric HTML entities are decoded correctly.
+- CI output is limited to count, pagination state, PublishedFileID and title byte count. No credential-bearing URLs or user data are logged.
+- Next: check CI live probe. If Steam blocks GitHub's network or changes markup, the result is diagnostic only; verify on the iPad before claiming live browsing works.

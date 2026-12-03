@@ -952,6 +952,14 @@ struct ContentView: View {
                 preferredSummary: preferredSummary
             )
             SteamDiagnosticLog.shared.append("Lookup: Steam returned item details successfully.")
+            if let details = itemDetails {
+                let requestedAppID = UInt32(details.appID)
+                let consumerAppID = details.consumerAppID
+                let manifestID = details.manifestID
+                SteamDiagnosticLog.shared.append(
+                    "Workshop UGC mapping: requestedAppID=\(details.appID), consumerAppID=\(consumerAppID.map(String.init) ?? "missing"), appIDMatchesConsumer=\(requestedAppID != nil && requestedAppID == consumerAppID), hcontentFilePresent=\(details.hcontentFile != nil), manifestIDValid=\(manifestID != nil), directFileURLAvailable=\(details.fileURL != nil)."
+                )
+            }
             if !isDownloading {
                 statusMessage = "查询成功。可直接下载，或加入等待队列。"
             }
@@ -978,7 +986,11 @@ struct ContentView: View {
             return
         }
 
-        SteamDiagnosticLog.shared.append("SteamPipe task: starting PublishedFileID=\(item.publishedFileID), consumerAppID=\(consumerAppID), manifestID=\(manifestID).")
+        let requestedAppID = UInt32(item.appID)
+        let appIDMatchesConsumer = requestedAppID != nil && requestedAppID == consumerAppID
+        SteamDiagnosticLog.shared.append(
+            "SteamPipe task: starting PublishedFileID=\(item.publishedFileID), requestedAppID=\(item.appID), consumerAppID=\(consumerAppID), appIDMatchesConsumer=\(appIDMatchesConsumer), manifestID=\(manifestID)."
+        )
         downloadProgress = WorkshopDownloadProgress(phase: .resolvingWorkshopDepot)
         downloadedURL = nil
         downloadedDepotURLs = []
@@ -986,8 +998,10 @@ struct ContentView: View {
             SteamDiagnosticLog.shared.append("SteamPipe task: resolving Workshop depot through public AppInfo.")
             let resolvedWorkshopDepotID = try await SteamCMAnonymousClient()
                 .requestWorkshopDepotID(appID: consumerAppID)
-            SteamDiagnosticLog.shared.append("SteamPipe task: Workshop depot resolution finished; resolved=\(resolvedWorkshopDepotID.map(String.init) ?? "consumer_app_id fallback").")
             let workshopDepotID = resolvedWorkshopDepotID ?? consumerAppID
+            SteamDiagnosticLog.shared.append(
+                "SteamPipe UGC request mapping: requestedAppID=\(item.appID), consumerAppID=\(consumerAppID), resolvedWorkshopDepotID=\(resolvedWorkshopDepotID.map(String.init) ?? "fallback"), effectiveDepotID=\(workshopDepotID), manifestID=\(manifestID), appIDMatchesConsumer=\(appIDMatchesConsumer), depotMatchesConsumer=\(workshopDepotID == consumerAppID)."
+            )
             if let resolvedWorkshopDepotID {
                 statusMessage = "Steam AppInfo 已确认 Workshop depot ID：\(resolvedWorkshopDepotID)。"
             } else {

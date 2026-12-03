@@ -385,7 +385,7 @@ enum SteamPICSPayloadParser {
             }
             let fields = try SteamProtobufMessage.decode(body)
             responsePending = SteamProtobufMessage.firstVarint(6, in: fields) == 1
-            if try SteamProtobufMessage.allVarints(3, in: fields).contains(UInt64(requestedPackageID)) {
+            if try SteamProtobufMessage.allVarints(4, in: fields).contains(UInt64(requestedPackageID)) {
                 unknownPackageID = true
             }
             for field in fields where field.number == 2 {

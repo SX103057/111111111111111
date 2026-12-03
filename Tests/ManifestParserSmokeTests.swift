@@ -823,6 +823,27 @@ enum ManifestParserSmokeTests {
         precondition(paidMetadata.freeToDownload == false)
         precondition(paidMetadata.workshopDepotID == nil)
 
+        let packageResponse = SteamProtobufMessage.fieldBytes(
+            2,
+            SteamProtobufMessage.fieldVarint(1, 17906)
+                + SteamProtobufMessage.fieldVarint(2, 123)
+                + SteamProtobufMessage.fieldBytes(5, Data("package-buffer".utf8))
+        )
+        let parsedPackage = try SteamPICSPayloadParser.packageInfo(
+            responseBodies: [packageResponse],
+            requestedPackageID: 17906
+        )
+        precondition(parsedPackage.packageInfoBuffer == Data("package-buffer".utf8))
+        precondition(!parsedPackage.missingToken)
+        precondition(!parsedPackage.unknownPackageID)
+
+        let unknownPackageResponse = SteamProtobufMessage.fieldVarint(4, 17906)
+        let parsedUnknownPackage = try SteamPICSPayloadParser.packageInfo(
+            responseBodies: [unknownPackageResponse],
+            requestedPackageID: 17906
+        )
+        precondition(parsedUnknownPackage.unknownPackageID)
+
         let anonymousPackage = """
         "packageinfo" {
             "appids" { "0" "646570" "1" "2868840" }

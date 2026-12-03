@@ -959,3 +959,5 @@
 
 
 - Follow-up commit `6bd0f3a3f731cc07d3714b367955665c58cbea13` adds explicit CM directory fetch/HTTP status/JSON decode/accepted-endpoint diagnostics. The previous Run 160 was cancelled by workflow concurrency after this final source change; the new code SHA is awaiting its own CI result. Current code head is `6bd0f3a3f731cc07d3714b367955665c58cbea13`.
+
+- Final follow-up commit `806d1050148cd9c6f8f2aee93754c10ada84bdff` adds PICS access-token lifecycle stage messages and explicit CM service-method send/response milestones. Secret token values and request bodies remain withheld. Run 161 was superseded by this commit; Run 162 / ID `47003626678` is queued for the latest source.

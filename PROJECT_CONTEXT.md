@@ -1072,3 +1072,19 @@
 - Artifact ID `15676496186`，ZIP SHA-256 `daaebfc3d274f0c2d5da828d89d8847131d1dc28c584588a31eddb0bd630ddb9`；内部 IPA SHA-256 `cb5db76775a7bfd9af5f040898574a92b31dd4d1f290f3940d2bec5515a83a6a`。已下载并通过 ZIP 完整性检查，未签名。
 - 发现并修正产品说明中的过期描述：发现页已支持关键词搜索，不再是“当前不支持关键词搜索”；设置页现区分“公开工坊浏览已接入、待 iPad 真机验证”与下载数据源状态。
 - 下一步：让用户在 iPad 上验证工坊搜索与预览图；继续完善空状态、搜索错误反馈、详情信息展示和批量导出体验。Steam 授权失败按服务端结果处理，不绕过。
+
+
+## 2026-12-03 — Workshop UX / network resilience follow-up
+
+- User feedback: workshop list ranking/order feels inconsistent; tapping “查看” puts details at the bottom rather than opening a detail page; pagination appends to the list; requests time out on mainland China networks.
+- Changes on `feat/pics-workshop-depot-integrated`:
+  - `ContentView.swift`: Workshop item details now open in a dedicated sheet; pagination now has Previous/Next and replaces the current page instead of appending; empty page feedback clarified.
+  - `SteamWorkshopClient.swift`: stable first-occurrence deduplication for both SSR and legacy parsers; Steam response order is retained without client-side re-sort.
+  - Steam browse and details requests now use 30-second request timeout and one retry after 2 seconds for transient timeout/DNS/connection errors. Error messages distinguish timeout from network unavailability.
+  - `Tests/ManifestParserSmokeTests.swift`: SSR fixture now contains a duplicate and a second item; asserts duplicates are removed while the original order is preserved.
+- Commits: `dee730483019754444c4a8b2a2f6c8426a3c1b47` (detail sheet/pagination), `df17e53094e6f71bc144ed850e1f40a22227dea5` (browse retries), `98358b03068fe2bd59c923da174dd8b707b8ba64` (stable order/dedup), `0beef3ee88707804687ffcfaa95a7a15cbdb19a9` (parser regression test), `a55c738ff2e7b80385c37b3d8c0ae7f578747da9` (details retries).
+- Run 180 `47020129996` and Run 181 `47020583034` both completed successfully. Latest Run 181 passed Release build, 34 smoke tests, direct-download progress/cancel tests, live Steam directory/PICS/anonymous CM probes, STS2 manifest probe step, public STS2 Workshop browse probe, and IPA packaging.
+- Latest live browse result: STS2 AppID `2868840`, page 1, 30 items, hasNextPage=true. First five records had PublishedFileID, nonempty titles and preview markers.
+- STS2 manifest request remains denied with EResult 15 (AccessDenied); no authorization bypass is implemented.
+- Latest artifact ID `15679580422`, ZIP SHA-256 `8f9459efb7dce131c99de65e05c8e4dc38b4800c35dbeb9570041d81c2673057`, inner IPA SHA-256 `0e8c5163445c7e6d61094d6755f36d57cc05343ae7fa065d6cecef7a027d1c0a`; both ZIP and IPA integrity checks passed. Unsigned, expires 2026-12-10.
+- Remaining unknowns: actual iPad navigation behavior, Steam's server-side result ordering versus parser order, preview CDN reachability, and mainland China direct connectivity. A 30-second timeout + one retry improves resilience but cannot overcome an unreachable Steam endpoint. Do not claim these issues are fixed on-device until the user tests the new IPA.

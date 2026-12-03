@@ -89,3 +89,16 @@ Steam 的合集（Collection）用于组织多个 Workshop 条目；合集成员
 - 该结果证明 GitHub Actions runner 上公开页面请求与解析器工作；尚未证明用户 iPad 或国内网络可访问，也不证明这些条目可通过 SteamPipe 匿名下载。
 - 同一 Run 的 STS2 Manifest Request Code probe 仍返回 `EResult=15 (AccessDenied)`；浏览成功与下载授权失败是两个独立结果。
 - 未签名 IPA artifact ID `15676496186`，下载 ZIP SHA-256 `daaebfc3d274f0c2d5da828d89d8847131d1dc28c584588a31eddb0bd630ddb9`，内部 IPA SHA-256 `cb5db76775a7bfd9af5f040898574a92b31dd4d1f290f3940d2bec5515a83a6a`；已检查 ZIP 完整性。Artifact 到期时间 `2026-12-10`。
+
+
+## 10. 列表导航、排序和网络容错（2026-12-03）
+
+- 发现列表“查看”现在使用独立条目详情 sheet；详情不再插入发现列表底部。
+- 分页改为上一页/下一页，切页时替换当前 30 条结果，不再把所有页累加到同一列表。
+- SSR/legacy 解析器按 Steam 响应顺序保留结果，并稳定去重 PublishedFileID；不在客户端按名称或 ID 二次排序。当前排序仍为 Steam 趋势排序（近 7 天），排序异常需通过真机日志核对 Steam 原始响应顺序。
+- Steam Workshop 浏览和公开条目详情请求使用 30 秒超时，并对超时、DNS 失败、连接失败、网络中断等临时错误最多重试一次；重试等待 2 秒。若大陆网络无法连接 Steam Community/API，有限重试不能替代可用网络路径。
+- 错误提示明确区分超时和网络不可达；不引入第三方凭证中转。
+- Run `47020129996`（commit `0beef3ee88707804687ffcfaa95a7a15cbdb19a9`）完成成功：iOS Release build、34 项 smoke tests、下载进度/取消测试、在线探测、unsigned IPA packaging 全部通过。
+- Run `47020583034`（commit `a55c738ff2e7b80385c37b3d8c0ae7f578747da9`）完成成功：相同测试通过；Live STS2 browse 解析 30 条且有下一页；STS2 Manifest Request Code 仍返回 EResult=15 AccessDenied。
+- 最新 artifact ID `15679580422`，ZIP SHA-256 `8f9459efb7dce131c99de65e05c8e4dc38b4800c35dbeb9570041d81c2673057`；内部 IPA SHA-256 `0e8c5163445c7e6d61094d6755f36d57cc05343ae7fa065d6cecef7a027d1c0a`。ZIP 与 IPA 均通过完整性检查。未签名，Artifact 到期时间 `2026-12-10`。
+- 验收边界：GitHub runner 成功不能替代 iPad 真机和中国大陆网络验证。下一步重点是让用户在目标网络测试列表顺序、分页、详情 sheet、预览图和超时日志。

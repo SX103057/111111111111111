@@ -2035,7 +2035,7 @@ enum ManifestParserSmokeTests {
                 )
                 let ids = page.items.prefix(10).map(\.publishedFileID)
                 fingerprints[sort.rawValue] = ids
-                print("LIVE STS2 Workshop sort=\(sort.rawValue), browseSort=\(sort.browseSort), days=\(sort.days ?? "all"), page=\(page.page), items=\(page.items.count), hasNextPage=\(page.hasNextPage), firstIDs=\(ids.joined(separator: "," )).")
+                print("LIVE STS2 Workshop sort=\(sort.rawValue), browseSort=\(sort.browseSort), days=\(sort.days ?? "all"), page=\(page.page), items=\(page.items.count), hasNextPage=\(page.hasNextPage), firstIDs=\(ids.joined(separator: ",")).")
             } catch {
                 print("LIVE STS2 Workshop sort probe failed: sort=\(sort.rawValue), error=\(error.localizedDescription)")
             }
@@ -2046,6 +2046,56 @@ enum ManifestParserSmokeTests {
         }
         let distinctOrders = Set(fingerprints.values.map { $0.joined(separator: ",") }).count
         print("LIVE STS2 Workshop sort comparison: successfulSorts=\(fingerprints.count)/\(SteamWorkshopBrowseSort.allCases.count), distinctTop10Orders=\(distinctOrders).")
+
+        let allIDs = Array(Set(fingerprints.values.flatMap { $0 }))
+        guard !allIDs.isEmpty else { return }
+        let endpoint = URL(string: "https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/")!
+        var form = URLComponents()
+        form.queryItems = [URLQueryItem(name: "itemcount", value: String(allIDs.count))]
+        form.queryItems?.append(contentsOf: allIDs.enumerated().map {
+            URLQueryItem(name: "publishedfileids[\($0.offset)]", value: $0.element)
+        })
+        form.queryItems?.append(URLQueryItem(name: "appid", value: "2868840"))
+        guard let body = form.percentEncodedQuery?.data(using: .utf8) else { return }
+        var request = URLRequest(url: endpoint, timeoutInterval: 30)
+        request.httpMethod = "POST"
+        request.httpBody = body
+        request.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("WorkshopDownloader-iOS/0.1", forHTTPHeaderField: "User-Agent")
+
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                  let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let responseObject = root["response"] as? [String: Any],
+                  let details = responseObject["publishedfiledetails"] as? [[String: Any]] else {
+                print("LIVE STS2 Workshop sort metadata probe failed: invalid HTTP response or JSON")
+                return
+            }
+            var metrics: [String: [String: Int]] = [:]
+            for item in details {
+                guard let id = stringValue(item["publishedfileid"]) else { continue }
+                var values: [String: Int] = [:]
+                for key in ["subscriptions", "time_created", "time_updated"] {
+                    if let value = integerValue(item[key]) { values[key] = value }
+                }
+                metrics[id] = values
+            }
+            for (sortName, metricName) in [
+                (SteamWorkshopBrowseSort.mostSubscribed.rawValue, "subscriptions"),
+                (SteamWorkshopBrowseSort.recentlyUpdated.rawValue, "time_updated"),
+                (SteamWorkshopBrowseSort.mostRecent.rawValue, "time_created")
+            ] {
+                guard let ids = fingerprints[sortName], ids.count > 1 else { continue }
+                let values = ids.compactMap { metrics[$0]?[metricName] }
+                let isDescending = values.count == ids.count &&
+                    zip(values, values.dropFirst()).allSatisfy { $0 >= $1 }
+                print("LIVE STS2 Workshop sort metric: sort=\(sortName), field=\(metricName), metadataCount=\(values.count)/\(ids.count), descending=\(isDescending), values=\(values.map(String.init).joined(separator: "," )).")
+            }
+        } catch {
+            print("LIVE STS2 Workshop sort metadata probe failed: \(error.localizedDescription)")
+        }
     }
 
     private static func runLiveSTS2ManifestAuthorizationProbe() async throws {

@@ -555,7 +555,7 @@ enum SteamWorkshopBrowseParser {
     }
 
     static func localizedPageDescription(from html: String) -> String? {
-        let openingPattern = #"(?is)<div\b(?=[^>]*\bclass\\s*=\\s*["'][^"']*\bworkshopItemDescription\b)[^>]*>"#
+        let openingPattern = #"(?is)<div\b(?=[^>]*\bclass\s*=\s*["'][^"']*\bworkshopItemDescription\b)[^>]*>"#
         guard let openingRegex = try? NSRegularExpression(pattern: openingPattern),
               let opening = openingRegex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
               let openingRange = Range(opening.range, in: html) else {

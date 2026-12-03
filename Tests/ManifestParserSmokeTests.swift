@@ -606,10 +606,13 @@ enum ManifestParserSmokeTests {
         precondition(!afterFailedRemoval.contains(where: { $0.id == errorRecord.id }), "failed task removal did not persist")
         do {
             _ = try store.remove(id: completed.id)
-            preconditionFailure("completed task was allowed to be deleted")
+            preconditionFailure("completed task was allowed to be deleted through the failed-task removal path")
         } catch DownloadTaskStoreError.invalidTransition {
-            // Expected: completed history is not removed through the task-delete action.
+            // Expected: completed history uses its dedicated deletion path.
         }
+        let afterCompletedRemoval = try store.removeCompleted(id: completed.id)
+        precondition(!afterCompletedRemoval.contains(where: { $0.id == completed.id }), "completed task record remained after its history was deleted")
+        precondition(try store.load().allSatisfy({ $0.id != completed.id }), "completed task deletion was not persisted")
         let refreshedText = try String(contentsOf: persistedURL, encoding: .utf8)
         precondition(!refreshedText.contains("cdn.example") && !refreshedText.contains("secret"), "task error text leaked a URL or token")
 

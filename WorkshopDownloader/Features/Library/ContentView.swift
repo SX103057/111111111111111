@@ -622,6 +622,35 @@ struct ContentView: View {
         do {
             downloadTasks = try taskStore.recoverAfterRelaunch()
             taskStoreError = nil
+            reconcileCompletedTasksWithHistory()
+        } catch {
+            taskStoreError = error.localizedDescription
+        }
+    }
+
+    /// Completed history is the source of truth for completed-download status.
+    /// This also cleans orphaned records left by older app versions after history deletion.
+    private func reconcileCompletedTasksWithHistory() {
+        guard historyLoadError == nil else { return }
+        let historyKeys = Set(downloadHistory.compactMap { entry -> String? in
+            guard let appID = entry.appID, let publishedFileID = entry.publishedFileID else {
+                return nil
+            }
+            return "\(appID):\(publishedFileID)"
+        })
+        let orphaned = downloadTasks.filter { record in
+            guard record.status == .completed,
+                  let appID = record.appID,
+                  let publishedFileID = record.publishedFileID else {
+                return false
+            }
+            return !historyKeys.contains("\(appID):\(publishedFileID)")
+        }
+        do {
+            for record in orphaned {
+                downloadTasks = try taskStore.removeCompleted(id: record.id)
+            }
+            taskStoreError = nil
         } catch {
             taskStoreError = error.localizedDescription
         }
@@ -842,6 +871,7 @@ struct ContentView: View {
                 documentsDirectory: documentsDirectory
             )
             historyLoadError = nil
+            reconcileCompletedTasksWithHistory()
             statusMessage = "已删除本地文件和下载记录：\(entry.title)"
         } catch {
             historyLoadError = error.localizedDescription

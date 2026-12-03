@@ -270,6 +270,22 @@ struct DownloadTaskStore {
         return Self.sorted(records)
     }
 
+    /// Remove a completed task record after its corresponding completed-download history is deleted.
+    /// Active and non-completed records cannot be removed through this path.
+    @discardableResult
+    func removeCompleted(id: UUID) throws -> [DownloadTaskRecord] {
+        var records = try load()
+        guard let index = records.firstIndex(where: { $0.id == id }) else {
+            throw DownloadTaskStoreError.taskNotFound
+        }
+        guard records[index].status == .completed else {
+            throw DownloadTaskStoreError.invalidTransition
+        }
+        records.remove(at: index)
+        try save(records)
+        return Self.sorted(records)
+    }
+
     /// This release does not replay work automatically; queued/running entries become interrupted on launch.
     func recoverAfterRelaunch(at date: Date = Date()) throws -> [DownloadTaskRecord] {
         var records = try load()

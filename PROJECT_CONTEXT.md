@@ -1343,3 +1343,17 @@
 - Missing metric fields remain nil, preserving compatibility with legacy HTML results and partial SSR records. No client-side reordering is performed; Steam's server result order remains authoritative.
 - Added parser smoke assertions for numeric metric extraction and missing-field behavior.
 - Validation required: CI build and smoke tests. Counts are informational only and do not imply a new server-side sort option.
+
+
+## 2026-12-03 — Run 209: Workshop metrics display
+
+- Current branch HEAD: `d01a33902474f84658437ee43b98f7f9fac02d32`; commit message: `feat: show Steam Workshop popularity metrics`.
+- Actions Run 209: `47056767866`, result success. Xcode iOS Release build succeeded; **41 smoke tests passed**; local HTTP progress/cancellation checks passed; Steam online probe steps completed; unsigned IPA packaging/upload succeeded.
+- Run 209 artifact: `15694049398`, 743,980 bytes; artifact ZIP SHA-256 `49f88598c8159ae945ea274cb449e0655b2372a0924c07927f734f12534625c6`; link <https://github.com/SX103057/111111111111111/actions/runs/47056767866/artifacts/15694049398>. Unsigned; not installed or tested on a physical iPad.
+- Added optional SSR metrics to browse rows: `lifetime_subscriptions` displayed as 累计订阅, `lifetime_favorited` as 累计收藏, and `views` as 浏览. Missing fields remain nil; no fallback zero is invented. No client-side reordering is performed.
+- Live STS2 Workshop browse probe returned 30 items and `hasNextPage=true` for all five configured sorts: trending 7 days, trending 30 days, most subscribed, recently updated, and most recent. Each produced a distinct top-ten order.
+- The 30-item `mostSubscribed` SSR snapshot was strictly descending by `lifetime_subscriptions`; the same list was not monotonic by `subscriptions` or `lifetime_favorited`. This supports using `lifetime_subscriptions` as the display metric, but does not establish a download-count field or new sort option.
+- `recentlyUpdated` SSR `time_updated` values still contain local inversions; do not client-sort or claim the timestamp field fully explains the server ordering.
+- STS2 PICS AppInfo successfully resolved `workshopdepot=2868840`; anonymous CM LogonResponse was accepted. The subsequent `ContentServerDirectory.GetManifestRequestCode#1` was rejected with `EResult=15 (AccessDenied)`. No STS2 manifest/chunks were obtained. This remains an access-control boundary, not a reason to retry with other users' credentials or bypass it.
+- Public query diagnostic for `baselib` returned 30 items; in the first ten inspected details, full descriptions matched the query while titles/tags often did not. Preserve full-description-aware search semantics; do not replace with title-only filtering.
+- Run 209 confirms build/tests and the listed online probe observations only. It does not verify UI rendering, IPA signing, iPad installation, or STS2 UGC download.

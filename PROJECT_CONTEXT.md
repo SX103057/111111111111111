@@ -1404,3 +1404,13 @@
 - Fix committed as `a66e77dc87b918cdbfd1bb94901c51fa2d2d387e` (`fix: remove empty folders after deleting downloads`). After deleting the recorded files, the history store now walks their parent directories deepest-first under Documents/Downloads and removes only real empty directories. It does not remove the shared Downloads root, follow symlinks, or recursively delete untracked content. Non-empty directories are preserved.
 - Smoke tests now cover nested empty folder cleanup, preservation of the shared Downloads root and an unrelated Steam folder, and preservation of untracked files in a non-empty directory.
 - At the time of this note, Run 221 (`47085009775`) for the fix commit was queued; do not call the change CI-verified until that run reports success.
+
+## 2026-12-03 — Run 221/222：空目录清理验证
+
+- Run 221（Actions ID `47085009775`）失败原因已确认：iOS Release build 成功，失败发生在 smoke test 的旧路径断言。测试 fixture 已改为嵌套路径 `Downloads/CatStation/Assets/Icons/cat-mod.zip`，但一处断言仍期待旧路径 `Downloads/CatStation/cat-mod.zip`；这不是空目录清理实现的运行失败。
+- 在提交 `aced776abd8e096e83baae3b43eead204363144f`（`test: update nested download history path expectation`）中修正该断言。
+- Run 222（Actions ID `47086600621`，HEAD `aced776abd8e096e83baae3b43eead204363144f`）结果 `success`。generic iOS Release build、Steam depot manifest parser smoke tests、direct-download progress/cancellation tests、Steam 在线探测步骤、unsigned IPA package/upload 全部完成成功。
+- Run 222 unsigned IPA artifact：ID `15709586134`，名称 `WorkshopDownloader-unsigned-IPA`，artifact ZIP 780,460 bytes，SHA-256 `86efa68e3d1ab7fc3161113436f12ceed33fe30f4c5310937ad95c0e4f1c9fd7`；链接 <https://github.com/SX103057/111111111111111/actions/runs/47086600621/artifacts/15709586134>；到期时间 2026-12-10 10:31:21 UTC。该 IPA 未签名。
+- CI 已验证空目录清理相关 smoke tests：深层空目录会被清理，共享 Downloads 根目录和无关 Steam 目录保留；含未记录文件的非空目录不会被误删。
+- **仍待 iPad 实机验收**：安装并测试删除已完成下载后，条目专属空目录及多层子目录是否实际消失；同时确认非空目录/其他下载内容不受影响。CI 通过不等于 iPad 实测通过。
+- PR #2 仍为 Draft/Open，未合并。

@@ -107,11 +107,11 @@ struct SteamWorkshopClient {
         }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
-        request.timeoutInterval = 45
+        request.timeoutInterval = 30
         request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
         request.setValue("Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
         SteamDiagnosticLog.shared.append("Workshop browse: requesting AppID=\(normalizedAppID), page=\(page), queryLength=\(query.utf8.count).")
-        let (data, response) = try await browseResponseWithRetry(request)
+        let (data, response) = try await responseWithRetry(request)
         guard let http = response as? HTTPURLResponse else {
             throw SteamWorkshopClientError.invalidResponse
         }
@@ -124,8 +124,8 @@ struct SteamWorkshopClient {
         return result
     }
 
-    private func browseResponseWithRetry(_ request: URLRequest) async throws -> (Data, URLResponse) {
-        let retryDelays: [UInt64] = [1, 3]
+    private func responseWithRetry(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        let retryDelays: [UInt64] = [2]
         var attempt = 0
         while true {
             do {
@@ -147,7 +147,7 @@ struct SteamWorkshopClient {
                 }
                 let delay = retryDelays[attempt]
                 attempt += 1
-                SteamDiagnosticLog.shared.append("Workshop browse: transient network error=\(error.code.rawValue), retry=\(attempt)/\(retryDelays.count), delay=\(delay)s.")
+                SteamDiagnosticLog.shared.append("Steam request: transient network error=\(error.code.rawValue), retry=\(attempt)/\(retryDelays.count), delay=\(delay)s.")
                 try await Task.sleep(nanoseconds: delay * 1_000_000_000)
             }
         }
@@ -177,17 +177,12 @@ struct SteamWorkshopClient {
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.httpBody = body
-        request.timeoutInterval = 25
+        request.timeoutInterval = 30
         request.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("WorkshopDownloader-iOS/0.1", forHTTPHeaderField: "User-Agent")
 
-        let (data, response) = try await SteamContentDirectoryClient.boundedResponse(
-            for: request,
-            using: session,
-            maximumBytes: maximumResponseBytes,
-            tooLarge: SteamWorkshopClientError.responseTooLarge
-        )
+        let (data, response) = try await responseWithRetry(request)
 
         guard let httpResponse = response as? HTTPURLResponse else {
             throw SteamWorkshopClientError.invalidResponse

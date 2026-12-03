@@ -52,3 +52,15 @@
 - 下一步诊断顺序：核对 STS2 的公开 AppInfo 中 Workshop depot / manifest branch 元数据与 item 的 `consumer_appid`、`hcontent_file` 映射；再检查是否存在可公开验证的同 AppID 授权样本。若仍无授权，保留明确的 AccessDenied 错误并评估合规替代来源，不尝试绕过 Steam 权限。
 - Run 226 unsigned IPA artifact：ID `15711016345`，大小 781,918 bytes，SHA-256 `a36f1dab7032d1da7dad90f22c9d2f8b62724c0d9d05b2d8e77f12e753137e03`；链接：<https://github.com/SX103057/111111111111111/actions/runs/47091445808/artifacts/15711016345>；到期 2026-12-10 11:01:08 UTC。未签名，尚未进行 iPad 真机安装测试。
 - PR #2 继续保持 Draft/Open，未合并。仓库 API 当前显示为 Public；如原本预期为私有，请用户自行核对可见性设置。
+
+
+## Run 227：扩大 STS2 匿名授权样本后的复测（2026-12-03 11:12 UTC）
+
+- 代码提交：`3d51b432327b5cfe3d97c3fa2e08b7d4e0e7d599`，只扩展在线诊断样本，不修改应用运行时代码。
+- Actions Run 227：<https://github.com/SX103057/111111111111111/actions/runs/47093211677>，HEAD 与上述提交一致，结果 **success**。
+- STS2 在线复测：六个公开条目 `3737335127`、`3747602295`、`3747501308`、`3850021476`、`3850018136`、`3849998962` 均成功解析 Manifest ID；匿名 CM LogonResponse 均被接受；六次 Manifest Request Code 均返回 `EResult=15 (AccessDenied)`。汇总：`requested=6, eligibleManifestItems=6, granted=0, accessDenied=6`。
+- 正向对照：同一 Run 中 `646570 / 3677098410` 再次成功完成匿名 Manifest 授权、32-byte Depot Key 获取、Depot 下载、Chunk 解码、文件组装及 SHA-1 校验。
+- 结论：失败稳定发生在 STS2 Manifest Request Code 授权阶段；当前证据排除了单个 item 异常、Manifest ID 缺失、匿名 CM 登录失败以及通用匿名下载链路整体不可用等解释。仍不能仅凭 EResult 15 确认 Steam 服务端具体拒绝规则，也不能将样本结果扩大为对所有 STS2 条目的绝对断言。
+- 下一步：停止盲目调整请求字段；对照检查公开 AppInfo 的 Workshop depot 定义、branch/manifest 元数据与 item 的 `consumer_appid`、`hcontent_file` 对应关系；寻找同 AppID 下可公开验证的授权正向样本。若服务端持续拒绝，保留准确错误并评估由作者/发行方提供的合法下载渠道，不尝试绕过 Steam 权限。
+- Run 227 unsigned IPA artifact：ID `15712922228`，ZIP 大小 781,917 bytes，SHA-256 `d86c29e9e9d549c6504c7b99a2ba3be702dab9c496d526225d5e73f9dae36ffa`；链接：<https://github.com/SX103057/111111111111111/actions/runs/47093211677/artifacts/15712922228>；到期 2026-12-10 11:12:42 UTC。未签名，尚未进行 iPad 真机安装测试。
+- PR #2 继续保持 Draft/Open，未合并。仓库 API 当前显示为 Public；如原本预期为私有，请用户自行核对可见性设置。

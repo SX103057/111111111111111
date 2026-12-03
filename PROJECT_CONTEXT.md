@@ -1257,3 +1257,13 @@
 - STS2 anonymous Manifest Request Code 仍返回 `EResult=15 (AccessDenied)`，未获取 manifest/chunks；不绕过 Steam 授权。
 - unsigned IPA artifact：ID `15685799652`，大小 737,669 bytes，artifact ZIP SHA-256 `484fecb052489e45528f13cfa7c1cac0860ba2450f243fa1666d9b32b15b8e0b`，下载地址：<https://github.com/SX103057/111111111111111/actions/runs/47037198349/artifacts/15685799652>。未签名、未进行 iPad 实机验证。
 - 下一步：扩展 SSR 探针，直接输出同一响应前十项的 `subscriptions`、`lifetime_subscriptions`、`lifetime_favorited`、`time_updated`、`time_created` 是否递减；以同一 SSR 快照为准，之后再决定是否需要调整排序参数。不要根据详情 API 的单独字段推断 Steam 页面内部排序字段。
+
+
+## 2026-12-03 — Run 201：同一 SSR 快照排序字段结果
+
+- Run 201：`47037913982`，提交 `735e128b60e0623e5d3db52afaa3dfba6758ac95`，job `144018669958`，overall success。Xcode 26.6 iOS Release 构建成功；39 项测试通过；本地 HTTP 下载进度/取消验证通过；五种 Workshop sort 均返回 30 项且有下一页；unsigned IPA 打包上传成功。
+- SSR 诊断首次直接拿到页面内部字段。mostSubscribed 前十的 `subscriptions` 并非递减（`1095365,898030,471335,325150,326420,313960,324575,278316,255245,221696`），但 `lifetime_subscriptions` 严格递减（`1315530,1067871,652604,462334,445961,416114,407231,360601,360233,350621`）。这强烈支持 Steam 页面排序使用累计订阅量，而不是当前 `subscriptions`。这是当前样本的强证据，不应外推所有 AppID。
+- 同一 SSR 快照中，recentlyUpdated 的 `time_updated` 前十为 `1796273161,1796273162,1796273090,1796272861,1796272845,1796272689,1796272642,1796272528,1796272270,1796272271`，出现两处局部逆序；因此不能称为严格按该字段降序。可能是秒级时间戳并列附近的索引/刷新时序，也可能实际排序指标不同，尚未证实。
+- mostSubscribed 的 `lifetime_favorited` 并非递减；recentlyUpdated 的 `time_created` 也并非递减。mostRecent 的 `time_created` 仍严格递减。
+- Run 201 artifact：ID `15686596264`，737,669 bytes，SHA-256 `68dedd5e00e04275b60ae4f1dad2aa7e8ed9a3fa55626e60d6be20c0e6b50c58`，链接 <https://github.com/SX103057/111111111111111/actions/runs/47037913982/artifacts/15686596264>。未签名、未实机验证。
+- 下一步：将同一 SSR 快照的排序单调性检查从前十扩展到全部 30 项，分别输出递减/递增判断与完整数值。若累计订阅量仍严格递减，可将 mostSubscribed 视为已获得字段级验证；recentlyUpdated 若仍有逆序，再单独研究其内部索引语义。正式 App 请求参数暂不变。

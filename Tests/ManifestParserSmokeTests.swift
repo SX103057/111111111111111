@@ -2110,13 +2110,15 @@ enum ManifestParserSmokeTests {
                     ? ["subscriptions", "lifetime_subscriptions", "lifetime_favorited"]
                     : ["time_updated", "time_created"]
                 for key in orderMetricKeys {
-                    let values = results.prefix(10).compactMap { entry -> Int? in
+                    let values = results.compactMap { entry -> Int? in
                         guard let item = entry as? [String: Any] else { return nil }
                         return integerValue(item[key])
                     }
-                    let descending = values.count == 10 &&
+                    let descending = values.count == results.count &&
                         zip(values, values.dropFirst()).allSatisfy { $0.0 >= $0.1 }
-                    print("LIVE STS2 Workshop SSR order check: sort=\(sort.rawValue), field=\(key), count=\(values.count)/10, descending=\(descending), values=\(values.map(String.init).joined(separator: "," )).")
+                    let ascending = values.count == results.count &&
+                        zip(values, values.dropFirst()).allSatisfy { $0.0 <= $0.1 }
+                    print("LIVE STS2 Workshop SSR order check: sort=\(sort.rawValue), field=\(key), count=\(values.count)/\(results.count), descending=\(descending), ascending=\(ascending), values=\(values.map(String.init).joined(separator: "," )).")
                 }
             } catch {
                 print("LIVE STS2 Workshop SSR fields failed: sort=\(sort.rawValue), error=\(error.localizedDescription)")

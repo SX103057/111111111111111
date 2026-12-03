@@ -153,7 +153,6 @@ struct SteamWorkshopClient {
             URLQueryItem(name: "l", value: "schinese"),
             URLQueryItem(name: "browsesort", value: sort.browseSort),
             URLQueryItem(name: "section", value: "readytouseitems"),
-            URLQueryItem(name: "actualsort", value: sort.browseSort),
             URLQueryItem(name: "p", value: String(page)),
             URLQueryItem(name: "numperpage", value: "30")
         ]

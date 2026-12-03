@@ -120,6 +120,57 @@ enum SteamAppInfoParser {
         )
     }
 
+    static func anonymousPackageAccess(
+        from buffer: Data,
+        appID: UInt32,
+        depotID: UInt32
+    ) throws -> (containsAppID: Bool, containsDepotID: Bool, appIDCount: Int, depotIDCount: Int) {
+        guard !buffer.isEmpty, buffer.count <= maximumPayloadBytes else {
+            throw SteamAppInfoParserError.payloadTooLarge
+        }
+        var payload = buffer
+        if payload.last == 0 { payload.removeLast() }
+        guard !payload.contains(0), !payload.isEmpty else {
+            throw SteamAppInfoParserError.embeddedNull
+        }
+        guard let text = String(data: payload, encoding: .utf8) else {
+            throw SteamAppInfoParserError.invalidUTF8
+        }
+        var parser = Parser(
+            text: text,
+            maximumTokens: maximumTokens,
+            maximumDepth: maximumDepth,
+            maximumTokenLength: maximumTokenLength
+        )
+        let root = try parser.parse()
+        let values: [String: Node]
+        if let wrapped = root["packageinfo"] {
+            guard case .object(let object) = wrapped else {
+                throw SteamAppInfoParserError.malformedKeyValues
+            }
+            values = object
+        } else {
+            values = root
+        }
+        func identifiers(_ key: String) throws -> Set<UInt32> {
+            guard let node = values[key] else { return [] }
+            guard case .object(let children) = node else {
+                throw SteamAppInfoParserError.malformedKeyValues
+            }
+            var result = Set<UInt32>()
+            for child in children.values {
+                guard case .scalar(let raw) = child, let id = UInt32(raw) else {
+                    throw SteamAppInfoParserError.malformedKeyValues
+                }
+                result.insert(id)
+            }
+            return result
+        }
+        let appIDs = try identifiers("appids")
+        let depotIDs = try identifiers("depotids")
+        return (appIDs.contains(appID), depotIDs.contains(depotID), appIDs.count, depotIDs.count)
+    }
+
     private struct Parser {
         private let characters: [Character]
         private let maximumTokens: Int

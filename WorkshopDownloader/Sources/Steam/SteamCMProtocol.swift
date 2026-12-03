@@ -291,6 +291,12 @@ struct SteamPICSProductInfoResult {
     let unknownAppID: Bool
 }
 
+struct SteamPICSPackageInfoResult {
+    let packageInfoBuffer: Data?
+    let missingToken: Bool
+    let unknownPackageID: Bool
+}
+
 struct SteamPICSAccessTokenResult {
     let token: UInt64?
     let denied: Bool
@@ -357,6 +363,53 @@ enum SteamPICSPayloadParser {
             appInfoBuffer: appInfoBuffer,
             missingToken: missingToken,
             unknownAppID: unknownAppID
+        )
+    }
+
+    static func packageInfo(
+        responseBodies: [Data],
+        requestedPackageID: UInt32
+    ) throws -> SteamPICSPackageInfoResult {
+        guard !responseBodies.isEmpty else {
+            throw SteamCMProtocolError.malformedProtobuf
+        }
+        var totalBytes = 0
+        var packageInfoBuffer: Data?
+        var missingToken = false
+        var unknownPackageID = false
+        var responsePending = false
+        for body in responseBodies {
+            totalBytes += body.count
+            guard totalBytes <= maximumAccumulatedResponseBytes else {
+                throw SteamCMProtocolError.packetTooLarge
+            }
+            let fields = try SteamProtobufMessage.decode(body)
+            responsePending = SteamProtobufMessage.firstVarint(6, in: fields) == 1
+            if try SteamProtobufMessage.allVarints(3, in: fields).contains(UInt64(requestedPackageID)) {
+                unknownPackageID = true
+            }
+            for field in fields where field.number == 2 {
+                guard case .bytes(let nestedBody) = field.value else { continue }
+                let packageFields = try SteamProtobufMessage.decode(nestedBody)
+                guard SteamProtobufMessage.firstVarint(1, in: packageFields) == UInt64(requestedPackageID) else {
+                    continue
+                }
+                missingToken = missingToken || SteamProtobufMessage.firstVarint(3, in: packageFields) == 1
+                if let buffer = SteamProtobufMessage.firstBytes(5, in: packageFields), !buffer.isEmpty {
+                    if let existing = packageInfoBuffer, existing != buffer {
+                        throw SteamCMProtocolError.malformedProtobuf
+                    }
+                    packageInfoBuffer = buffer
+                }
+            }
+        }
+        guard !responsePending else {
+            throw SteamCMProtocolError.serviceResponseTimedOut
+        }
+        return SteamPICSPackageInfoResult(
+            packageInfoBuffer: packageInfoBuffer,
+            missingToken: missingToken,
+            unknownPackageID: unknownPackageID
         )
     }
 
@@ -701,6 +754,12 @@ enum SteamCMMessageBuilder {
             targetJobName: methodName,
             body: body
         )
+    }
+
+    static func picsPackageInfoRequestBody(packageID: UInt32, accessToken: UInt64 = 0) -> Data {
+        let packageInfo = SteamProtobufMessage.fieldVarint(1, UInt64(packageID))
+            + SteamProtobufMessage.fieldVarint(2, accessToken)
+        return SteamProtobufMessage.fieldBytes(1, packageInfo)
     }
 
     static func picsProductInfoRequestBody(appID: UInt32, accessToken: UInt64) -> Data {

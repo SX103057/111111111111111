@@ -823,6 +823,22 @@ enum ManifestParserSmokeTests {
         precondition(paidMetadata.freeToDownload == false)
         precondition(paidMetadata.workshopDepotID == nil)
 
+        let anonymousPackage = """
+        "packageinfo" {
+            "appids" { "0" "646570" "1" "2868840" }
+            "depotids" { "0" "646570" "1" "2868840" }
+        }
+        """
+        let packageAccess = try SteamAppInfoParser.anonymousPackageAccess(
+            from: Data(anonymousPackage.utf8),
+            appID: 2868840,
+            depotID: 2868840
+        )
+        precondition(packageAccess.containsAppID)
+        precondition(packageAccess.containsDepotID)
+        precondition(packageAccess.appIDCount == 2)
+        precondition(packageAccess.depotIDCount == 2)
+
         let malformedFreeToDownload = """
         "appinfo" { "common" { "FreeToDownload" "sometimes" } }
         """

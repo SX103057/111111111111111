@@ -1184,3 +1184,11 @@
 - STS2 anonymous Manifest Request Code 仍返回 `EResult=15`。通用公开样本 `3677098410` 本次 CM anonymous logon 和 request-code 调用成功，但随后的 manifest 请求返回 HTTP 503；因此本次在线探测不构成该样本完整下载成功的新证据，既有端到端成功记录仍以之前实测记录为准。
 - Run 195 IPA artifact：ID `15685061207`，大小 `737771` bytes，SHA-256 `1a3bd30c3dbd6ca9a7ed1c3e27dd2e377537899c9b37ad25db1bfc30e0742487`，保留至 2026-12-10。未签名、未实机验证。
 - 下一步：继续查 Steam Workshop `totaluniquesubscribers` / `lastupdated` 的服务端排序语义，比较同一批 ID 的 browse 顺序和详情元数据，检查请求参数组合与缓存/快照时差；在获得证据前不改参数、不重排列表。
+
+## 2026-12-03 — Workshop sort parameter A/B probe（待 CI 验证）
+
+- 新增只读在线对照：对 `mostSubscribed` 与 `recentlyUpdated`，比较现有参数与额外加入 `browsefilter=trend` 后的前 10 个 PublishedFileID。
+- 两组请求保留相同的 `browsesort`、`actualsort`、AppID、section、分页参数；只改变是否包含 `browsefilter=trend`，记录列表是否相同。
+- 目的：验证新版 Workshop 页面常见的 `browsefilter=trend` 是否影响当前列表；在结果出来前不修改 App 正式请求参数。
+- 参考背景：Steam 官方 Workshop 更新说明列出 Most Subscribed、Last Updated、Most Recent 标签；Steam 社区曾有用户报告 Most Subscribed 排序与订阅数不一致。该报告是旁证，不足以单独证明当前 STS2 排序异常由 Steam 服务端造成。
+- 下一步：根据 A/B 结果判断是否继续测试其他参数组合；仍以实测为准。

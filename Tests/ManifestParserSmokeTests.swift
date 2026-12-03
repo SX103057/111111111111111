@@ -2118,46 +2118,62 @@ enum ManifestParserSmokeTests {
             print("LIVE STS2 Workshop sort metadata probe failed: \(error.localizedDescription)")
         }
 
-        // Compare the existing legacy parameter set with the newer
-        // browsefilter=trend + actualsort combination seen on Steam Workshop pages.
+        // Probe individual Workshop browse parameter roles. Keep the current
+        // request as the baseline and change one parameter at a time.
         for sort in [SteamWorkshopBrowseSort.mostSubscribed, .recentlyUpdated] {
-            do {
-                var variantURL = URLComponents(string: "https://steamcommunity.com/workshop/browse/")!
-                variantURL.queryItems = [
-                    URLQueryItem(name: "appid", value: "2868840"),
-                    URLQueryItem(name: "searchtext", value: ""),
-                    URLQueryItem(name: "childpublishedfileid", value: "0"),
-                    URLQueryItem(name: "l", value: "schinese"),
-                    URLQueryItem(name: "browsefilter", value: "trend"),
-                    URLQueryItem(name: "browsesort", value: sort.browseSort),
-                    URLQueryItem(name: "section", value: "readytouseitems"),
-                    URLQueryItem(name: "actualsort", value: sort.browseSort),
-                    URLQueryItem(name: "p", value: "1"),
-                    URLQueryItem(name: "numperpage", value: "30")
-                ]
-                guard let url = variantURL.url else {
-                    print("LIVE STS2 Workshop browsefilter comparison: invalid URL for sort=\(sort.rawValue).")
-                    continue
+            let baselineIDs = fingerprints[sort.rawValue] ?? []
+            let variants: [(name: String, includeBrowseSort: Bool, includeActualSort: Bool, includeBrowseFilter: Bool, includeSection: Bool)] = [
+                ("browsefilter_trend", true, true, true, true),
+                ("actualsort_only", false, true, false, true),
+                ("browsesort_only", true, false, false, true),
+                ("without_section", true, true, false, false)
+            ]
+            for variant in variants {
+                do {
+                    var variantURL = URLComponents(string: "https://steamcommunity.com/workshop/browse/")!
+                    var queryItems = [
+                        URLQueryItem(name: "appid", value: "2868840"),
+                        URLQueryItem(name: "searchtext", value: ""),
+                        URLQueryItem(name: "childpublishedfileid", value: "0"),
+                        URLQueryItem(name: "l", value: "schinese"),
+                        URLQueryItem(name: "p", value: "1"),
+                        URLQueryItem(name: "numperpage", value: "30")
+                    ]
+                    if variant.includeBrowseFilter {
+                        queryItems.append(URLQueryItem(name: "browsefilter", value: "trend"))
+                    }
+                    if variant.includeBrowseSort {
+                        queryItems.append(URLQueryItem(name: "browsesort", value: sort.browseSort))
+                    }
+                    if variant.includeSection {
+                        queryItems.append(URLQueryItem(name: "section", value: "readytouseitems"))
+                    }
+                    if variant.includeActualSort {
+                        queryItems.append(URLQueryItem(name: "actualsort", value: sort.browseSort))
+                    }
+                    variantURL.queryItems = queryItems
+                    guard let url = variantURL.url else {
+                        print("LIVE STS2 Workshop sort parameter matrix: invalid URL for sort=\(sort.rawValue), variant=\(variant.name).")
+                        continue
+                    }
+                    var variantRequest = URLRequest(url: url, timeoutInterval: 30)
+                    variantRequest.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
+                    variantRequest.setValue("Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
+                    let (variantData, variantResponse) = try await URLSession.shared.data(for: variantRequest)
+                    guard let variantHTTP = variantResponse as? HTTPURLResponse,
+                          (200..<300).contains(variantHTTP.statusCode),
+                          let html = String(data: variantData, encoding: .utf8) else {
+                        print("LIVE STS2 Workshop sort parameter matrix: HTTP/encoding failure for sort=\(sort.rawValue), variant=\(variant.name).")
+                        continue
+                    }
+                    let variantPage = SteamWorkshopBrowseParser.parse(html, appID: "2868840", fallbackPage: 1)
+                    let variantIDs = Array(variantPage.items.prefix(10)).map(\.publishedFileID)
+                    print("LIVE STS2 Workshop sort parameter matrix: sort=\(sort.rawValue), variant=\(variant.name), items=\(variantPage.items.count), hasNextPage=\(variantPage.hasNextPage), sameTop10AsCurrent=\(variantIDs == baselineIDs), firstIDs=\(variantIDs.joined(separator: ",")).")
+                } catch {
+                    print("LIVE STS2 Workshop sort parameter matrix failed: sort=\(sort.rawValue), variant=\(variant.name), error=\(error.localizedDescription)")
                 }
-                var variantRequest = URLRequest(url: url, timeoutInterval: 30)
-                variantRequest.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
-                variantRequest.setValue("Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
-                let (variantData, variantResponse) = try await URLSession.shared.data(for: variantRequest)
-                guard let variantHTTP = variantResponse as? HTTPURLResponse,
-                      (200..<300).contains(variantHTTP.statusCode),
-                      let html = String(data: variantData, encoding: .utf8) else {
-                    print("LIVE STS2 Workshop browsefilter comparison: HTTP/encoding failure for sort=\(sort.rawValue).")
-                    continue
-                }
-                let variantPage = SteamWorkshopBrowseParser.parse(html, appID: "2868840", fallbackPage: 1)
-                let variantIDs = Array(variantPage.items.prefix(10)).map(\.publishedFileID)
-                let currentIDs = fingerprints[sort.rawValue] ?? []
-                print("LIVE STS2 Workshop browsefilter comparison: sort=\(sort.rawValue), browsefilter=trend, items=\(variantPage.items.count), hasNextPage=\(variantPage.hasNextPage), sameTop10AsCurrent=\(variantIDs == currentIDs), firstIDs=\(variantIDs.joined(separator: ",")).")
-            } catch {
-                print("LIVE STS2 Workshop browsefilter comparison failed: sort=\(sort.rawValue), error=\(error.localizedDescription)")
             }
         }
-
         // Compare Steam search results against title, short description, tags,
         // and the full description returned by GetPublishedFileDetails.
         let diagnosticQuery = "baselib"

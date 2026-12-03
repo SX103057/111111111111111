@@ -32,6 +32,7 @@ enum ManifestParserSmokeTests {
         try testManifestAccessDeniedMessage()
         try testWorkshopBrowseParserLegacyHTML()
         try testWorkshopBrowseParserValveSSR()
+        try testWorkshopBrowseParserPaginationBoundaries()
         try testWorkshopBrowseParserTags()
         try testWorkshopBrowseSortParameters()
         try testWorkshopDescriptionHTMLFormatting()
@@ -2609,6 +2610,29 @@ enum ManifestParserSmokeTests {
         precondition(result.items.map(\.publishedFileID) == ["3737335127", "3737335128"])
         precondition(result.items[0].authorName == "apricity")
         precondition(result.hasNextPage)
+    }
+
+    private static func testWorkshopBrowseParserPaginationBoundaries() throws {
+        func parsePage(currentPage: Int, totalPages: Int, fallbackPage: Int) throws -> SteamWorkshopBrowsePage {
+            let queryData = """
+            {"queries":[{"state":{"data":{
+              "current_page":\(currentPage),"total_pages":\(totalPages),"results":[]
+            }}}]}
+            """
+            let root: [String: Any] = ["renderContext": ["queryData": queryData]]
+            let data = try JSONSerialization.data(withJSONObject: root)
+            let html = "<script id=\"valve-ssr-data\" type=\"application/json\">" +
+                String(data: data, encoding: .utf8)! + "</script>"
+            return SteamWorkshopBrowseParser.parse(html, appID: "2868840", fallbackPage: fallbackPage)
+        }
+
+        let finalPage = try parsePage(currentPage: 2, totalPages: 2, fallbackPage: 1)
+        precondition(finalPage.page == 2, "SSR current_page must override the requested fallback page")
+        precondition(!finalPage.hasNextPage, "the final SSR page must not advertise a next page")
+
+        let middlePage = try parsePage(currentPage: 2, totalPages: 3, fallbackPage: 1)
+        precondition(middlePage.page == 2)
+        precondition(middlePage.hasNextPage, "SSR pages before total_pages must advertise a next page")
     }
 
     private static func testWorkshopBrowseParserTags() throws {

@@ -94,3 +94,11 @@
 参考：
 - SteamRE/DepotDownloader `ContentDownloader.cs`：`ProcessPublishedFileAsync`、`DownloadPubfileAsync`、`DownloadAppAsync`、`AccountHasAccess`。公开源码：<https://github.com/SteamRE/DepotDownloader/blob/master/DepotDownloader/ContentDownloader.cs>
 - SteamRE/DepotDownloader `Steam3Session.cs`：Manifest Request Code 请求与匿名会话提示。公开源码：<https://github.com/SteamRE/DepotDownloader/blob/master/DepotDownloader/Steam3Session.cs>
+
+
+## consumer_app_id 字段语义补充（Steamworks 官方结构定义）
+
+- Steamworks 的 `RemoteStorageGetPublishedFileDetailsResult_t` 将 `m_nConsumerAppID` 明确定义为“将消费该文件的 App ID”；因此 Web API 响应中的 `consumer_app_id` 是目标消费应用标识，不是作者应用标识，也不是 manifest/depot 标识。
+- 这支持本项目把 `consumer_app_id` 作为 Workshop UGC 的目标 AppID。SteamRE/DepotDownloader 的 `-pubfile` 路径使用调用者显式传入的 AppID，是其命令行接口设计；它没有读取响应中的 `consumer_app_id`，不能单凭这一点认定本项目参数错误。
+- 对本项目而言，仍应把用户当前浏览/输入的 AppID 与详情返回的 `consumer_app_id` 一并记录并比较。若二者不一致，应明确报告条目所属消费应用与当前浏览 AppID 不一致，不能静默把差异当作正常；但不能仅凭字段不同就断言 Steam 的 AccessDenied 一定由此造成。
+- 官方参考：<https://partner.steamgames.com/doc/api/ISteamRemoteStorage>（`RemoteStorageGetPublishedFileDetailsResult_t.m_nConsumerAppID`）。

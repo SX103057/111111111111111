@@ -1036,19 +1036,19 @@ final class SteamDiagnosticLog: @unchecked Sendable {
         var value = input
         let patterns = [
             // Consume the complete scheme and credential, not just the word Bearer/Basic.
-            #"(?i)\\b(authorization|proxy-authorization)\\s*[:=]\\s*(bearer|basic)\\s+[^\\s,;]+"#,
+            #"(?i)\b(authorization|proxy-authorization)\s*[:=]\s*(bearer|basic)\s+[^\s,;]+"#,
             // Cookie headers can contain several semicolon-separated credentials.
-            #"(?i)\\b(cookie|set-cookie)\\s*[:=]\\s*[^\\r\\n]+"#,
+            #"(?i)\b(cookie|set-cookie)\s*[:=]\s*[^\r\n]+"#,
             // Common credential names used by Steam and HTTP APIs.
-            #"(?i)\\b(access[_-]?token|refresh[_-]?token|auth[_-]?token|token|request[_-]?code|depot[_-]?key|password|api[_-]?key|steamLoginSecure|sessionid)\\s*[:=]\\s*[^\\s,;&]+"#,
+            #"(?i)\b(access[_-]?token|refresh[_-]?token|auth[_-]?token|token|request[_-]?code|depot[_-]?key|password|api[_-]?key|steamLoginSecure|sessionid)\s*[:=]\s*[^\s,;&]+"#,
             // URLs may carry credentials under arbitrary query parameter names.
-            #"(?i)(https?://[^\\s?]+|wss?://[^\\s?]+)\\?[^\\s]+"#
+            #"(?i)(https?://[^\s?]+|wss?://[^\s?]+)\?[^\s]+"#
         ]
         for pattern in patterns {
             guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
             let range = NSRange(value.startIndex..<value.endIndex, in: value)
             value = regex.stringByReplacingMatches(in: value, range: range, withTemplate: "[REDACTED]")
         }
-        return value.replacingOccurrences(of: "\\r", with: " ").replacingOccurrences(of: "\\n", with: " ")
+        return value.replacingOccurrences(of: "\r", with: " ").replacingOccurrences(of: "\n", with: " ")
     }
 }

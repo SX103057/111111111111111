@@ -956,3 +956,6 @@
 - Current branch head at the time of this note is `f9f95eaaca9234f793bf3dc40cbeb4ab90fc026b`; Actions Run 160 / ID `47003234208` was pending at the last check. Do not claim the expanded coverage compiles until that exact head's run completes.
 - Privacy: the logger deliberately omits packet bodies, depot key values, manifest request-code values and CDN auth query values. Common credential-labelled fields and URL query strings are redacted from error descriptions. Public AppID/PublishedFileID, manifest identifiers, chunk hashes, CDN hostnames, response status/size and underlying error domain/code may appear. Users should still inspect an exported log before sharing it.
 - Remaining limitations: Steam CM WebSocket lifecycle events are more detailed than before but the logger is not a packet capture; direct download logs do not include the full remote URL; no remote log upload exists. Physical iPad installation and a real failing-network reproduction remain outstanding.
+
+
+- Follow-up commit `6bd0f3a3f731cc07d3714b367955665c58cbea13` adds explicit CM directory fetch/HTTP status/JSON decode/accepted-endpoint diagnostics. The previous Run 160 was cancelled by workflow concurrency after this final source change; the new code SHA is awaiting its own CI result. Current code head is `6bd0f3a3f731cc07d3714b367955665c58cbea13`.

@@ -265,7 +265,7 @@ struct ContentView: View {
 
     private func itemCard(_ item: SteamWorkshopItemDetails) -> some View {
         let taskStatus = downloadTasks.first { $0.publishedFileID == item.publishedFileID && ($0.status == .queued || $0.status == .running) }?.status
-        VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 12) {
             Text(item.title)
                 .font(.title3.weight(.semibold))
 
@@ -380,14 +380,15 @@ struct ContentView: View {
                                     .font(.footnote)
                                     .foregroundStyle(.secondary)
                             }
-                            if task.source == .steamAnonymous
-                                && (task.status == .failed || task.status == .cancelled || task.status == .interrupted) {
+                            if task.status == .failed || task.status == .cancelled || task.status == .interrupted {
                                 HStack(spacing: 16) {
-                                    Button("从头重试") {
-                                        retryDownloadTask(task)
+                                    if task.source == .steamAnonymous {
+                                        Button("从头重试") {
+                                            retryDownloadTask(task)
+                                        }
+                                        .font(.caption)
+                                        .disabled(isLookingUp)
                                     }
-                                    .font(.caption)
-                                    .disabled(isLookingUp)
                                     Button("删除任务", role: .destructive) {
                                         deleteDownloadTask(task)
                                     }

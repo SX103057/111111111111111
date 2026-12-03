@@ -316,7 +316,7 @@ enum SteamWorkshopBrowseParser {
         let blockPattern = #"<div\b[^>]*class="workshopItem"[^>]*>(.*?<div class="workshopItemAuthorName ellipsis">.*?</div>.*?)</div>"#
         let headerPattern = #"<a\b[^>]*href="[^"]*?id=(\d+)[^"]*"[^>]*class="ugc"[^>]*data-appid="(\d+)"[^>]*data-publishedfileid="\d+"[^>]*>"#
         let blocks = matches(blockPattern, in: html)
-        let items: [SteamWorkshopBrowseItem] = blocks.compactMap { block in
+        let items: [SteamWorkshopBrowseItem] = uniqueInResponseOrder(blocks.compactMap { block in
             guard let header = firstMatch(headerPattern, in: block), header.count >= 3 else { return nil }
             let id = header[1]
             let itemAppID = header[2]
@@ -332,7 +332,7 @@ enum SteamWorkshopBrowseParser {
                 previewURL: image.flatMap(URL.init(string:)),
                 description: ""
             )
-        }
+        })
         let next = html.contains("&p=\(fallbackPage + 1)") && html.contains("class='pagebtn'")
         return SteamWorkshopBrowsePage(items: items, page: fallbackPage, hasNextPage: next)
     }
@@ -375,7 +375,7 @@ enum SteamWorkshopBrowseParser {
         let results = browseData["results"] as? [Any] else { return nil }
         let currentPage = (browseData["current_page"] as? Int) ?? fallbackPage
         let totalPages = (browseData["total_pages"] as? Int) ?? currentPage
-        let items = results.compactMap { entry -> SteamWorkshopBrowseItem? in
+        let items = uniqueInResponseOrder(results.compactMap { entry -> SteamWorkshopBrowseItem? in
             guard let item = entry as? [String: Any],
                   let id = string(item["publishedfileid"]),
                   UInt64(id) != nil,
@@ -392,8 +392,13 @@ enum SteamWorkshopBrowseParser {
                 previewURL: preview.flatMap(URL.init(string:)),
                 description: string(item["short_description"]) ?? ""
             )
-        }
+        })
         return SteamWorkshopBrowsePage(items: items, page: currentPage, hasNextPage: currentPage < totalPages)
+    }
+
+    private static func uniqueInResponseOrder(_ items: [SteamWorkshopBrowseItem]) -> [SteamWorkshopBrowseItem] {
+        var seen = Set<String>()
+        return items.filter { seen.insert($0.publishedFileID).inserted }
     }
 
     private static func string(_ value: Any?) -> String? {

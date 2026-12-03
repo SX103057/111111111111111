@@ -2073,7 +2073,7 @@ enum ManifestParserSmokeTests {
                     print("LIVE STS2 Workshop SSR fields: HTTP/encoding failure for sort=\(sort.rawValue).")
                     continue
                 }
-                let pattern = #"<script\\b[^>]*id="valve-ssr-data"[^>]*>(.*?)</script>"#
+                let pattern = #"<script\b[^>]*id="valve-ssr-data"[^>]*>(.*?)</script>"#
                 guard let regex = try? NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators]),
                       let match = regex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
                       let range = Range(match.range(at: 1), in: html),

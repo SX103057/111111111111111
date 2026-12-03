@@ -78,7 +78,7 @@ enum WorkshopOutputDirectoryName {
         }
         let collapsed = cleanedScalars.joined()
             .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
-            .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
+            .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".-")))
         let safeTitle = String(collapsed.prefix(72))
         return "\(safeTitle.isEmpty ? "Workshop" : safeTitle)-\(publishedFileID)"
     }
@@ -135,7 +135,14 @@ struct SteamWorkshopClient {
             throw SteamWorkshopClientError.httpStatus(http.statusCode)
         }
         let result = SteamWorkshopBrowseParser.parse(html, appID: normalizedAppID, fallbackPage: page)
-        SteamDiagnosticLog.shared.append("Workshop browse: parsed items=\(result.items.count), hasNextPage=\(result.hasNextPage).")
+        SteamDiagnosticLog.shared.append("Workshop browse: parsed items=\(result.items.count), hasNextPage=\(result.hasNextPage), queryLength=\(query.utf8.count).")
+        for item in result.items.prefix(10) {
+            let titleMatch = !query.isEmpty && item.title.localizedStandardContains(query)
+            let descriptionMatch = !query.isEmpty && item.description.localizedStandardContains(query)
+            SteamDiagnosticLog.shared.append(
+                "Workshop result: id=\(item.publishedFileID), title=\(item.title), titleMatchesQuery=\(titleMatch), descriptionMatchesQuery=\(descriptionMatch)."
+            )
+        }
         return result
     }
 

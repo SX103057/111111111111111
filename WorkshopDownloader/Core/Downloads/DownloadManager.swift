@@ -71,11 +71,14 @@ struct WorkshopDownloadProgress: Equatable, Sendable {
 
 enum DirectDownloadError: Error, LocalizedError {
     case sizeLimitExceeded(maximumBytes: Int64)
+    case invalidOutputDirectory
 
     var errorDescription: String? {
         switch self {
         case .sizeLimitExceeded(let maximumBytes):
             return "普通直链下载超过大小限制（上限：\(maximumBytes) 字节）。"
+        case .invalidOutputDirectory:
+            return "下载目录名称无效，已停止写入。"
         }
     }
 }
@@ -322,6 +325,7 @@ struct DownloadManager {
     func download(
         from remoteURL: URL,
         suggestedFileName: String? = nil,
+        outputDirectoryName: String? = nil,
         progress: (@MainActor @Sendable (WorkshopDownloadProgress) -> Void)? = nil
     ) async throws -> URL {
         try Task.checkCancellation()
@@ -341,8 +345,28 @@ struct DownloadManager {
             at: downloadsDirectory,
             withIntermediateDirectories: true
         )
+        let destinationDirectory: URL
+        if let outputDirectoryName {
+            guard outputDirectoryName != ".",
+                  outputDirectoryName != "..",
+                  URL(fileURLWithPath: outputDirectoryName).lastPathComponent == outputDirectoryName,
+                  !outputDirectoryName.contains("/"),
+                  !outputDirectoryName.contains("\\") else {
+                throw DirectDownloadError.invalidOutputDirectory
+            }
+            destinationDirectory = downloadsDirectory.appendingPathComponent(
+                outputDirectoryName,
+                isDirectory: true
+            )
+            try fileManager.createDirectory(
+                at: destinationDirectory,
+                withIntermediateDirectories: true
+            )
+        } else {
+            destinationDirectory = downloadsDirectory
+        }
 
-        let stagingFileURL = downloadsDirectory.appendingPathComponent(
+        let stagingFileURL = destinationDirectory.appendingPathComponent(
             ".workshop-download-\(UUID().uuidString).part"
         )
         guard fileManager.createFile(atPath: stagingFileURL.path, contents: nil) else {
@@ -359,7 +383,7 @@ struct DownloadManager {
 
         let progressDelegate = DownloadProgressDelegate(
             fileManager: fileManager,
-            downloadsDirectory: downloadsDirectory,
+            downloadsDirectory: destinationDirectory,
             stagingFileURL: stagingFileURL,
             fileHandle: fileHandle,
             suggestedFileName: suggestedFileName,

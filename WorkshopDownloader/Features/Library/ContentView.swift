@@ -877,9 +877,14 @@ struct ContentView: View {
         downloadedURL = nil
         downloadedDepotURLs = []
         do {
+            let outputDirectoryName = WorkshopOutputDirectoryName.make(
+                title: item.title,
+                publishedFileID: item.publishedFileID
+            )
             let savedURL = try await downloadManager.download(
                 from: remoteURL,
                 suggestedFileName: item.fileName,
+                outputDirectoryName: outputDirectoryName,
                 progress: { value in
                     downloadProgress = value
                 }
@@ -896,7 +901,7 @@ struct ContentView: View {
             ) {
                 statusMessage = "下载完成，但历史记录保存失败：\(warning)"
             } else {
-                statusMessage = "下载完成，文件已保存到应用 Documents/Downloads。"
+                statusMessage = "下载完成，文件已保存到 Documents/Downloads/\(outputDirectoryName)/。"
             }
             updateDownloadTask(taskID, status: .completed)
         } catch {

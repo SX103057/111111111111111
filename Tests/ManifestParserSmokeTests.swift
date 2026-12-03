@@ -40,7 +40,7 @@ enum ManifestParserSmokeTests {
         try testManifestZIPStoredAndDeflated()
         try testManifestZIPRejectsCorruptCRC()
         try testManifestZIPRejectsMultipleEntries()
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection, CDN/CM protocol, Workshop browse parser and ZIP: 34 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection, CDN/CM protocol, Workshop browse parser and ZIP: 36 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -2333,7 +2333,7 @@ enum ManifestParserSmokeTests {
         precondition(name.hasSuffix("-3737335127"))
         precondition(!name.contains("/"))
         precondition(!name.contains(":"))
-        precondition(WorkshopOutputDirectoryName.make(title: "///", publishedFileID: "1").hasPrefix("Workshop-"))
+        precondition(WorkshopOutputDirectoryName.make(title: "///", publishedFileID: "1") == "Workshop-1")
     }
 
     private static func testManifestAccessDeniedMessage() throws {

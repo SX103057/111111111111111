@@ -1005,3 +1005,16 @@
 - 当前 `SteamWorkshopClient` 请求中包含 `includechildren=true`，但当前详情模型尚未解析或展示 `children`。后续若支持合集，应作为单独的“合集成员”能力实现，先核实返回格式、条目类型与公开访问行为；依赖识别应另行依据 Mod 作者明确声明的元数据/说明。不能从合集成员关系推断依赖。
 - 本次文档核对来源：Steamworks `ISteamRemoteStorage` Web API 文档与 `IPublishedFileService` Web API 文档。参考链接：`https://partner.steamgames.com/doc/webapi/ISteamRemoteStorage`、`https://partner.steamgames.com/doc/webapi/IPublishedFileService`。
 - 下一步：先做真实 STS2 公开条目端到端验收；并单独评估合集展示需求。不要把合集递归下载混入普通 Mod 下载流程。
+
+
+---
+
+## 2026-12-03 最新状态补充：STS2 Manifest Request Code
+
+- 真机样本：AppID `2868840` / PublishedFileID `3737335127`。
+- 已成功：Steam Workshop 详情 HTTP 200、匿名 CM Logon、PICS AppInfo；解析出 `workshopdepot=2868840`。
+- 阻塞：`ContentServerDirectory.GetManifestRequestCode#1` 返回 `EResult=15 (AccessDenied)`。失败发生在 manifest 授权阶段，尚未进入 CDN manifest 或 chunk 下载。
+- 不能把 EResult 15 单独解释成“必然没有游戏许可”。还需排查 AppID、DepotID、ManifestID、branch 是否对应同一公开分支。
+- 本次代码修正：Manifest Request Code 请求显式携带 `app_branch="public"`；新增 Protobuf smoke assertion；诊断日志记录请求参数元组但不记录 request code、CDN token 或 depot key。
+- 下一步：重新构建并在相同 STS2 样本上复测。若仍为 AccessDenied，核对公开 AppInfo 的 Manifest/branch 关系；若参数正确仍拒绝，则按 Steam 授权边界停止。
+- 猫站公开脚本采用服务器端 Steam 账号登录并申请临时 request code/depot key；这只能让客户端免登录，不能证明资源本身免许可，也不是纯匿名授权方案。

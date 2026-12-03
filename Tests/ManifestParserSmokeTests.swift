@@ -2114,6 +2114,7 @@ enum ManifestParserSmokeTests {
         precondition(SteamProtobufMessage.firstVarint(1, in: requestFields) == 10)
         precondition(SteamProtobufMessage.firstVarint(2, in: requestFields) == 20)
         precondition(SteamProtobufMessage.firstVarint(3, in: requestFields) == 30)
+        precondition(SteamProtobufMessage.firstString(4, in: requestFields) == "public")
 
         let heartbeat = try SteamCMPacketCodec.decode(
             SteamCMMessageBuilder.heartbeatReplyPacket(

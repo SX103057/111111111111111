@@ -716,11 +716,17 @@ enum SteamCMMessageBuilder {
             + SteamProtobufMessage.fieldVarint(2, UInt64(appID))
     }
 
-    static func manifestRequestCodeBody(appID: UInt32, depotID: UInt32, manifestID: UInt64) -> Data {
+    static func manifestRequestCodeBody(
+        appID: UInt32,
+        depotID: UInt32,
+        manifestID: UInt64,
+        branch: String = "public"
+    ) -> Data {
         var body = Data()
         body.append(SteamProtobufMessage.fieldVarint(1, UInt64(appID)))
         body.append(SteamProtobufMessage.fieldVarint(2, UInt64(depotID)))
         body.append(SteamProtobufMessage.fieldVarint(3, manifestID))
+        body.append(SteamProtobufMessage.fieldString(4, branch))
         return body
     }
 

@@ -44,13 +44,16 @@ struct SteamCMAnonymousClient: Sendable {
     func requestManifestRequestCode(
         appID: UInt32,
         depotID: UInt32,
-        manifestID: UInt64
+        manifestID: UInt64,
+        branch: String = "public"
     ) async throws -> UInt64 {
         try Task.checkCancellation()
+        diagnosticLog("Steam CM manifest request: appID=\(appID), depotID=\(depotID), manifestID=\(manifestID), branch=\(branch).")
         let body = SteamCMMessageBuilder.manifestRequestCodeBody(
             appID: appID,
             depotID: depotID,
-            manifestID: manifestID
+            manifestID: manifestID,
+            branch: branch
         )
         let response = try await performServiceMethod(
             methodName: "ContentServerDirectory.GetManifestRequestCode#1",

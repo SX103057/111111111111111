@@ -71,3 +71,10 @@ STS2 Mod 常见结构包含一个 JSON manifest，并按 Mod 功能需要包含 
 Steam 的合集（Collection）用于组织多个 Workshop 条目；合集成员关系不是 Mod 的运行依赖声明。Steam Web API 提供单独的 `GetCollectionDetails` 查询合集信息，`IPublishedFileService` 的 `return_children` 参数可请求子条目 ID。即使一个条目返回 children，也不能据此认定这些条目都是运行时必需的依赖。
 
 后续如实现合集支持，应将其显示为“合集包含的条目”，并由用户明确选择是否逐项下载；不得默认递归下载。Mod 依赖应另行依据作者明确声明的依赖元数据或说明识别，并展示证据来源。当前版本尚未实现可靠的依赖自动识别。
+
+
+## 8. STS2 匿名 Manifest 授权实测（2026-12-03）
+
+样本 AppID `2868840` / PublishedFileID `3737335127` 已确认详情查询、匿名 CM Logon 和公开 AppInfo 查询成功；但 `GetManifestRequestCode` 返回 `EResult=15 (AccessDenied)`。这不是“下载器已完成 STS2 下载”的证据，也不能仅凭该错误断言唯一原因是缺少游戏许可。Steam 可能同时检查账号许可及 AppID、DepotID、ManifestID、branch 的匹配关系。
+
+客户端现已将 `app_branch="public"` 显式写入请求，下一轮真机复测用于排除默认分支字段歧义。若仍被拒绝，先核对公开 AppInfo 中 Manifest 的 branch 归属；参数无误仍拒绝时，按 Steam 服务端授权结果停止，不做凭证共享或授权绕过。

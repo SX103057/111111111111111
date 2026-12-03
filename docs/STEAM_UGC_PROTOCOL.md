@@ -454,3 +454,19 @@ Steam 官方 Web API 将 `GetCollectionDetails` 作为单独接口列出，用�
 - 运行依赖只应来自作者明确声明的依赖元数据或说明；无法确认时标记为“未验证”，不推断。
 
 官方参考：`https://partner.steamgames.com/doc/webapi/ISteamRemoteStorage`、`https://partner.steamgames.com/doc/webapi/IPublishedFileService`。
+
+
+## 12. STS2 AccessDenied investigation (2026-12-03)
+
+真机样本 AppID `2868840` / PublishedFileID `3737335127` 的日志显示：
+
+- `GetPublishedFileDetails` 返回 HTTP 200，条目详情读取成功。
+- Steam CM 目录请求成功，匿名 CM Logon 被接受。
+- PICS AppInfo 成功解析 `workshopdepot=2868840`。
+- 请求 `ContentServerDirectory.GetManifestRequestCode#1` 时，Steam 返回 `EResult=15`（`AccessDenied`）。
+
+这说明失败点是 Steam 对 Manifest Request Code 的授权/参数检查，不是 CDN 下载、manifest 解包或 chunk 解码阶段。Steam 官方 EResult 表将 15 定义为 AccessDenied。SteamDB 对该接口的公开实测说明还列出 app ownership、AppID/DepotID/ManifestID 与目标 branch 的匹配检查；这些是可能的拒绝条件，单次 EResult 不能反推出具体是哪一项。
+
+核对当前实现后，AppID 使用条目的 `consumer_app_id`，DepotID 优先使用该 AppID 的公开 AppInfo `workshopdepot`，ManifestID 使用详情响应中的 `hcontent_file`。现有实现没有显式发送请求字段 `app_branch`；虽然常见客户端对 `public` 分支会省略该字段，本次做了稳妥修正：请求默认显式携带 `app_branch="public"`，并增加 Protobuf smoke assertion。诊断日志记录 AppID、DepotID、ManifestID 和 branch，不记录任何 request code、token 或 key。
+
+**下一步判定：** 重新运行相同 STS2 样本。若仍为 EResult 15，需进一步从 Steam 公开 AppInfo 核对该 Manifest 是否确实属于当前 public branch，以及 AppID/DepotID 对应关系；若参数完全匹配仍被拒绝，则按 Steam 授权限制处理。不得通过复用他人凭证、伪造 request code 或绕过 Steam ownership 检查来解决。

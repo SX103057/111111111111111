@@ -88,22 +88,23 @@ enum ManifestParserSmokeTests {
 
 
     private static func testDiagnosticLogRedaction() throws {
-        let samples = [
-            "Authorization: Bearer bearer-secret-value",
-            "Proxy-Authorization: Basic basic-secret-value",
-            "Cookie: sessionid=session-secret; steamLoginSecure=login-secret",
-            "refresh_token=refresh-secret request_code=request-secret depot_key=depot-secret",
-            "https://example.invalid/path?token=query-secret&other=value"
+        let cases: [(input: String, secrets: [String])] = [
+            ("Authorization: Bearer bearer-secret-value", ["bearer-secret-value"]),
+            ("Proxy-Authorization: Basic basic-secret-value", ["basic-secret-value"]),
+            ("Cookie: sessionid=session-secret; steamLoginSecure=login-secret", ["session-secret", "login-secret"]),
+            ("refresh_token=refresh-secret request_code=request-secret depot_key=depot-secret", ["refresh-secret", "request-secret", "depot-secret"]),
+            ("https://example.invalid/path?token=query-secret&other=value", ["query-secret"])
         ]
-        let sanitized = SteamDiagnosticLog.redact(samples.joined(separator: " | "))
-        for secret in [
-            "bearer-secret-value", "basic-secret-value", "session-secret",
-            "login-secret", "refresh-secret", "request-secret",
-            "depot-secret", "query-secret"
-        ] {
-            precondition(!sanitized.contains(secret), "diagnostic redaction leaked: \(secret)")
+        for testCase in cases {
+            let sanitized = SteamDiagnosticLog.redact(testCase.input)
+            precondition(sanitized.contains("[REDACTED]"), "diagnostic value was not marked redacted: \(testCase.input)")
+            for secret in testCase.secrets {
+                precondition(!sanitized.contains(secret), "diagnostic redaction leaked: \(secret)")
+            }
         }
-        precondition(sanitized.contains("[REDACTED]"))
+
+        let harmless = SteamDiagnosticLog.redact("Workshop browse completed: items=30")
+        precondition(harmless.contains("items=30"), "diagnostic redaction removed harmless context")
     }
 
     private static func testSteamWorkshopItemInputParsing() throws {

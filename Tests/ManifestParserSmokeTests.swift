@@ -19,6 +19,7 @@ enum ManifestParserSmokeTests {
         try testDepotDownloadProgressValues()
         try testDownloadHistoryStore()
         try testDownloadTaskStore()
+        try testSteamWorkshopItemInputParsing()
         try testSteamAppInfoWorkshopDepotParser()
         try testSteamPICSRequestAndResponseParsing()
         try testUnsafePathsAreRejected()
@@ -70,6 +71,18 @@ enum ManifestParserSmokeTests {
 
 
 
+
+    private static func testSteamWorkshopItemInputParsing() throws {
+        precondition(SteamWorkshopItemInput.publishedFileID(from: "3810696310") == "3810696310")
+        precondition(SteamWorkshopItemInput.publishedFileID(from: "  3810696310  ") == "3810696310")
+        precondition(SteamWorkshopItemInput.publishedFileID(from: "https://steamcommunity.com/sharedfiles/filedetails/?id=3810696310") == "3810696310")
+        precondition(SteamWorkshopItemInput.publishedFileID(from: "http://www.steamcommunity.com/sharedfiles/filedetails/?id=3810696310&searchtext=test") == "3810696310")
+        precondition(SteamWorkshopItemInput.publishedFileID(from: "https://steamcommunity.com/sharedfiles/filedetails/?id=0") == nil)
+        precondition(SteamWorkshopItemInput.publishedFileID(from: "https://example.com/sharedfiles/filedetails/?id=3810696310") == nil)
+        precondition(SteamWorkshopItemInput.publishedFileID(from: "https://steamcommunity.com/workshop/?id=3810696310") == nil)
+        precondition(SteamWorkshopItemInput.publishedFileID(from: "3810696310abc") == nil)
+        precondition(SteamWorkshopItemInput.publishedFileID(from: "") == nil)
+    }
 
     private static func argumentValue(after flag: String) -> String? {
         guard let index = CommandLine.arguments.firstIndex(of: flag),

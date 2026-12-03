@@ -37,7 +37,7 @@ struct SteamCMAnonymousClient: Sendable {
     private let serviceRequestTimeout = 15.0
     private let diagnosticLog: @Sendable (String) -> Void
 
-    init(diagnosticLog: @escaping @Sendable (String) -> Void = { _ in }) {
+    init(diagnosticLog: @escaping @Sendable (String) -> Void = { SteamDiagnosticLog.shared.append($0) }) {
         self.diagnosticLog = diagnosticLog
     }
 
@@ -117,8 +117,9 @@ struct SteamCMAnonymousClient: Sendable {
                 }
             } catch {
                 if Task.isCancelled { throw CancellationError() }
-                failures.append("candidate \(index + 1): transport error")
-                diagnosticLog("Depot-key request candidate \(index + 1) failed with a transport error.")
+                let detail = SteamDiagnosticLog.describe(error)
+                failures.append("candidate \(index + 1): \(detail)")
+                diagnosticLog("Depot-key request candidate \(index + 1) failed: \(detail)")
             }
         }
 
@@ -168,8 +169,9 @@ struct SteamCMAnonymousClient: Sendable {
                 throw error
             } catch {
                 if Task.isCancelled { throw CancellationError() }
-                failures.append("candidate \(index + 1): transport or parse error")
-                diagnosticLog("PICS AppInfo candidate \(index + 1) failed with a transport or parse error.")
+                let detail = SteamDiagnosticLog.describe(error)
+                failures.append("candidate \(index + 1): \(detail)")
+                diagnosticLog("PICS AppInfo candidate \(index + 1) failed: \(detail)")
             }
         }
 
@@ -189,6 +191,7 @@ struct SteamCMAnonymousClient: Sendable {
             throw SteamCMProtocolError.noCMServers
         }
 
+        diagnosticLog("PICS AppInfo candidate \(candidateNumber): opening WebSocket to \(endpoint).")
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = serviceRequestTimeout
         configuration.timeoutIntervalForResource = serviceRequestTimeout + 10
@@ -214,13 +217,17 @@ struct SteamCMAnonymousClient: Sendable {
                 socket.cancel(with: .goingAway, reason: nil)
             }
             try Task.checkCancellation()
+            diagnosticLog("PICS AppInfo candidate \(candidateNumber): WebSocket handshake opened.")
             try await socket.send(.data(SteamCMMessageBuilder.clientHelloPacket()))
+            diagnosticLog("PICS AppInfo candidate \(candidateNumber): ClientHello sent.")
             try await socket.send(.data(SteamCMMessageBuilder.anonymousLogonPacket()))
+            diagnosticLog("PICS AppInfo candidate \(candidateNumber): anonymous ClientLogon sent.")
             let sessionContext = try await receiveAnonymousLogon(socket)
             try Task.checkCancellation()
             diagnosticLog("PICS AppInfo candidate \(candidateNumber): anonymous CM logon accepted.")
 
             var nextJobID: UInt64 = 100
+            diagnosticLog("PICS AppInfo candidate \(candidateNumber): requesting public AppInfo for AppID \(appID).")
             var bodies = try await sendPICSProductInfoRequest(
                 appID: appID,
                 accessToken: 0,
@@ -509,8 +516,9 @@ struct SteamCMAnonymousClient: Sendable {
                 }
             } catch {
                 if Task.isCancelled { throw CancellationError() }
-                attemptFailures.append("attempt \(index + 1): transport error")
-                diagnosticLog("CM candidate \(index + 1) failed with a transport error.")
+                let detail = SteamDiagnosticLog.describe(error)
+                attemptFailures.append("attempt \(index + 1): \(detail)")
+                diagnosticLog("CM candidate \(index + 1) failed: \(detail)")
             }
         }
 
@@ -943,5 +951,76 @@ private final class SteamCMWebSocketDelegate: NSObject, URLSessionWebSocketDeleg
     ) {
         guard let error else { return }
         connectionGate.resolve(.failure(error))
+    }
+}
+
+
+
+/// Bounded on-device diagnostics. Packet bodies, tokens, keys and request codes are never logged.
+final class SteamDiagnosticLog: @unchecked Sendable {
+    static let shared = SteamDiagnosticLog()
+    private let lock = NSLock()
+    private let maximumBytes = 1_000_000
+    private let fileName = "steam-diagnostics.log"
+
+    private var logURL: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(fileName)
+    }
+
+    func append(_ message: String) {
+        let timestamp = ISO8601DateFormatter().string(from: Date())
+        guard let data = "\(timestamp)  \(Self.redact(message))\n".data(using: .utf8) else { return }
+        lock.lock()
+        defer { lock.unlock() }
+        do {
+            let url = logURL
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let existing = (try? Data(contentsOf: url)) ?? Data()
+            var combined = existing + data
+            if combined.count > maximumBytes {
+                combined = Data(combined.suffix(maximumBytes))
+                if let newline = combined.firstIndex(of: 0x0A) { combined = Data(combined[combined.index(after: newline)...]) }
+            }
+            try combined.write(to: url, options: .atomic)
+        } catch { }
+    }
+
+    func exportURL() -> URL? {
+        lock.lock()
+        defer { lock.unlock() }
+        do {
+            let url = logURL
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if !FileManager.default.fileExists(atPath: url.path) {
+                try Data("No diagnostic events recorded yet.\n".utf8).write(to: url, options: .atomic)
+            }
+            return url
+        } catch { return nil }
+    }
+
+    func clear() {
+        lock.lock()
+        defer { lock.unlock() }
+        try? FileManager.default.removeItem(at: logURL)
+    }
+
+    static func describe(_ error: Error) -> String {
+        let nsError = error as NSError
+        return redact("\(type(of: error)): \(error.localizedDescription) [domain=\(nsError.domain), code=\(nsError.code)]")
+    }
+
+    private static func redact(_ input: String) -> String {
+        var value = input
+        let patterns = [
+            #"(?i)(access[_-]?token|auth[_-]?token|token|request[_-]?code|depot[_-]?key|password|authorization)\s*[:=]\s*[^\s,;&]+"#,
+            #"(?i)(https?://[^\s?]+|wss?://[^\s?]+)\?[^\s]+"#
+        ]
+        for pattern in patterns {
+            guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
+            let range = NSRange(value.startIndex..<value.endIndex, in: value)
+            value = regex.stringByReplacingMatches(in: value, range: range, withTemplate: "[REDACTED]")
+        }
+        return value.replacingOccurrences(of: "\r", with: " ").replacingOccurrences(of: "\n", with: " ")
     }
 }

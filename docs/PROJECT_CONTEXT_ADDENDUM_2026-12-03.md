@@ -72,3 +72,25 @@
 - 当前 `SteamAppInfoParser.workshopDepotID(from:)` 只读取 PICS `depots/workshopdepot` 数值，不读取该 Depot 的其他 manifest/branch 元数据。Run 227 日志只确认 `workshopdepot=2868840`，不能据此声称已经验证完整 branch/manifest 元数据一致性。
 - 第三方公开协议实现与 SteamKit/DepotDownloader 资料显示，UGC 下载流程仍会检查 App/Depot 访问权限；这与付费 App 的匿名授权失败现象相符，但不构成 Steam 对 STS2 具体拒绝原因的官方确认。EResult 15 只表示 AccessDenied。
 - 后续只做可证实的只读诊断：记录并核对 Workshop details 的 `consumer_app_id`、PICS `workshopdepot`、item `hcontent_file` 映射及公开 AppInfo 中可见的 depot 元数据；若仍无权威证据，结论保持“匿名会话无权获得该 Manifest 的下载授权”。不加入凭据伪造、token 重用或访问控制绕过逻辑。
+
+
+## DepotDownloader UGC 流程对照（2026-12-03；只读代码审查）
+
+对照 SteamRE/DepotDownloader 当前公开实现后，确认以下实现差异与边界：
+
+- DepotDownloader 的 `DownloadPubfileAsync(appId, publishedFileId)` 使用调用者传入的 `appId` 查询条目详情；当条目有 `hcontent_file` 时，将其作为 manifest ID，并以 `(appId, hcontent_file)` 进入 UGC 下载流程。之后从同一 AppID 的 AppInfo 读取 `depots/workshopdepot`，并将 UGC manifest 对应的 DepotID 替换为该 Workshop depot。
+- DepotDownloader 的 UGC 路径在请求 Manifest 前，会先检查账户是否有权访问 AppID；解析 Workshop depot 后，还会检查账户是否有权访问该 Depot。其匿名账户访问检查使用公开匿名许可包数据，并额外考虑 AppInfo 的 `FreeToDownload`。这说明“CM 匿名登录成功”不等于“目标 App/Depot 已获下载授权”。
+- 当前本项目的调用链则从详情响应读取 `consumer_app_id`，将其作为 AppID；再读取该 AppID 的 `workshopdepot`，最后把 `consumer_app_id + workshopdepot + hcontent_file` 传入 Manifest 授权请求。Run 227 的汇总日志没有逐条记录 `requested appID` 与 `consumer_app_id` 的对应值，因此尚不能从该 Run 证明二者逐条相等。STS2 的既有诊断均以 2868840 为请求 AppID，且 PICS workshopdepot 为 2868840，但应补充无敏感信息的逐项映射日志后再作严格结论。
+- DepotDownloader 对 UGC 使用调用者 AppID，并不会把 `consumer_app_id` 作为它的下载 AppID；这构成值得核对的实现差异，但不能单凭第三方工具的做法认定本项目使用 `consumer_app_id` 一定错误。必须先用同一公开条目确认请求参数和字段语义。
+- DepotDownloader 的 UGC 路径把默认分支传给 Manifest Request Code 请求，但其 `hcontent_file` 是 UGC manifest ID；它不会用普通游戏 Depot 的 `manifests/public/gid` 去替代该 UGC manifest。故不应把 UGC 的 `hcontent_file` 与普通游戏 Depot 的 public manifest GID 混为一谈，也不应仅因 workshopdepot 是一个标量就推断其自身必有可读取的常规分支 manifest 表。
+- 当前本项目的 `SteamAppInfoParser.workshopDepotID(from:)` 仅解析 `depots/workshopdepot` 标量；对当前 UGC 下载路径而言，这与 DepotDownloader 读取该字段的方式一致。下一步应优先核对 AppID 来源、Workshop depot 映射和账户授权边界，而不是盲目扩展普通 Depot 的 manifest 分支解析。
+
+### 下一步（不改变授权行为）
+
+1. 在诊断日志中记录非敏感的 `requestedAppID`、`consumerAppID`、`resolvedWorkshopDepotID`、`manifestID`，并输出相等性判断；不记录任何凭据或授权令牌。
+2. 使用 STS2 多个公开条目验证上述映射是否稳定；若 requestedAppID 与 consumerAppID 不同，先查清 API 字段语义再决定调用参数，不自动猜测或静默替换。
+3. 不实现第三方工具的账户授权绕过，不复用任何其他账户凭据。匿名 Manifest 请求仍被拒绝时，保留 Steam 返回的 AccessDenied，并把“缺少 App/Depot 访问权限”记录为可能原因而非已证实根因。
+
+参考：
+- SteamRE/DepotDownloader `ContentDownloader.cs`：`ProcessPublishedFileAsync`、`DownloadPubfileAsync`、`DownloadAppAsync`、`AccountHasAccess`。公开源码：<https://github.com/SteamRE/DepotDownloader/blob/master/DepotDownloader/ContentDownloader.cs>
+- SteamRE/DepotDownloader `Steam3Session.cs`：Manifest Request Code 请求与匿名会话提示。公开源码：<https://github.com/SteamRE/DepotDownloader/blob/master/DepotDownloader/Steam3Session.cs>

@@ -1286,3 +1286,12 @@
 - STS2 匿名 Manifest Request Code 仍为 `EResult=15 (AccessDenied)`；未获取 manifest/chunks。此状态是访问控制结果，不绕过、不复用他人凭据。
 - Run 202 unsigned IPA artifact：ID `15687810852`，737,669 bytes，artifact ZIP SHA-256 `7fd82beb7d297b77bea5660cee1559992716f8b1371833061f8fc7ccdf2fdc34`，链接 <https://github.com/SX103057/111111111111111/actions/runs/47038345748/artifacts/15687810852>。保留至 2026-12-10；未签名、未进行 iPad 实机验证。
 - 下一步：不再为 mostSubscribed/recentlyUpdated 盲目增加同类字段输出。若继续研究排序，应找同一页面实际请求的服务端排序定义或可重复的多快照证据；优先推进 iPad 对当前 IPA 的搜索、分页、详情、下载与导出实测。通用公开样本的下载能力与 STS2 的访问拒绝应继续分开记录。
+
+
+## 2026-12-03 — Search request state hardening
+
+- Review found that the search TextField's keyboard submit path remained active while a request was in flight. Although the search button and sort picker were disabled, keyboard submission could start overlapping requests; response timing could then overwrite the displayed results with an older query.
+- Added a main-actor in-flight guard to ignore overlapping browse requests.
+- A page-1 search now clears the previous result set and pagination flag immediately. If the new query fails, stale results from the previous query are not left visible as though they belong to the new query.
+- This is a narrow UI state fix. Steam request parameters, server result ordering, parsers, and download behavior are unchanged.
+- Validation required: current iOS Release build and all smoke/integration checks. Physical iPad keyboard/network behavior remains unverified until device testing.

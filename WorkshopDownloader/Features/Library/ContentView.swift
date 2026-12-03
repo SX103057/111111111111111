@@ -713,10 +713,20 @@ struct ContentView: View {
 
     @MainActor
     private func searchWorkshop(page targetPage: Int) async {
+        // The search field can still submit from the keyboard while a request is active.
+        // Ignore overlapping requests so an older response cannot overwrite a newer query.
+        guard !isBrowsing else { return }
+
         let normalizedAppID = appID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard UInt32(normalizedAppID) != nil, targetPage > 0 else {
             browseError = "AppID 或页码无效。"
             return
+        }
+        if targetPage == 1 {
+            // Do not leave results from a previous query visible if the new search fails.
+            browseItems = []
+            browsePage = 1
+            browseHasNextPage = false
         }
         isBrowsing = true
         browseError = nil

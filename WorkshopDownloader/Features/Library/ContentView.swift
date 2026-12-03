@@ -684,7 +684,7 @@ struct ContentView: View {
             }
             updateDownloadTask(taskID, status: .completed)
         } catch {
-            SteamDiagnosticLog.shared.append("SteamPipe task: failed: \\(SteamDiagnosticLog.describe(error)).")
+            SteamDiagnosticLog.shared.append("SteamPipe task: failed: \(SteamDiagnosticLog.describe(error)).")
             let wasCancelled = Task.isCancelled
                 || error is CancellationError
                 || (error as? URLError)?.code == .cancelled
@@ -744,7 +744,7 @@ struct ContentView: View {
             }
             updateDownloadTask(taskID, status: .completed)
         } catch {
-            SteamDiagnosticLog.shared.append("Direct download task: failed: \\(SteamDiagnosticLog.describe(error)).")
+            SteamDiagnosticLog.shared.append("Direct download task: failed: \(SteamDiagnosticLog.describe(error)).")
             let wasCancelled = Task.isCancelled
                 || error is CancellationError
                 || (error as? URLError)?.code == .cancelled

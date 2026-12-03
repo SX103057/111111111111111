@@ -967,7 +967,8 @@ final class SteamDiagnosticLog: @unchecked Sendable {
     private let fileName = "steam-diagnostics.log"
 
     private var logURL: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Diagnostics", isDirectory: true)
             .appendingPathComponent(fileName)
     }
 

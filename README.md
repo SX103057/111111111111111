@@ -5,7 +5,7 @@
 ## 当前开发状态
 
 - 当前开发分支：`feat/pics-workshop-depot-integrated`
-- 当前 HEAD：`d01a33902474f84658437ee43b98f7f9fac02d32`
+- Run 209 验证的应用代码提交：`d01a33902474f84658437ee43b98f7f9fac02d32`（之后的提交仅更新项目文档，未修改应用代码）。
 - 最新 CI：[Run 209](https://github.com/SX103057/111111111111111/actions/runs/47056767866)，结果 **success**。
 - Run 209：Xcode iOS Release 构建成功，41 项 smoke tests 通过，本地 HTTP 进度/取消测试通过，Steam 在线探测步骤完成，unsigned IPA 打包上传成功。
 - 最新 IPA artifact：[`15694049398`](https://github.com/SX103057/111111111111111/actions/runs/47056767866/artifacts/15694049398)，743,980 bytes；artifact ZIP SHA-256：`49f88598c8159ae945ea274cb449e0655b2372a0924c07927f734f12534625c6`。**这是未签名 IPA，不代表已在 iPad 安装或实测。**

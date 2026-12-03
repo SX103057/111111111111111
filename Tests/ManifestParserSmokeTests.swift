@@ -2595,7 +2595,10 @@ enum ManifestParserSmokeTests {
                "preview_url":"https://example.com/sts2.png","title":"Test Mod","short_description":"A test","tags":[{"tag":"baselib","display_name":"BaseLib"}],
                "lifetime_subscriptions":1316030,"lifetime_favorited":89134,"views":886258},
               {"publishedfileid":"3737335128","consumer_appid":2868840,"creator":"76561198000000001",
-               "preview_url":"https://example.com/sts2b.png","title":"Second Mod","short_description":"Second"},
+               "preview_url":"https://example.com/sts2b.png","title":"Second Mod","short_description":"Second",
+               "lifetime_subscriptions":"42","lifetime_favorited":"not-a-number","views":-1},
+              {"publishedfileid":"3737335129","consumer_appid":2868840,"creator":"76561198000000001",
+               "preview_url":"https://example.com/sts2c.png","title":"Third Mod","short_description":"Third"},
               {"publishedfileid":"3737335127","consumer_appid":2868840,"creator":"76561198000000001",
                "preview_url":"https://example.com/sts2.png","title":"Duplicate Mod","short_description":"Duplicate"}
             ]
@@ -2608,13 +2611,16 @@ enum ManifestParserSmokeTests {
         let html = "<script id=\"valve-ssr-data\" type=\"application/json\">" +
             String(data: data, encoding: .utf8)! + "</script>"
         let result = SteamWorkshopBrowseParser.parse(html, appID: "2868840", fallbackPage: 1)
-        precondition(result.items.count == 2, "SSR parser must remove duplicates without sorting the Steam result order")
-        precondition(result.items.map(\.publishedFileID) == ["3737335127", "3737335128"])
+        precondition(result.items.count == 3, "SSR parser must remove duplicates without sorting the Steam result order")
+        precondition(result.items.map(\.publishedFileID) == ["3737335127", "3737335128", "3737335129"])
         precondition(result.items[0].authorName == "apricity")
         precondition(result.items[0].metrics?.lifetimeSubscriptions == 1_316_030)
         precondition(result.items[0].metrics?.lifetimeFavorited == 89_134)
         precondition(result.items[0].metrics?.views == 886_258)
-        precondition(result.items[1].metrics == nil, "missing SSR metrics must remain optional")
+        precondition(result.items[1].metrics?.lifetimeSubscriptions == 42, "numeric metric strings must parse")
+        precondition(result.items[1].metrics?.lifetimeFavorited == nil, "malformed metric strings must be ignored")
+        precondition(result.items[1].metrics?.views == nil, "negative metrics must be ignored")
+        precondition(result.items[2].metrics == nil, "fully missing SSR metrics must remain optional")
         precondition(result.hasNextPage)
     }
 

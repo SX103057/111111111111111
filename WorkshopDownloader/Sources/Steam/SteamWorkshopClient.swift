@@ -341,14 +341,14 @@ struct SteamWorkshopClient {
                   let html = String(data: data, encoding: .utf8),
                   let description = SteamWorkshopBrowseParser.localizedPageDescription(from: html),
                   !description.isEmpty else {
-                SteamDiagnosticLog.shared.append("Workshop localized page: no usable description for PublishedFileID=\\(publishedFileID).")
+                SteamDiagnosticLog.shared.append("Workshop localized page: no usable description for PublishedFileID=\(publishedFileID).")
                 return nil
             }
-            let containsHan = description.range(of: #"\\p{Han}"#, options: .regularExpression) != nil
-            SteamDiagnosticLog.shared.append("Workshop localized page: description loaded for PublishedFileID=\\(publishedFileID), characters=\\(description.count), containsHan=\\(containsHan).")
+            let containsHan = description.range(of: #"\p{Han}"#, options: .regularExpression) != nil
+            SteamDiagnosticLog.shared.append("Workshop localized page: description loaded for PublishedFileID=\(publishedFileID), characters=\(description.count), containsHan=\(containsHan).")
             return description
         } catch {
-            SteamDiagnosticLog.shared.append("Workshop localized page: request failed for PublishedFileID=\\(publishedFileID), error=\\(SteamDiagnosticLog.describe(error)).")
+            SteamDiagnosticLog.shared.append("Workshop localized page: request failed for PublishedFileID=\(publishedFileID), error=\(SteamDiagnosticLog.describe(error)).")
             return nil
         }
     }
@@ -545,7 +545,7 @@ enum SteamWorkshopBrowseParser {
         // page can contain the full description; browse SSR usually has only
         // short_description.
         if let chineseText = candidates.first(where: {
-            $0.range(of: #"\\p{Han}"#, options: .regularExpression) != nil
+            $0.range(of: #"\p{Han}"#, options: .regularExpression) != nil
         }) {
             return chineseText
         }

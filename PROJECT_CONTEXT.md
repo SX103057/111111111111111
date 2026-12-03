@@ -1305,3 +1305,12 @@
 - STS2 anonymous Manifest Request Code still returns `EResult=15 (AccessDenied)`; no manifest/chunks downloaded and no access control bypass attempted.
 - Further UI review found AppID and search query fields remained editable during an active browse request. This could display results for the captured old query while the visible fields had already changed. Disable both inputs during browse requests, matching the existing disabled sort picker and search button. No network, sorting, parser, or download behavior change.
 - PR #2 remains open and draft; GitHub reports mergeable/clean. Do not merge without explicit user authorization.
+
+
+## 2026-12-03 — Lookup interaction state hardening
+
+- Review found that Workshop result-row “查看” buttons remained active while a details lookup was in progress. A second tap could replace the visible AppID/PublishedFileID inputs while the first request was still completing, leaving the form and returned detail sheet out of sync.
+- Added an in-flight guard inside `lookupItem()` and disabled result-row lookup actions while browsing or looking up.
+- Disabled AppID and PublishedFileID text inputs during an active details lookup so the displayed identifiers remain consistent with the request in flight.
+- No Steam request parameters, search behavior, detail parsing, download queue, or authorization behavior changed.
+- Validation required: iOS Release build and existing smoke/integration checks. Physical iPad interaction remains unverified.

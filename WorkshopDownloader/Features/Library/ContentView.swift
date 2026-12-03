@@ -88,11 +88,12 @@ struct ContentView: View {
                     TextField("游戏 AppID（STS2：2868840）", text: $appID)
                         .keyboardType(.numberPad)
                         .textFieldStyle(.roundedBorder)
-                        .disabled(isBrowsing)
+                        .disabled(isBrowsing || isLookingUp)
 
                     TextField("粘贴工坊链接或 PublishedFileID", text: $publishedFileID)
                         .keyboardType(.URL)
                         .textFieldStyle(.roundedBorder)
+                        .disabled(isLookingUp)
 
                     Picker("排序", selection: $browseSort) {
                         ForEach(SteamWorkshopBrowseSort.allCases) { option in
@@ -180,6 +181,7 @@ struct ContentView: View {
                                     }
                                 }
                                 .buttonStyle(.bordered)
+                                .disabled(isBrowsing || isLookingUp)
                             }
                             .padding(.vertical, 4)
                         }
@@ -755,6 +757,8 @@ struct ContentView: View {
 
     @MainActor
     private func lookupItem() async {
+        // Ignore secondary entry points (such as a result-row tap) while a lookup is active.
+        guard !isLookingUp else { return }
         guard let normalizedID = normalizedPublishedFileID else {
             statusMessage = "请输入有效的 Steam 工坊条目 ID 或 steamcommunity.com 工坊链接。"
             return

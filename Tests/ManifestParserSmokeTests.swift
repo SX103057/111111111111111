@@ -197,8 +197,7 @@ enum ManifestParserSmokeTests {
         let received = try Data(contentsOf: savedURL)
         let expected = Data((0..<payloadSize).map { UInt8(($0 * 31) & 0xFF) })
         precondition(received == expected, "direct download did not preserve the complete response body")
-        precondition(savedURL.deletingLastPathComponent().lastPathComponent == "Downloads")
-        precondition(savedURL.lastPathComponent.hasPrefix("WorkshopDownloader-progress-"))
+        precondition(savedURL.deletingLastPathComponent().lastPathComponent == "Downloads")        precondition(savedURL.lastPathComponent.hasPrefix("WorkshopDownloader-progress-"))
 
         try await Task.sleep(nanoseconds: 250_000_000)
         let byteUpdates = updates.filter {
@@ -397,8 +396,7 @@ enum ManifestParserSmokeTests {
             maximumEntries: 10
         ).load()
         precondition(reloaded.count == 2, "history did not survive store recreation")
-        precondition(reloaded[0].source == .supplyStation && reloaded[1].source == .steamAnonymous, "history chronological order is incorrect")
-        precondition(reloaded[1].relativePaths.count == 2, "Steam file list did not survive reload")
+        precondition(reloaded[0].source == .supplyStation && reloaded[1].source == .steamAnonymous, "history chronological order is incorrect")        precondition(reloaded[1].relativePaths.count == 2, "Steam file list did not survive reload")
 
         do {
             _ = try store.record(
@@ -597,8 +595,7 @@ enum ManifestParserSmokeTests {
         _ = try store.transition(id: interrupted.id, to: .running, at: Date(timeIntervalSince1970: 210))
         let errorRecord = try store.transition(
             id: interrupted.id,
-            to: .failed,
-            errorMessage: "Request failed: https://cdn.example/path?token=secret",
+            to: .failed,            errorMessage: "Request failed: https://cdn.example/path?token=secret",
             at: Date(timeIntervalSince1970: 220)
         )
         precondition(errorRecord.errorMessage == "任务未完成；请重新查询条目后从头重试。", "task error message did not redact URL data")
@@ -797,8 +794,7 @@ enum ManifestParserSmokeTests {
             {
                 "228980" { "name" "Steamworks Common Redistributables" }
                 "workshopdepot" "646571"
-            }
-        }
+            }        }
         """
         let depot = try SteamAppInfoParser.workshopDepotID(from: Data(appInfo.utf8) + Data([0]))
         precondition(depot == 646571)
@@ -824,7 +820,7 @@ enum ManifestParserSmokeTests {
         precondition(paidMetadata.workshopDepotID == nil)
 
         let packageResponse = SteamProtobufMessage.fieldBytes(
-            2,
+            3,
             SteamProtobufMessage.fieldVarint(1, 17906)
                 + SteamProtobufMessage.fieldVarint(2, 123)
                 + SteamProtobufMessage.fieldBytes(5, Data("package-buffer".utf8))
@@ -997,8 +993,7 @@ enum ManifestParserSmokeTests {
             Data(encodeVarint(UInt64(appID)))
         ) + SteamProtobufMessage.fieldVarint(6, 0)
         let unknownResult = try SteamPICSPayloadParser.productInfo(
-            responseBodies: [unknownResponse],
-            requestedAppID: appID
+            responseBodies: [unknownResponse],            requestedAppID: appID
         )
         precondition(unknownResult.unknownAppID)
 
@@ -1197,8 +1192,7 @@ enum ManifestParserSmokeTests {
         precondition(secondWrittenBytes == secondPayload)
 
         let cancelledRoot = FileManager.default.temporaryDirectory
-            .appendingPathComponent("WorkshopCancelledWriteTest-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: cancelledRoot) }
+            .appendingPathComponent("WorkshopCancelledWriteTest-\(UUID().uuidString)", isDirectory: true)        defer { try? FileManager.default.removeItem(at: cancelledRoot) }
         var cancellationChecks = 0
         do {
             _ = try SteamDepotFileWriter.writeAll(
@@ -1397,8 +1391,7 @@ enum ManifestParserSmokeTests {
 
         let directHalf = WorkshopDownloadProgress(
             phase: .downloadingDirectFile,
-            bytesReceived: 512,
-            expectedBytes: 1_024
+            bytesReceived: 512,            expectedBytes: 1_024
         )
         precondition(directHalf.fractionCompleted == 0.5)
 
@@ -1598,7 +1591,6 @@ enum ManifestParserSmokeTests {
         appendUInt32LE(UInt32(payload.count), to: &container)
         appendUInt32LE(0, to: &container)
         container.append(contentsOf: Array("zsv".utf8))
-
         let chunk = SteamDepotChunk(
             id: Data(repeating: 0xB2, count: 20),
             checksum: 0x06270214,
@@ -1797,8 +1789,7 @@ enum ManifestParserSmokeTests {
 
     private static func testManifestZIPStoredAndDeflated() throws {
         let storedBase64 = "UEsDBBQAAAAAAEIpgV3Dk2G3HAAAABwAAAAMAAAAbWFuaWZlc3QuYmluc3RlYW0tZGVwb3QtbWFuaWZlc3QtcGF5bG9hZFBLAQIUAxQAAAAAAEIpgV3Dk2G3HAAAABwAAAAMAAAAAAAAAAAAAACAAQAAAABtYW5pZmVzdC5iaW5QSwUGAAAAAAEAAQA6AAAARgAAAAAA"
-        let deflatedBase64 = "UEsDBBQAAAAIAEIpgV3Dk2G3HgAAABwAAAAMAAAAbWFuaWZlc3QuYmluKy5JTczVTUktyC/RzU3My0xLLS7RLUiszMlPTAEAUEsBAhQDFAAAAAgAQimBXcOTYbceAAAAHAAAAAwAAAAAAAAAAAAAAIABAAAAAG1hbmlmZXN0LmJpblBLBQYAAAAAAQABADoAAABIAAAAAAA="
-        guard
+        let deflatedBase64 = "UEsDBBQAAAAIAEIpgV3Dk2G3HgAAABwAAAAMAAAAbWFuaWZlc3QuYmluKy5JTczVTUktyC/RzU3My0xLLS7RLUiszMlPTAEAUEsBAhQDFAAAAAgAQimBXcOTYbceAAAAHAAAAAwAAAAAAAAAAAAAAIABAAAAAG1hbmlmZXN0LmJpblBLBQYAAAAAAQABADoAAABIAAAAAAA="        guard
             let stored = Data(base64Encoded: storedBase64),
             let deflated = Data(base64Encoded: deflatedBase64)
         else {
@@ -1997,8 +1988,7 @@ enum ManifestParserSmokeTests {
             URLQueryItem(name: "publishedfileids[0]", value: publishedFileID),
             URLQueryItem(name: "appid", value: String(appID)),
             URLQueryItem(name: "includechildren", value: "true")
-        ]
-        guard let body = form.percentEncodedQuery?.data(using: .utf8) else {
+        ]        guard let body = form.percentEncodedQuery?.data(using: .utf8) else {
             print("LIVE WORKSHOP probe failed: could not encode request")
             return
         }
@@ -2196,7 +2186,6 @@ enum ManifestParserSmokeTests {
             print("LIVE WORKSHOP details request failed: \(error.localizedDescription)")
         }
     }
-
 
 
     private static func runLiveSTS2WorkshopSSRFieldsProbe() async {
@@ -2397,8 +2386,7 @@ enum ManifestParserSmokeTests {
                     }
                     var variantRequest = URLRequest(url: url, timeoutInterval: 30)
                     variantRequest.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
-                    variantRequest.setValue("Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
-                    let (variantData, variantResponse) = try await URLSession.shared.data(for: variantRequest)
+                    variantRequest.setValue("Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")                    let (variantData, variantResponse) = try await URLSession.shared.data(for: variantRequest)
                     guard let variantHTTP = variantResponse as? HTTPURLResponse,
                           (200..<300).contains(variantHTTP.statusCode),
                           let html = String(data: variantData, encoding: .utf8) else {
@@ -2597,8 +2585,7 @@ enum ManifestParserSmokeTests {
                     )
                     grantedCount += 1
                     print("LIVE STS2 item=\(publishedFileID): anonymous Manifest Request Code granted=true")
-                } catch let error as SteamCMProtocolError {
-                    switch error {
+                } catch let error as SteamCMProtocolError {                    switch error {
                     case .serviceMethodRejected(let method, let resultCode, _):
                         if resultCode == 15 { deniedCount += 1 }
                         print("LIVE STS2 item=\(publishedFileID): Manifest Request Code rejected; method=\(method), EResult=\(resultCode)")
@@ -2797,8 +2784,7 @@ enum ManifestParserSmokeTests {
         let queryData = """
         {"queries":[
           {"queryKey":["PlayerLinkDetails","76561198000000001"],"state":{"data":{"public_data":{"persona_name":"apricity"}}}},
-          {"queryKey":["workshop_browse",2868840,"trend"],"state":{"data":{
-            "current_page":1,"total_pages":2,"results":[
+          {"queryKey":["workshop_browse",2868840,"trend"],"state":{"data":{            "current_page":1,"total_pages":2,"results":[
               {"publishedfileid":"3737335127","consumer_appid":2868840,"creator":"76561198000000001",
                "preview_url":"https://example.com/sts2.png","title":"Test Mod","short_description":"A test","tags":[{"tag":"baselib","display_name":"BaseLib"}],
                "lifetime_subscriptions":1316030,"lifetime_favorited":89134,"views":886258},
@@ -2998,7 +2984,6 @@ enum ManifestParserSmokeTests {
         } catch SteamCMProtocolError.malformedProtobuf {
             // Expected.
         }
-
         do {
             _ = try SteamCMPacketCodec.decode(Data([0x01, 0x02, 0x03]))
             preconditionFailure("truncated Steam packet was not rejected")

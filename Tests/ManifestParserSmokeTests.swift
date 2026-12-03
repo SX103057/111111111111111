@@ -2043,6 +2043,73 @@ enum ManifestParserSmokeTests {
 
 
 
+    private static func runLiveSTS2WorkshopSSRFieldsProbe() async {
+        let candidateKeys = [
+            "subscriptions", "total_unique_subscriptions", "num_subscriptions",
+            "time_updated", "last_updated", "time_created", "trend_score",
+            "score", "views", "favorited", "votes_up"
+        ]
+        for sort in [SteamWorkshopBrowseSort.mostSubscribed, .recentlyUpdated] {
+            do {
+                var components = URLComponents(string: "https://steamcommunity.com/workshop/browse/")!
+                components.queryItems = [
+                    URLQueryItem(name: "appid", value: "2868840"),
+                    URLQueryItem(name: "searchtext", value: ""),
+                    URLQueryItem(name: "childpublishedfileid", value: "0"),
+                    URLQueryItem(name: "l", value: "schinese"),
+                    URLQueryItem(name: "browsesort", value: sort.browseSort),
+                    URLQueryItem(name: "section", value: "readytouseitems"),
+                    URLQueryItem(name: "p", value: "1"),
+                    URLQueryItem(name: "numperpage", value: "30")
+                ]
+                guard let url = components.url else { continue }
+                var request = URLRequest(url: url, timeoutInterval: 30)
+                request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
+                request.setValue("Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
+                let (data, response) = try await URLSession.shared.data(for: request)
+                guard let http = response as? HTTPURLResponse,
+                      (200..<300).contains(http.statusCode),
+                      let html = String(data: data, encoding: .utf8) else {
+                    print("LIVE STS2 Workshop SSR fields: HTTP/encoding failure for sort=\(sort.rawValue).")
+                    continue
+                }
+                let pattern = #"<script\\b[^>]*id="valve-ssr-data"[^>]*>(.*?)</script>"#
+                guard let regex = try? NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators]),
+                      let match = regex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
+                      let range = Range(match.range(at: 1), in: html),
+                      let root = try JSONSerialization.jsonObject(with: Data(html[range].utf8)) as? [String: Any],
+                      let context = root["renderContext"] as? [String: Any],
+                      let queryData = context["queryData"] as? String,
+                      let queryRoot = try JSONSerialization.jsonObject(with: Data(queryData.utf8)) as? [String: Any],
+                      let queries = queryRoot["queries"] as? [Any],
+                      let browseData = queries.compactMap({ entry -> [String: Any]? in
+                          guard let object = entry as? [String: Any],
+                                let state = object["state"] as? [String: Any],
+                                let stateData = state["data"] as? [String: Any],
+                                stateData["results"] is [Any] else { return nil }
+                          return stateData
+                      }).first,
+                      let results = browseData["results"] as? [Any] else {
+                    print("LIVE STS2 Workshop SSR fields: parse failure for sort=\(sort.rawValue).")
+                    continue
+                }
+                let first = results.first as? [String: Any] ?? [:]
+                print("LIVE STS2 Workshop SSR fields: sort=\(sort.rawValue), resultCount=\(results.count), firstResultKeys=\(first.keys.sorted().joined(separator: "," )).")
+                for entry in results.prefix(10) {
+                    guard let item = entry as? [String: Any],
+                          let id = stringValue(item["publishedfileid"]) else { continue }
+                    let values = candidateKeys.compactMap { key -> String? in
+                        guard let value = item[key] else { return nil }
+                        return "\(key)=\(String(describing: value))"
+                    }
+                    print("LIVE STS2 Workshop SSR metric: sort=\(sort.rawValue), id=\(id), fields=\(values.joined(separator: ";" )).")
+                }
+            } catch {
+                print("LIVE STS2 Workshop SSR fields failed: sort=\(sort.rawValue), error=\(error.localizedDescription)")
+            }
+        }
+    }
+
     private static func runLiveSTS2WorkshopBrowseProbe() async throws {
         let client = SteamWorkshopClient()
         var fingerprints: [String: [String]] = [:]
@@ -2174,6 +2241,7 @@ enum ManifestParserSmokeTests {
                 }
             }
         }
+        await runLiveSTS2WorkshopSSRFieldsProbe()
         // Compare Steam search results against title, short description, tags,
         // and the full description returned by GetPublishedFileDetails.
         let diagnosticQuery = "baselib"

@@ -492,3 +492,16 @@ GitHub Actions Run 169 (47010445612, retry attempt 2) completed successfully on 
 - Explicit app_branch=public did not change the STS2 result. The current evidence establishes that the anonymous session is denied; it does not reveal whether Steam's server-side cause is ownership/entitlement or another access check. Do not keep changing protocol fields without new evidence, and do not attempt to bypass the denial.
 
 The app now maps this exact service-method/EResult combination to a clear Chinese error message: Steam denied the Workshop manifest authorization for the anonymous session; the user should verify the public identifiers/branch, and the item cannot currently be downloaded through anonymous SteamPipe. Other service-method errors retain their generic diagnostics. A smoke test covers this mapping.
+
+ 
+## 15. Public Workshop browsing (2026-12-03)
+
+Added an initial in-app public Workshop browser using Steam Community's public `/workshop/browse/` page, based on the independently inspected WorkshopAndroidDownloader implementation.
+
+- Default browse target remains STS2 AppID 2868840.
+- Supports a search query, trending sort, seven-day window, 30 items per page, and manual next-page loading.
+- Parser supports both legacy `workshopItem` HTML markup and the current Valve SSR `valve-ssr-data` renderContext shape, including creator-name resolution through PlayerLinkDetails.
+- Browse results are metadata only. Opening a result reuses the existing published-file details lookup; the existing download path still enforces public visibility checks and Steam authorization.
+- Requests go directly to Steam Community over HTTPS. No third-party proxy, credential relay, or Steam login is introduced.
+- Parser smoke tests cover legacy HTML and Valve SSR. Search failures are shown in the UI and logged locally; manual URL/ID lookup remains available as fallback.
+- This is an initial browse implementation, not a guarantee that Steam's undocumented HTML structure will remain stable. It should be tested on the iPad against the live STS2 page.

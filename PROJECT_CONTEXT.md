@@ -1037,3 +1037,14 @@
 - Explicit app_branch=public did not fix the denial. No evidence identifies the precise server-side reason. Do not continue blind protocol changes or bypass Steam access checks.
 - Latest unsigned IPA artifact ZIP SHA-256: 5017ed1da6d76d46afd1372dd1670cf0cbd17968074b366ec522e86671347c35; contained IPA SHA-256: 10a8a0cd9fd4857c7fce4705039b727b36075df2ed121299a9a688278ceff69a. The verified file is available at /mnt/data/WorkshopDownloader-Run47010445612-attempt2-unsigned.ipa; artifact expires 2026-12-10.
 - Next: add a specific user-facing AccessDenied explanation for ContentServerDirectory.GetManifestRequestCode#1 with EResult 15, test it, then shift effort back to product usability and a documented authorization limitation rather than repeated live retries.
+
+ 
+## 2026-12-03 — Public Workshop browse feature added
+
+- Commit after 37ee02b9 adds an initial public Steam Community Workshop browser to the iOS app.
+- Default AppID is STS2 2868840. Search uses the public /workshop/browse/ HTML route with trending sort, seven-day window and 30 results/page.
+- Parser supports legacy workshopItem HTML and Valve SSR valve-ssr-data renderContext, including creator name resolution.
+- UI exposes search and next-page loading; selecting a result reuses the existing details lookup. Existing download authorization and public visibility checks remain unchanged.
+- No Steam credentials or third-party proxy are used. Manual URL/PublishedFileID entry remains as fallback.
+- Added two parser smoke tests; expected suite count is now 34.
+- Next: wait for CI; then live-test the STS2 browse page on iPad. Do not claim live browsing works until the actual response is verified. Keep SteamPipe AccessDenied separate from browse success.

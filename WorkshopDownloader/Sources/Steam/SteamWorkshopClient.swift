@@ -52,6 +52,23 @@ struct SteamWorkshopItemDetails: Identifiable {
     }
 }
 
+
+struct SteamWorkshopBrowseItem: Identifiable, Equatable {
+    var id: String { publishedFileID }
+    let appID: String
+    let publishedFileID: String
+    let title: String
+    let authorName: String
+    let previewURL: URL?
+    let description: String
+}
+
+struct SteamWorkshopBrowsePage {
+    let items: [SteamWorkshopBrowseItem]
+    let page: Int
+    let hasNextPage: Bool
+}
+
 struct SteamWorkshopClient {
     private let session: URLSession
     private let maximumResponseBytes: Int
@@ -60,6 +77,56 @@ struct SteamWorkshopClient {
     init(session: URLSession = .shared, maximumResponseBytes: Int = 2 * 1024 * 1024) {
         self.session = session
         self.maximumResponseBytes = max(1, maximumResponseBytes)
+    }
+
+
+    func searchWorkshop(
+        appID: String,
+        query: String,
+        page: Int = 1
+    ) async throws -> SteamWorkshopBrowsePage {
+        let normalizedAppID = appID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard UInt32(normalizedAppID) != nil, page > 0 else {
+            throw SteamWorkshopClientError.invalidIdentifier
+        }
+        var components = URLComponents(string: "https://steamcommunity.com/workshop/browse/")!
+        components.queryItems = [
+            URLQueryItem(name: "appid", value: normalizedAppID),
+            URLQueryItem(name: "searchtext", value: query),
+            URLQueryItem(name: "childpublishedfileid", value: "0"),
+            URLQueryItem(name: "l", value: "schinese"),
+            URLQueryItem(name: "browsesort", value: "trend"),
+            URLQueryItem(name: "section", value: "readytouseitems"),
+            URLQueryItem(name: "actualsort", value: "trend"),
+            URLQueryItem(name: "days", value: "7"),
+            URLQueryItem(name: "p", value: String(page)),
+            URLQueryItem(name: "numperpage", value: "30")
+        ]
+        guard let url = components.url else {
+            throw SteamWorkshopClientError.invalidRequest
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 20
+        request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
+        request.setValue("Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
+        SteamDiagnosticLog.shared.append("Workshop browse: requesting AppID=\\(normalizedAppID), page=\\(page), queryLength=\\(query.utf8.count).")
+        let (data, response) = try await SteamContentDirectoryClient.boundedResponse(
+            for: request,
+            using: session,
+            maximumBytes: maximumResponseBytes,
+            tooLarge: SteamWorkshopClientError.responseTooLarge
+        )
+        guard let http = response as? HTTPURLResponse else {
+            throw SteamWorkshopClientError.invalidResponse
+        }
+        SteamDiagnosticLog.shared.append("Workshop browse: HTTP \\(http.statusCode), responseBytes=\\(data.count).")
+        guard (200..<300).contains(http.statusCode), let html = String(data: data, encoding: .utf8) else {
+            throw SteamWorkshopClientError.httpStatus(http.statusCode)
+        }
+        let result = SteamWorkshopBrowseParser.parse(html, appID: normalizedAppID, fallbackPage: page)
+        SteamDiagnosticLog.shared.append("Workshop browse: parsed items=\\(result.items.count), hasNextPage=\\(result.hasNextPage).")
+        return result
     }
 
     func fetchDetails(appID: String, publishedFileID: String) async throws -> SteamWorkshopItemDetails {
@@ -209,3 +276,131 @@ enum SteamWorkshopClientError: LocalizedError {
         }
     }
 }
+
+
+enum SteamWorkshopBrowseParser {
+    static func parse(_ html: String, appID: String, fallbackPage: Int) -> SteamWorkshopBrowsePage {
+        if let ssr = parseSSR(html, fallbackPage: fallbackPage) {
+            return ssr
+        }
+        let blockPattern = #"<div\\b[^>]*class="workshopItem"[^>]*>(.*?<div class="workshopItemAuthorName ellipsis">.*?</div>.*?)</div>"#
+        let headerPattern = #"<a\\b[^>]*href="[^"]*?id=(\\d+)[^"]*"[^>]*class="ugc"[^>]*data-appid="(\\d+)"[^>]*data-publishedfileid="\\d+"[^>]*>"#
+        let blocks = matches(blockPattern, in: html)
+        let items: [SteamWorkshopBrowseItem] = blocks.compactMap { block in
+            guard let header = firstMatch(headerPattern, in: block), header.count >= 3 else { return nil }
+            let id = header[1]
+            let itemAppID = header[2]
+            let title = firstCapture(#"class="workshopItemTitle ellipsis">(.*?)</div>"#, in: block).map(decodeHTML) ?? "Workshop \\(id)"
+            let author = firstCapture(#"class="workshopItemAuthorName ellipsis">.*?<a\\b[^>]*>(.*?)</a>"#, in: block).map(decodeHTML) ?? ""
+            let image = firstCapture(#"class="workshopItemPreviewImage[^"]*"\\s+src="([^"]+)""#, in: block)
+            return SteamWorkshopBrowseItem(
+                appID: itemAppID,
+                publishedFileID: id,
+                title: title,
+                authorName: author,
+                previewURL: image.flatMap(URL.init(string:)),
+                description: ""
+            )
+        }
+        let next = html.contains("&p=\\(fallbackPage + 1)") && html.contains("class='pagebtn'")
+        return SteamWorkshopBrowsePage(items: items, page: fallbackPage, hasNextPage: next)
+    }
+
+    private static func parseSSR(_ html: String, fallbackPage: Int) -> SteamWorkshopBrowsePage? {
+        let scriptPattern = #"<script\\b[^>]*id="valve-ssr-data"[^>]*>(.*?)</script>"#
+        guard let raw = firstCapture(scriptPattern, in: html),
+              let data = raw.data(using: .utf8),
+              let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let context = root["renderContext"] as? [String: Any],
+              let queryData = context["queryData"] as? String,
+              let queryBytes = queryData.data(using: .utf8),
+              let queryRoot = (try? JSONSerialization.jsonObject(with: queryBytes)) as? [String: Any],
+              let queries = queryRoot["queries"] as? [Any] else {
+            return nil
+        }
+        var creatorNames: [String: String] = [:]
+        for entry in queries {
+            guard let object = entry as? [String: Any],
+                  let key = object["queryKey"] as? [Any],
+                  key.first as? String == "PlayerLinkDetails",
+                  key.count > 1,
+                  let steamID = key[1] as? String,
+                  let state = object["state"] as? [String: Any],
+                  let stateData = state["data"] as? [String: Any],
+                  let publicData = stateData["public_data"] as? [String: Any],
+                  let name = publicData["persona_name"] as? String,
+                  !name.isEmpty else { continue }
+            creatorNames[steamID] = name
+        }
+        guard let browseData = queries.compactMap({ entry -> [String: Any]? in
+            guard let object = entry as? [String: Any],
+                  let state = object["state"] as? [String: Any],
+                  let data = state["data"] as? [String: Any],
+                  data["current_page"] != nil,
+                  data["total_pages"] != nil,
+                  data["results"] is [Any] else { return nil }
+            return data
+        }).first,
+        let results = browseData["results"] as? [Any] else { return nil }
+        let currentPage = (browseData["current_page"] as? Int) ?? fallbackPage
+        let totalPages = (browseData["total_pages"] as? Int) ?? currentPage
+        let items = results.compactMap { entry -> SteamWorkshopBrowseItem? in
+            guard let item = entry as? [String: Any],
+                  let id = string(item["publishedfileid"]),
+                  UInt64(id) != nil,
+                  let itemAppID = string(item["consumer_appid"]),
+                  UInt32(itemAppID) != nil else { return nil }
+            let creator = string(item["creator"]) ?? ""
+            let preview = string(item["preview_url"])
+            return SteamWorkshopBrowseItem(
+                appID: itemAppID,
+                publishedFileID: id,
+                title: string(item["title"]) ?? "Workshop \\(id)",
+                authorName: creatorNames[creator] ?? "",
+                previewURL: preview.flatMap(URL.init(string:)),
+                description: string(item["short_description"]) ?? ""
+            )
+        }
+        return SteamWorkshopBrowsePage(items: items, page: currentPage, hasNextPage: currentPage < totalPages)
+    }
+
+    private static func string(_ value: Any?) -> String? {
+        if let value = value as? String { return value }
+        if let value = value as? NSNumber { return value.stringValue }
+        return nil
+    }
+
+    private static func matches(_ pattern: String, in value: String) -> [String] {
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators, .caseInsensitive]) else { return [] }
+        let range = NSRange(value.startIndex..., in: value)
+        return regex.matches(in: value, range: range).compactMap { match in
+            guard let range = Range(match.range, in: value) else { return nil }
+            return String(value[range])
+        }
+    }
+
+    private static func firstMatch(_ pattern: String, in value: String) -> [String]? {
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators, .caseInsensitive]),
+              let match = regex.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)) else { return nil }
+        return (0..<match.numberOfRanges).map { index in
+            guard let range = Range(match.range(at: index), in: value) else { return "" }
+            return String(value[range])
+        }
+    }
+
+    private static func firstCapture(_ pattern: String, in value: String) -> String? {
+        guard let match = firstMatch(pattern, in: value), match.count > 1 else { return nil }
+        return match[1]
+    }
+
+    private static func decodeHTML(_ value: String) -> String {
+        let noTags = value.replacingOccurrences(of: #"<[^>]+>"#, with: " ", options: .regularExpression)
+        var decoded = noTags
+        for (entity, replacement) in [("&nbsp;", " "), ("&amp;", "&"), ("&quot;", "\""), ("&#39;", "'"), ("&lt;", "<"), ("&gt;", ">")] {
+            decoded = decoded.replacingOccurrences(of: entity, with: replacement)
+        }
+        decoded = decoded.replacingOccurrences(of: #"&#(\\d+);"#, with: "", options: .regularExpression)
+        return decoded.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+

@@ -30,12 +30,15 @@ enum ManifestParserSmokeTests {
         try testSteamCMPacketRoundTripAndAnonymousFields()
         try testSteamDepotKeyRequestPacket()
         try testManifestAccessDeniedMessage()
+        try testWorkshopBrowseParserLegacyHTML()
+        try testWorkshopBrowseParserValveSSR()
+
         try testSteamCMRejectsMalformedInput()
         try testSteamCMMultiExpansion()
         try testManifestZIPStoredAndDeflated()
         try testManifestZIPRejectsCorruptCRC()
         try testManifestZIPRejectsMultipleEntries()
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection, CDN/CM protocol and ZIP: 32 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection, CDN/CM protocol, Workshop browse parser and ZIP: 34 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -2240,6 +2243,49 @@ enum ManifestParserSmokeTests {
         let fields = try SteamProtobufMessage.decode(packet.body)
         precondition(SteamProtobufMessage.firstVarint(1, in: fields) == 646571)
         precondition(SteamProtobufMessage.firstVarint(2, in: fields) == 646570)
+    }
+
+
+    private static func testWorkshopBrowseParserLegacyHTML() throws {
+        let html = """
+        <div class="workshopItem">
+          <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3677098410" class="ugc" data-appid="646570" data-publishedfileid="3677098410">
+            <img class="workshopItemPreviewImage " src="https://example.com/preview.png">
+          </a>
+          <a class="item_link"><div class="workshopItemTitle ellipsis">Skip &amp; Spire</div></a>
+          <div class="workshopItemAuthorName ellipsis">by&nbsp;<a>Apricity</a></div>
+        </div>
+        """
+        let result = SteamWorkshopBrowseParser.parse(html, appID: "646570", fallbackPage: 1)
+        precondition(result.items.count == 1)
+        precondition(result.items[0].publishedFileID == "3677098410")
+        precondition(result.items[0].title == "Skip & Spire")
+        precondition(result.items[0].authorName == "Apricity")
+        precondition(result.items[0].previewURL?.host == "example.com")
+    }
+
+    private static func testWorkshopBrowseParserValveSSR() throws {
+        let queryData = """
+        {"queries":[
+          {"queryKey":["PlayerLinkDetails","76561198000000001"],"state":{"data":{"public_data":{"persona_name":"apricity"}}}},
+          {"queryKey":["workshop_browse",2868840,"trend"],"state":{"data":{
+            "current_page":1,"total_pages":2,"results":[
+              {"publishedfileid":"3737335127","consumer_appid":2868840,"creator":"76561198000000001",
+               "preview_url":"https://example.com/sts2.png","title":"Test Mod","short_description":"A test"}
+            ]
+          }}}
+        ]}
+        """
+        let context: [String: Any] = ["queryData": queryData]
+        let root: [String: Any] = ["renderContext": context]
+        let data = try JSONSerialization.data(withJSONObject: root)
+        let html = "<script id=\\"valve-ssr-data\\" type=\\"application/json\\">" +
+            String(data: data, encoding: .utf8)! + "</script>"
+        let result = SteamWorkshopBrowseParser.parse(html, appID: "2868840", fallbackPage: 1)
+        precondition(result.items.count == 1)
+        precondition(result.items[0].publishedFileID == "3737335127")
+        precondition(result.items[0].authorName == "apricity")
+        precondition(result.hasNextPage)
     }
 
     private static func testManifestAccessDeniedMessage() throws {

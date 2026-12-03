@@ -3,6 +3,13 @@ import SwiftUI
 struct ContentView: View {
     @State private var appID = "2868840"
     @State private var publishedFileID = ""
+    @State private var browseQuery = ""
+    @State private var browseItems: [SteamWorkshopBrowseItem] = []
+    @State private var browsePage = 1
+    @State private var browseHasNextPage = false
+    @State private var isBrowsing = false
+    @State private var browseError: String?
+
     @State private var itemDetails: SteamWorkshopItemDetails?
     @State private var statusMessage: String?
     @State private var downloadedURL: URL?
@@ -73,6 +80,20 @@ struct ContentView: View {
                         .keyboardType(.URL)
                         .textFieldStyle(.roundedBorder)
 
+                    HStack(spacing: 8) {
+                        TextField("搜索公开工坊条目（STS2）", text: $browseQuery)
+                            .textFieldStyle(.roundedBorder)
+                            .submitLabel(.search)
+                            .onSubmit { Task { await searchWorkshop(reset: true) } }
+                        Button {
+                            Task { await searchWorkshop(reset: true) }
+                        } label: {
+                            if isBrowsing { ProgressView() } else { Image(systemName: "magnifyingglass") }
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(isBrowsing || UInt32(appID) == nil)
+                    }
+
                     Button {
                         Task { await lookupItem() }
                     } label: {
@@ -87,6 +108,63 @@ struct ContentView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(isLookingUp || UInt32(appID.trimmingCharacters(in: .whitespacesAndNewlines)) == nil || normalizedPublishedFileID == nil)
+                }
+
+
+                if let browseError {
+                    Text(browseError)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+                if !browseItems.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("公开工坊结果 · 第 \\(browsePage) 页")
+                            .font(.headline)
+                        ForEach(browseItems) { item in
+                            HStack(spacing: 10) {
+                                if let previewURL = item.previewURL {
+                                    AsyncImage(url: previewURL) { phase in
+                                        if let image = phase.image {
+                                            image.resizable().scaledToFill()
+                                        } else {
+                                            RoundedRectangle(cornerRadius: 8).fill(.quaternary)
+                                                .overlay(Image(systemName: "photo").foregroundStyle(.secondary))
+                                        }
+                                    }
+                                    .frame(width: 76, height: 58)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                                }
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(2)
+                                    Text(item.authorName.isEmpty ? "作者信息未提供" : item.authorName)
+                                        .font(.caption).foregroundStyle(.secondary)
+                                    if !item.description.isEmpty {
+                                        Text(item.description).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                                    }
+                                }
+                                Spacer(minLength: 4)
+                                Button("查看") {
+                                    Task {
+                                        appID = item.appID
+                                        publishedFileID = item.publishedFileID
+                                        await lookupItem()
+                                    }
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                            .padding(.vertical, 4)
+                        }
+                        if browseHasNextPage {
+                            Button(isBrowsing ? "正在加载" : "加载下一页") {
+                                Task { await searchWorkshop(reset: false) }
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(isBrowsing)
+                            .frame(maxWidth: .infinity)
+                        }
+                    }
+                    .padding(12)
+                    .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
                 }
 
                 if let downloadProgress {
@@ -580,6 +658,41 @@ struct ContentView: View {
 
     private var normalizedPublishedFileID: String? {
         SteamWorkshopItemInput.publishedFileID(from: publishedFileID)
+    }
+
+
+    @MainActor
+    private func searchWorkshop(reset: Bool) async {
+        let normalizedAppID = appID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard UInt32(normalizedAppID) != nil else {
+            browseError = "AppID 必须是有效的数字。"
+            return
+        }
+        let targetPage = reset ? 1 : browsePage + 1
+        isBrowsing = true
+        browseError = nil
+        defer { isBrowsing = false }
+        do {
+            let result = try await steamClient.searchWorkshop(
+                appID: normalizedAppID,
+                query: browseQuery.trimmingCharacters(in: .whitespacesAndNewlines),
+                page: targetPage
+            )
+            if reset {
+                browseItems = result.items
+            } else {
+                let existing = Set(browseItems.map(\\.publishedFileID))
+                browseItems.append(contentsOf: result.items.filter { !existing.contains($0.publishedFileID) })
+            }
+            browsePage = result.page
+            browseHasNextPage = result.hasNextPage
+            if result.items.isEmpty {
+                browseError = "没有解析到公开条目。Steam 页面结构或网络响应可能已变化；可改用工坊链接或 ID 查询。"
+            }
+        } catch {
+            browseError = "工坊搜索失败：\\(error.localizedDescription)"
+            SteamDiagnosticLog.shared.append("Workshop browse failed: \\(SteamDiagnosticLog.describe(error)).")
+        }
     }
 
     @MainActor

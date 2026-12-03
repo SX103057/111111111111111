@@ -532,6 +532,7 @@ struct SteamCMAnonymousClient: Sendable {
     }
 
     private func loadCMServers() async throws -> [String] {
+        diagnosticLog("CM directory: requesting WebSocket endpoint list.")
         guard let endpoint = URL(string: "https://api.steampowered.com/ISteamDirectory/GetCMListForConnect/v1/") else {
             throw SteamCMProtocolError.noCMServers
         }
@@ -555,7 +556,12 @@ struct SteamCMAnonymousClient: Sendable {
             maximumBytes: 512 * 1024,
             tooLarge: SteamCMProtocolError.directoryResponseTooLarge
         )
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+        guard let http = response as? HTTPURLResponse else {
+            diagnosticLog("CM directory: response was not HTTP.")
+            throw SteamCMProtocolError.noCMServers
+        }
+        diagnosticLog("CM directory: HTTP \(http.statusCode), responseBytes=\(data.count).")
+        guard (200..<300).contains(http.statusCode) else {
             throw SteamCMProtocolError.noCMServers
         }
 
@@ -563,6 +569,7 @@ struct SteamCMAnonymousClient: Sendable {
         do {
             decoded = try JSONDecoder().decode(SteamCMDirectoryEnvelope.self, from: data)
         } catch {
+            diagnosticLog("CM directory: JSON decode failed: \(SteamDiagnosticLog.describe(error)).")
             throw SteamCMProtocolError.noCMServers
         }
 
@@ -612,6 +619,7 @@ struct SteamCMAnonymousClient: Sendable {
             }
             if !appended { break }
         }
+        diagnosticLog("CM directory: accepted \(ordered.count) WebSocket endpoints across \(regionOrder.count) regions.")
         return ordered
     }
 

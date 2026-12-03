@@ -237,6 +237,7 @@ struct SteamCMAnonymousClient: Sendable {
                 socket: socket,
                 sessionContext: sessionContext
             )
+            diagnosticLog("PICS AppInfo candidate \(candidateNumber): received initial AppInfo response fragments=\(bodies.count).")
             var result = try SteamPICSPayloadParser.productInfo(
                 responseBodies: bodies,
                 requestedAppID: appID
@@ -247,6 +248,7 @@ struct SteamCMAnonymousClient: Sendable {
             }
 
             if result.missingToken {
+                diagnosticLog("PICS AppInfo candidate \(candidateNumber): AppInfo requires an access token; requesting one through CM.")
                 nextJobID += 1
                 let tokenBody = SteamCMMessageBuilder.picsAccessTokenRequestBody(appID: appID)
                 let tokenPacket = try SteamCMMessageBuilder.clientRequestPacket(
@@ -264,6 +266,7 @@ struct SteamCMAnonymousClient: Sendable {
                     expectedResponseMessageID: SteamCMMessageBuilder.messageClientPICSAccessTokenResponse,
                     sessionContext: sessionContext
                 )
+                diagnosticLog("PICS AppInfo candidate \(candidateNumber): access-token response received; credential value withheld.")
                 let tokenResult = try SteamPICSPayloadParser.accessToken(
                     responseBody: tokenResponse,
                     requestedAppID: appID
@@ -273,6 +276,7 @@ struct SteamCMAnonymousClient: Sendable {
                 }
 
                 nextJobID += 1
+                diagnosticLog("PICS AppInfo candidate \(candidateNumber): retrying AppInfo with granted access token (value withheld).")
                 bodies = try await sendPICSProductInfoRequest(
                     appID: appID,
                     accessToken: accessToken,
@@ -280,6 +284,7 @@ struct SteamCMAnonymousClient: Sendable {
                     socket: socket,
                     sessionContext: sessionContext
                 )
+                diagnosticLog("PICS AppInfo candidate \(candidateNumber): received token-authorized AppInfo fragments=\(bodies.count).")
                 result = try SteamPICSPayloadParser.productInfo(
                     responseBodies: bodies,
                     requestedAppID: appID
@@ -684,6 +689,7 @@ struct SteamCMAnonymousClient: Sendable {
                 body: requestBody
             )
             try await socket.send(.data(requestPacket))
+            diagnosticLog("CM candidate \(candidateNumber): sent service method \(methodName) (request body withheld).")
 
             let response = try await receiveServiceResponse(
                 socket,
@@ -693,6 +699,7 @@ struct SteamCMAnonymousClient: Sendable {
                 sessionContext: sessionContext
             )
             try Task.checkCancellation()
+            diagnosticLog("CM candidate \(candidateNumber): service method \(methodName) response accepted; bodyBytes=\(response.count).")
             return response
         }, onCancel: {
             socket.cancel(with: .goingAway, reason: nil)

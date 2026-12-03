@@ -335,13 +335,12 @@ enum ManifestParserSmokeTests {
             at: documents.appendingPathComponent("Downloads/Steam", isDirectory: true),
             withIntermediateDirectories: true
         )
-        try fileManager.createDirectory(
-            at: documents.appendingPathComponent("Downloads/CatStation", isDirectory: true),
-            withIntermediateDirectories: true
-        )
+        let catDirectory = documents.appendingPathComponent("Downloads/CatStation", isDirectory: true)
+        let catPayloadDirectory = catDirectory.appendingPathComponent("Assets/Icons", isDirectory: true)
+        try fileManager.createDirectory(at: catPayloadDirectory, withIntermediateDirectories: true)
         let steamManifestFile = documents.appendingPathComponent("Downloads/Steam/mod.bin")
         let steamConfigFile = documents.appendingPathComponent("Downloads/Steam/config.json")
-        let catArchiveFile = documents.appendingPathComponent("Downloads/CatStation/cat-mod.zip")
+        let catArchiveFile = catPayloadDirectory.appendingPathComponent("cat-mod.zip")
         try Data("steam-payload".utf8).write(to: steamManifestFile)
         try Data(#"{"enabled":true}"#.utf8).write(to: steamConfigFile)
         try Data("cat-station-payload".utf8).write(to: catArchiveFile)
@@ -448,7 +447,31 @@ enum ManifestParserSmokeTests {
         )
         precondition(removed.count == 1 && removed[0].source == .steamAnonymous, "history entry removal failed")
         precondition(!fileManager.fileExists(atPath: catArchiveFile.path), "history removal left the completed local download on disk")
+        precondition(!fileManager.fileExists(atPath: catDirectory.path), "history removal left empty nested download folders behind")
+        let downloadsDirectory = documents.appendingPathComponent("Downloads", isDirectory: true)
+        precondition(fileManager.fileExists(atPath: downloadsDirectory.path), "history removal deleted the shared Downloads root")
         precondition(fileManager.fileExists(atPath: steamManifestFile.path), "history removal deleted another entry's file")
+
+        let preservedDirectory = downloadsDirectory.appendingPathComponent("Preserved", isDirectory: true)
+        let trackedDirectory = preservedDirectory.appendingPathComponent("Mod", isDirectory: true)
+        try fileManager.createDirectory(at: trackedDirectory, withIntermediateDirectories: true)
+        let trackedFile = trackedDirectory.appendingPathComponent("tracked.zip")
+        let untrackedFile = preservedDirectory.appendingPathComponent("keep.txt")
+        try Data("tracked".utf8).write(to: trackedFile)
+        try Data("keep".utf8).write(to: untrackedFile)
+        let preservedEntry = try store.record(
+            source: .supplyStation,
+            sourceItemID: "preserve-folder-case",
+            title: "Preserve unrelated files",
+            method: .other,
+            fileURLs: [trackedFile],
+            documentsDirectory: documents
+        )[0]
+        _ = try store.remove(id: preservedEntry.id, documentsDirectory: documents)
+        precondition(!fileManager.fileExists(atPath: trackedFile.path), "tracked file was not deleted")
+        precondition(!fileManager.fileExists(atPath: trackedDirectory.path), "empty tracked folder was not removed")
+        precondition(fileManager.fileExists(atPath: preservedDirectory.path), "cleanup removed a folder containing an untracked file")
+        precondition(fileManager.fileExists(atPath: untrackedFile.path), "cleanup deleted an untracked file")
 
         precondition(!DownloadHistoryStore.isSafeRelativePath("../outside"), "parent traversal path was accepted")
         precondition(!DownloadHistoryStore.isSafeRelativePath("/absolute/path"), "absolute path was accepted")

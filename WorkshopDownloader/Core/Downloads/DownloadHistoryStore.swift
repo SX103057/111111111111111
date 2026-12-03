@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 enum DownloadHistoryMethod: String, Codable {
@@ -39,6 +40,7 @@ enum DownloadHistoryStoreError: LocalizedError {
     case fileOutsideDocuments
     case fileMissing
     case fileDeletionFailed
+    case directoryCleanupFailed
     case invalidRecord
     case storeTooLarge
 
@@ -52,6 +54,8 @@ enum DownloadHistoryStoreError: LocalizedError {
             return "下载文件不存在或不是普通文件，未写入历史记录。"
         case .fileDeletionFailed:
             return "删除本地下载文件失败；历史记录已保留，请检查文件状态后重试。"
+        case .directoryCleanupFailed:
+            return "清理下载文件夹失败；历史记录已保留，请重试。"
         case .invalidRecord:
             return "下载历史记录格式无效。"
         case .storeTooLarge:
@@ -225,6 +229,12 @@ struct DownloadHistoryStore {
             for fileURL in filesToDelete {
                 try fileManager.removeItem(at: fileURL)
             }
+            try Self.removeEmptyDownloadDirectories(
+                for: entry.relativePaths,
+                documentsDirectory: documentsDirectory
+            )
+        } catch let error as DownloadHistoryStoreError {
+            throw error
         } catch {
             throw DownloadHistoryStoreError.fileDeletionFailed
         }
@@ -269,6 +279,80 @@ struct DownloadHistoryStore {
             return nil
         }
         return resolved
+    }
+
+    /// Removes only empty per-download folders under Documents/Downloads.
+    /// POSIX rmdir is intentional: unlike FileManager.removeItem, it cannot recursively
+    /// delete files that are not tracked by this history entry.
+    private static func removeEmptyDownloadDirectories(
+        for relativePaths: [String],
+        documentsDirectory: URL
+    ) throws {
+        let documentsRoot = documentsDirectory.standardizedFileURL
+            .resolvingSymlinksInPath()
+            .standardizedFileURL
+        let downloadsRoot = documentsRoot
+            .appendingPathComponent("Downloads", isDirectory: true)
+            .standardizedFileURL
+        let downloadsRootPath = downloadsRoot.path
+        let downloadsPrefix = downloadsRootPath.hasSuffix("/")
+            ? downloadsRootPath
+            : downloadsRootPath + "/"
+
+        // Do not clean through a Downloads symlink, even if its target is still inside Documents.
+        guard downloadsRoot.resolvingSymlinksInPath().standardizedFileURL.path == downloadsRootPath else {
+            return
+        }
+
+        var directoriesByPath: [String: URL] = [:]
+        for relativePath in relativePaths {
+            guard isSafeRelativePath(relativePath) else { continue }
+            let components = relativePath.split(separator: "/")
+            // A file directly inside Downloads has no item-specific folder to remove.
+            guard components.count >= 3, components[0] == "Downloads" else { continue }
+
+            var directory = downloadsRoot
+            for component in components.dropFirst().dropLast() {
+                directory.appendPathComponent(String(component), isDirectory: true)
+                let normalized = directory.standardizedFileURL
+                guard normalized.path.hasPrefix(downloadsPrefix) else { break }
+                directoriesByPath[normalized.path] = normalized
+            }
+        }
+
+        let deepestFirst = directoriesByPath.values.sorted {
+            $0.pathComponents.count > $1.pathComponents.count
+        }
+        for directory in deepestFirst {
+            let normalized = directory.standardizedFileURL
+            guard normalized.path.hasPrefix(downloadsPrefix),
+                  normalized.resolvingSymlinksInPath().standardizedFileURL.path == normalized.path else {
+                continue
+            }
+
+            var metadata = stat()
+            let metadataResult = normalized.path.withCString {
+                Darwin.lstat($0, &metadata)
+            }
+            if metadataResult != 0 {
+                let errorCode = errno
+                if errorCode == ENOENT { continue }
+                throw DownloadHistoryStoreError.directoryCleanupFailed
+            }
+
+            // lstat must identify a real directory, not a symbolic link.
+            guard (metadata.st_mode & S_IFMT) == S_IFDIR else { continue }
+
+            let removalResult = normalized.path.withCString { Darwin.rmdir($0) }
+            if removalResult == 0 { continue }
+
+            let errorCode = errno
+            // Non-empty folders may contain files not owned by this history entry; preserve them.
+            if errorCode == ENOENT || errorCode == ENOTEMPTY || errorCode == EEXIST {
+                continue
+            }
+            throw DownloadHistoryStoreError.directoryCleanupFailed
+        }
     }
 
     private func historyFileURL() throws -> URL {

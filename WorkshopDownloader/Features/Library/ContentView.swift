@@ -264,7 +264,11 @@ struct ContentView: View {
     }
 
     private func itemCard(_ item: SteamWorkshopItemDetails) -> some View {
-        let taskStatus = downloadTasks.first { $0.publishedFileID == item.publishedFileID && ($0.status == .queued || $0.status == .running) }?.status
+        let matchingTask = downloadTasks.first {
+            $0.appID == item.appID && $0.publishedFileID == item.publishedFileID
+        }
+        let taskStatus = matchingTask?.status
+        let hasActiveTask = taskStatus == .queued || taskStatus == .running
         return VStack(alignment: .leading, spacing: 12) {
             Text(item.title)
                 .font(.title3.weight(.semibold))
@@ -296,30 +300,28 @@ struct ContentView: View {
                 Button {
                     startDirectDownload(item)
                 } label: {
-                    Label(taskStatus == .running ? "正在下载" : (taskStatus == .queued ? "已加入队列" : "开始下载"), systemImage: taskStatus == .running ? "arrow.down.circle.fill" : "arrow.down.circle")
-                        .frame(maxWidth: .infinity)
+                    Label(
+                        hasActiveTask ? (taskStatus == .running ? "正在下载" : "已加入队列")
+                            : (taskStatus == .failed || taskStatus == .cancelled || taskStatus == .interrupted ? "再次下载" : "开始下载"),
+                        systemImage: taskStatus == .running ? "arrow.down.circle.fill" : "arrow.down.circle"
+                    )
+                    .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(isLookingUp || taskStatus != nil)
-                if let taskStatus {
-                    Label(taskStatus == .running ? "任务已开始执行" : "任务已加入下载队列", systemImage: "checkmark.circle.fill")
-                        .font(.footnote)
-                        .foregroundStyle(.green)
-                }
+                .disabled(isLookingUp || hasActiveTask)
             } else if item.manifestID != nil, item.consumerAppID != nil {
                 Button {
                     startWorkshopDepotDownload(item)
                 } label: {
-                    Label(taskStatus == .running ? "正在下载" : (taskStatus == .queued ? "已加入队列" : "开始下载工坊内容"), systemImage: taskStatus == .running ? "arrow.down.circle.fill" : "arrow.down.circle")
-                        .frame(maxWidth: .infinity)
+                    Label(
+                        hasActiveTask ? (taskStatus == .running ? "正在下载" : "已加入队列")
+                            : (taskStatus == .failed || taskStatus == .cancelled || taskStatus == .interrupted ? "再次下载工坊内容" : "开始下载工坊内容"),
+                        systemImage: taskStatus == .running ? "arrow.down.circle.fill" : "arrow.down.circle"
+                    )
+                    .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(isLookingUp || taskStatus != nil)
-                if let taskStatus {
-                    Label(taskStatus == .running ? "任务已开始执行" : "任务已加入下载队列", systemImage: "checkmark.circle.fill")
-                        .font(.footnote)
-                        .foregroundStyle(.green)
-                }
+                .disabled(isLookingUp || hasActiveTask)
                 Text("通过 Steam 官方匿名内容服务获取公开内容；如果 Steam 不授予访问权限，下载会停止。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -332,10 +334,80 @@ struct ContentView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
+
+            if let matchingTask {
+                taskFeedback(for: matchingTask)
+            }
+            if let matchingTask, matchingTask.status == .running,
+               isDownloading, let downloadProgress {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(downloadProgress.phase.title)
+                        .font(.subheadline.weight(.semibold))
+                    Text(downloadProgress.detail)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    if let fraction = downloadProgress.fractionCompleted {
+                        ProgressView(value: fraction)
+                    } else {
+                        ProgressView()
+                    }
+                    Button("取消当前下载") {
+                        activeTransferTask?.cancel()
+                    }
+                    .font(.footnote)
+                    .tint(.red)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
+            }
+            if let taskStoreError {
+                Label("任务状态保存失败：\\(taskStoreError)", systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
         }
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    @ViewBuilder
+    private func taskFeedback(for task: DownloadTaskRecord) -> some View {
+        switch task.status {
+        case .queued:
+            Label("任务已加入下载队列", systemImage: "clock")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        case .running:
+            Label("任务已开始执行", systemImage: "arrow.down.circle.fill")
+                .font(.footnote)
+                .foregroundStyle(.green)
+        case .completed:
+            Label("下载任务已完成", systemImage: "checkmark.circle.fill")
+                .font(.footnote)
+                .foregroundStyle(.green)
+        case .failed:
+            VStack(alignment: .leading, spacing: 4) {
+                Label("上次下载失败", systemImage: "exclamationmark.circle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                if let errorMessage = task.errorMessage {
+                    Text(errorMessage)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+            }
+        case .cancelled:
+            Label("上次下载已取消，可再次尝试", systemImage: "xmark.circle")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        case .interrupted:
+            Label("上次任务已中断，可重新下载", systemImage: "pause.circle")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
     }
 
     private var downloadsContent: some View {

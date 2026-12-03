@@ -476,8 +476,92 @@ enum SteamWorkshopBrowseParser {
         }
     }
 
-    static func plainTextDescription(_ html: String) -> String {
-        var formatted = html
+    static func plainTextDescription(_ source: String) -> String {
+        // Steam descriptions may mix BBCode, HTML, and full-width bracket variants.
+        var formatted = source
+            .replacingOccurrences(of: "［", with: "[")
+            .replacingOccurrences(of: "］", with: "]")
+
+        // Preserve the useful content of common BBCode blocks before removing
+        // formatting markers. This view is deliberately text-only: remote images
+        // and links are not loaded or made tappable from untrusted descriptions.
+        formatted = formatted.replacingOccurrences(
+            of: #"(?i)\[/?hr\]"#,
+            with: "\n────────────\n",
+            options: .regularExpression
+        )
+        formatted = formatted.replacingOccurrences(
+            of: #"(?i)\[/?h[1-6]\]"#,
+            with: "\n",
+            options: .regularExpression
+        )
+        formatted = formatted.replacingOccurrences(
+            of: #"(?i)\[/?(?:p|div|quote|list)\]"#,
+            with: "\n",
+            options: .regularExpression
+        )
+        formatted = formatted.replacingOccurrences(
+            of: #"(?i)\[\*\]"#,
+            with: "\n• ",
+            options: .regularExpression
+        )
+        formatted = formatted.replacingOccurrences(
+            of: #"(?i)\[/?(?:b|i|u|s|strike|spoiler|code)\]"#,
+            with: "",
+            options: .regularExpression
+        )
+        formatted = formatted.replacingOccurrences(
+            of: #"(?i)\[/?br\]"#,
+            with: "\n",
+            options: .regularExpression
+        )
+
+        if let urlRegex = try? NSRegularExpression(
+            pattern: #"(?is)\[url(?:=([^\]]+))?\](.*?)\[/url\]"#
+        ) {
+            let matches = urlRegex.matches(in: formatted, range: NSRange(formatted.startIndex..., in: formatted))
+            for match in matches.reversed() {
+                guard let fullRange = Range(match.range, in: formatted) else { continue }
+                let target = match.range(at: 1).location != NSNotFound
+                    ? Range(match.range(at: 1), in: formatted).map { String(formatted[$0]).trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+                    : ""
+                let label = Range(match.range(at: 2), in: formatted)
+                    .map { String(formatted[$0]).trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+                let readable: String
+                if label.isEmpty {
+                    readable = target
+                } else if target.isEmpty || label == target {
+                    readable = label
+                } else {
+                    readable = "\(label)（\(target)）"
+                }
+                formatted.replaceSubrange(fullRange, with: readable)
+            }
+        }
+
+        if let imageRegex = try? NSRegularExpression(pattern: #"(?is)\[img\](.*?)\[/img\]"#) {
+            let matches = imageRegex.matches(in: formatted, range: NSRange(formatted.startIndex..., in: formatted))
+            for match in matches.reversed() {
+                guard let fullRange = Range(match.range, in: formatted) else { continue }
+                let target = Range(match.range(at: 1), in: formatted)
+                    .map { String(formatted[$0]).trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+                formatted.replaceSubrange(fullRange, with: target.isEmpty ? "（图片）" : "图片：\(target)")
+            }
+        }
+
+        // Drop remaining BBCode markers, including unsupported or malformed tags.
+        formatted = formatted.replacingOccurrences(
+            of: #"(?i)\[/?[a-z][a-z0-9]*(?:=[^\]]*)?\]"#,
+            with: "",
+            options: .regularExpression
+        )
+        // Tolerate a commonly malformed horizontal-rule closing fragment.
+        formatted = formatted.replacingOccurrences(
+            of: #"(?i)(?<![a-z])/?hr\]"#,
+            with: "────────────",
+            options: .regularExpression
+        )
+
         formatted = formatted.replacingOccurrences(
             of: #"(?i)<\s*br\s*/?\s*>"#,
             with: "\n",

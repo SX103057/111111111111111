@@ -33,6 +33,7 @@ enum ManifestParserSmokeTests {
         try testWorkshopBrowseParserLegacyHTML()
         try testWorkshopBrowseParserValveSSR()
         try testWorkshopBrowseParserPaginationBoundaries()
+        try testWorkshopDescriptionBBCodeFormatting()
         try testWorkshopBrowseParserTags()
         try testWorkshopBrowseSortParameters()
         try testWorkshopDescriptionHTMLFormatting()
@@ -2633,6 +2634,25 @@ enum ManifestParserSmokeTests {
         let middlePage = try parsePage(currentPage: 2, totalPages: 3, fallbackPage: 1)
         precondition(middlePage.page == 2)
         precondition(middlePage.hasNextPage, "SSR pages before total_pages must advertise a next page")
+    }
+
+    private static func testWorkshopDescriptionBBCodeFormatting() throws {
+        let raw = """
+        [hr]l/hr]
+        [h2]Credits and Disclaimer[/h2]
+        Slay the Spire 2 is developed by Mega Crit.
+        ［h2］Support and Development / 支持与开发进度［/h2］
+        Follow the roadmap on [url=https://www.patreon.com/c/PelleasWorks]Patreon[/url].
+        [url=https://www.patreon.com/c/PelleasWorks][img]https://example.com/roadmap.jpg[/img][/url]
+        """
+        let plain = SteamWorkshopBrowseParser.plainTextDescription(raw)
+        precondition(!plain.contains("[h2]") && !plain.contains("［h2］"), "BBCode heading tags must not leak into displayed text")
+        precondition(!plain.contains("[url=") && !plain.contains("[img]"), "BBCode links and images must be converted to readable text")
+        precondition(plain.contains("Credits and Disclaimer"))
+        precondition(plain.contains("支持与开发进度"))
+        precondition(plain.contains("Patreon"))
+        precondition(plain.contains("https://example.com/roadmap.jpg"), "image URLs should remain discoverable as text")
+        precondition(plain.contains("────────"), "horizontal rules should become readable separators")
     }
 
     private static func testWorkshopBrowseParserTags() throws {

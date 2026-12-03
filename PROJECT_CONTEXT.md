@@ -1314,3 +1314,14 @@
 - Disabled AppID and PublishedFileID text inputs during an active details lookup so the displayed identifiers remain consistent with the request in flight.
 - No Steam request parameters, search behavior, detail parsing, download queue, or authorization behavior changed.
 - Validation required: iOS Release build and existing smoke/integration checks. Physical iPad interaction remains unverified.
+
+
+## 2026-12-03 — Workshop description BBCode normalization
+
+- User reported raw BBCode fragments such as [h2], [hr], [url], and [img] appearing in the full description.
+- Root cause: the existing plain-text normalizer handled HTML tags/entities only; Steam Workshop descriptions can contain BBCode and full-width bracket variants.
+- Added text-safe normalization for headings, separators, paragraphs, lists, emphasis, links, and image references. Full-width square brackets are normalized before parsing.
+- Link targets and image URLs remain visible as plain text; the app does not load remote images or activate links embedded in untrusted descriptions.
+- Unknown well-formed BBCode markers are removed while their inner text is preserved; common malformed horizontal-rule fragments are normalized.
+- Added smoke coverage for the mixed-format sample and full-width heading tags.
+- Validation: Run206 (pagination boundary test addition) succeeded before this change. New BBCode behavior awaits the next CI run and iPad verification.

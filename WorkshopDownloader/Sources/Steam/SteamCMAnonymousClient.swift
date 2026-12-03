@@ -112,8 +112,9 @@ struct SteamCMAnonymousClient: Sendable {
                 case .anonymousLogonRejected, .depotKeyRejected, .serviceMethodRejected:
                     throw error
                 default:
-                    failures.append("candidate \(index + 1): \(error.localizedDescription)")
-                    diagnosticLog("Depot-key request candidate \(index + 1) failed: \(error.localizedDescription)")
+                    let detail = SteamDiagnosticLog.describe(error)
+                    failures.append("candidate \(index + 1): \(detail)")
+                    diagnosticLog("Depot-key request candidate \(index + 1) failed: \(detail)")
                 }
             } catch {
                 if Task.isCancelled { throw CancellationError() }
@@ -162,8 +163,9 @@ struct SteamCMAnonymousClient: Sendable {
                      .picsAccessDenied, .picsAppInfoUnavailable:
                     throw error
                 default:
-                    failures.append("candidate \(index + 1): \(error.localizedDescription)")
-                    diagnosticLog("PICS AppInfo candidate \(index + 1) failed: \(error.localizedDescription)")
+                    let detail = SteamDiagnosticLog.describe(error)
+                    failures.append("candidate \(index + 1): \(detail)")
+                    diagnosticLog("PICS AppInfo candidate \(index + 1) failed: \(detail)")
                 }
             } catch let error as SteamAppInfoParserError {
                 throw error

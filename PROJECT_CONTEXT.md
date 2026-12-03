@@ -1357,3 +1357,14 @@
 - STS2 PICS AppInfo successfully resolved `workshopdepot=2868840`; anonymous CM LogonResponse was accepted. The subsequent `ContentServerDirectory.GetManifestRequestCode#1` was rejected with `EResult=15 (AccessDenied)`. No STS2 manifest/chunks were obtained. This remains an access-control boundary, not a reason to retry with other users' credentials or bypass it.
 - Public query diagnostic for `baselib` returned 30 items; in the first ten inspected details, full descriptions matched the query while titles/tags often did not. Preserve full-description-aware search semantics; do not replace with title-only filtering.
 - Run 209 confirms build/tests and the listed online probe observations only. It does not verify UI rendering, IPA signing, iPad installation, or STS2 UGC download.
+
+
+## 2026-12-03 — Run 210/211：指标边界测试与窄屏显示修正
+
+- Run 210（Actions `47057905917`，代码提交 `ae3055610b84b4edffcad551db275611ffec8aa9`）成功。新增 SSR metrics 边界覆盖：正常整数、numeric string、异常字符串、负数和字段完全缺失；41 项 smoke tests、generic iOS Release build、本地 HTTP 下载进度/取消验证均通过。
+- Run 211（Actions `47058425082`，代码提交 `8273b636e633d00e9271ec66a442e48c4f6e7d25`）成功。修复 Workshop 浏览列表热度指标在窄屏下被单行截断的问题：指标文本允许最多两行并按内容扩展高度；不改变指标来源、含义或排序逻辑。
+- Run 211 的 41 项 smoke tests、Xcode iOS Release build、本地 HTTP 进度/取消验证均通过；在线探测步骤完成；unsigned IPA 已上传。
+- Run 211 artifact：ID `15696046455`，744,461 bytes；artifact ZIP SHA-256 `34f655b420ee8a0b5a7ca1396d9fc4f6d5bb96e41457d53319756c61b6551eef`；链接 <https://github.com/SX103057/111111111111111/actions/runs/47058425082/artifacts/15696046455>。未签名、未进行 iPad 实机验证。
+- Run 210/211 的 STS2 匿名 Manifest Request Code 均仍返回 `EResult=15 (AccessDenied)`；未获取 STS2 manifest/chunks。CI 的在线探测步骤成功执行，不代表 STS2 内容授权成功。
+- 当前分支应用代码 HEAD：`8273b636e633d00e9271ec66a442e48c4f6e7d25`。README 与本文件此次更新仅为文档同步；文档路径被 workflow 的 `paths-ignore` 排除，不会触发 iOS 构建。
+- 下一步优先级仍是使用合法签名在 iPad 实测列表布局、浏览/搜索/分页、详情简介、下载、队列、历史和分享；同时将 STS2 AccessDenied 保持为明确阻塞，不尝试绕过。

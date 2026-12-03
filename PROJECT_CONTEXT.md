@@ -1192,3 +1192,20 @@
 - 目的：验证新版 Workshop 页面常见的 `browsefilter=trend` 是否影响当前列表；在结果出来前不修改 App 正式请求参数。
 - 参考背景：Steam 官方 Workshop 更新说明列出 Most Subscribed、Last Updated、Most Recent 标签；Steam 社区曾有用户报告 Most Subscribed 排序与订阅数不一致。该报告是旁证，不足以单独证明当前 STS2 排序异常由 Steam 服务端造成。
 - 下一步：根据 A/B 结果判断是否继续测试其他参数组合；仍以实测为准。
+
+## 2026-12-03 — Run 196：browsefilter A/B 结果与当前验证状态
+
+- Run 47034647252（run_number 196）对应提交 `19df072387a0761f77915c412cfd46c9e5a80a29`，已完成，overall conclusion 为 success；job `144007684943` 成功。
+- Xcode 26.6 generic iOS Release build 成功；39 项 smoke tests 全部通过；本地 HTTP 下载进度/取消测试通过；未签名 IPA 打包及上传成功。
+- Steam Workshop 五种排序在线探测均成功返回 30 项并有下一页，前十顺序仍为 5/5 不同。
+- 排序语义核验仍未通过两项：
+  - `mostSubscribed / subscriptions`：metadata 10/10，但 `descending=false`；值为 `1095268,897946,471307,325129,326406,313955,324549,278310,255201,221689`。
+  - `recentlyUpdated / time_updated`：metadata 10/10，但 `descending=false`；值为 `1796271411,1796271378,1796271413,1796271412,1796271414,1796271413,1796271411,1796271412,1796271412,1796271413`。
+  - `mostRecent / time_created`：`descending=true`；值为 `1796269086,1796263395,1796259989,1796257893,1796255405,1796255396,1796240462,1796239042,1796238425,1796236935`。
+- `browsefilter=trend` A/B 结果：对 `mostSubscribed` 和 `recentlyUpdated`，加入该参数后的前 10 个 PublishedFileID 与当前请求完全一致（两组均 `sameTop10AsCurrent=true`）。因此该参数不是当前异常的修复方案；未修改 App 正式请求参数。
+- 当前正式请求仍使用 `browsesort` 与 `actualsort` 同值：`totaluniquesubscribers`、`lastupdated` 等；A/B 仅额外添加 `browsefilter=trend`，并未证明其他参数组合、排序缓存或 Steam 服务端逻辑的原因。不得据此断言 Steam 排序接口一定有 bug。
+- `baselib` 搜索诊断再次抽查前 10 条：详情 API 均返回 `result=1`，完整描述 10/10 命中，标题 0/10、标签 0/10、短简介仅部分命中。维持结论：Steam 搜索可命中完整描述，不要只按标题/标签/短简介本地过滤。
+- 通用公开样本 AppID `646570` / PublishedFileID `3677098410` 本次在线探测再次完成端到端下载：匿名 CM Logon、Manifest Request Code、Manifest 获取/解析、Depot Key、VZstd chunk 解码、size/CRC32/Adler32 校验、文件组装、SHA-1 和 staged write 全部成功。此结果只证明该公开样本，不代表 STS2。
+- STS2 AppID/DepotID `2868840`、ManifestID `6635831939682559514`、branch `public` 的匿名 Manifest Request Code 仍返回 `EResult=15 (AccessDenied)`；未获取 manifest request code，未开始 STS2 manifest/chunk 下载。不要绕过授权或复用他人会话。
+- Run 196 IPA artifact：ID `15684862480`，大小 `737767` bytes，artifact ZIP SHA-256 `d0febb7b611a7c6b0c2f1eadd50cc485aa694647b7d8475fcc6ffe4c0e5ffeb4`，保留至 2026-12-10。下载地址：<https://github.com/SX103057/111111111111111/actions/runs/47034647252/artifacts/15684862480>。未签名、未实机验证。
+- 下一步：不再重复测试 `browsefilter=trend`。应调查 Steam 当前 Workshop 页面实际生成的查询参数组合，逐项比较 `browsesort`、`actualsort`、`section`、可能的筛选参数与排序值；每次只改变一个变量，记录完整前十 ID，再对候选结果做元数据核验。还需检查页面排序和详情元数据的采样时间差及并列时间戳。未有明确证据前，不改正式参数、不在客户端伪造排序。

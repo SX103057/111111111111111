@@ -85,6 +85,45 @@ enum WorkshopOutputDirectoryName {
     }
 }
 
+enum SteamWorkshopBrowseSort: String, CaseIterable, Identifiable {
+    case trending7Days
+    case trending30Days
+    case mostSubscribed
+    case recentlyUpdated
+    case mostRecent
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .trending7Days: return "热门（近 7 天）"
+        case .trending30Days: return "热门（近 30 天）"
+        case .mostSubscribed: return "最多订阅"
+        case .recentlyUpdated: return "最近更新"
+        case .mostRecent: return "最新发布"
+        }
+    }
+
+    var browseSort: String {
+        switch self {
+        case .trending7Days, .trending30Days: return "trend"
+        case .mostSubscribed: return "totaluniquesubscribers"
+        case .recentlyUpdated: return "lastupdated"
+        case .mostRecent: return "mostrecent"
+        }
+    }
+
+    var days: String? {
+        switch self {
+        case .trending7Days: return "7"
+        case .trending30Days: return "30"
+        case .mostSubscribed, .recentlyUpdated, .mostRecent: return nil
+        }
+    }
+
+    var queryKeySort: String { browseSort }
+}
+
 struct SteamWorkshopClient {
     private let session: URLSession
     private let maximumResponseBytes: Int
@@ -99,7 +138,8 @@ struct SteamWorkshopClient {
     func searchWorkshop(
         appID: String,
         query: String,
-        page: Int = 1
+        page: Int = 1,
+        sort: SteamWorkshopBrowseSort = .trending7Days
     ) async throws -> SteamWorkshopBrowsePage {
         let normalizedAppID = appID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard UInt32(normalizedAppID) != nil, page > 0 else {
@@ -111,13 +151,15 @@ struct SteamWorkshopClient {
             URLQueryItem(name: "searchtext", value: query),
             URLQueryItem(name: "childpublishedfileid", value: "0"),
             URLQueryItem(name: "l", value: "schinese"),
-            URLQueryItem(name: "browsesort", value: "trend"),
+            URLQueryItem(name: "browsesort", value: sort.browseSort),
             URLQueryItem(name: "section", value: "readytouseitems"),
-            URLQueryItem(name: "actualsort", value: "trend"),
-            URLQueryItem(name: "days", value: "7"),
+            URLQueryItem(name: "actualsort", value: sort.browseSort),
             URLQueryItem(name: "p", value: String(page)),
             URLQueryItem(name: "numperpage", value: "30")
         ]
+        if let days = sort.days {
+            components.queryItems?.append(URLQueryItem(name: "days", value: days))
+        }
         guard let url = components.url else {
             throw SteamWorkshopClientError.invalidRequest
         }
@@ -126,7 +168,7 @@ struct SteamWorkshopClient {
         request.timeoutInterval = 30
         request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
         request.setValue("Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
-        SteamDiagnosticLog.shared.append("Workshop browse: requesting AppID=\(normalizedAppID), page=\(page), queryLength=\(query.utf8.count).")
+        SteamDiagnosticLog.shared.append("Workshop browse: requesting AppID=\(normalizedAppID), page=\(page), sort=\(sort.rawValue), browseSort=\(sort.browseSort), days=\(sort.days ?? "all"), queryLength=\(query.utf8.count).")
         let (data, response) = try await responseWithRetry(request)
         guard let http = response as? HTTPURLResponse else {
             throw SteamWorkshopClientError.invalidResponse
@@ -136,7 +178,7 @@ struct SteamWorkshopClient {
             throw SteamWorkshopClientError.httpStatus(http.statusCode)
         }
         let result = SteamWorkshopBrowseParser.parse(html, appID: normalizedAppID, fallbackPage: page)
-        SteamDiagnosticLog.shared.append("Workshop browse: parsed items=\(result.items.count), hasNextPage=\(result.hasNextPage), queryLength=\(query.utf8.count).")
+        SteamDiagnosticLog.shared.append("Workshop browse: parsed items=\(result.items.count), hasNextPage=\(result.hasNextPage), sort=\(sort.rawValue), queryLength=\(query.utf8.count).")
         for item in result.items.prefix(10) {
             let titleMatch = !query.isEmpty && item.title.localizedStandardContains(query)
             let descriptionMatch = !query.isEmpty && item.description.localizedStandardContains(query)

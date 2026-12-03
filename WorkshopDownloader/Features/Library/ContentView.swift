@@ -4,6 +4,7 @@ struct ContentView: View {
     @State private var appID = "2868840"
     @State private var publishedFileID = ""
     @State private var browseQuery = ""
+    @State private var browseSort: SteamWorkshopBrowseSort = .trending7Days
     @State private var browseItems: [SteamWorkshopBrowseItem] = []
     @State private var browsePage = 1
     @State private var browseHasNextPage = false
@@ -91,6 +92,15 @@ struct ContentView: View {
                     TextField("粘贴工坊链接或 PublishedFileID", text: $publishedFileID)
                         .keyboardType(.URL)
                         .textFieldStyle(.roundedBorder)
+
+                    Picker("排序", selection: $browseSort) {
+                        ForEach(SteamWorkshopBrowseSort.allCases) { option in
+                            Text(option.title).tag(option)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .disabled(isBrowsing)
 
                     HStack(spacing: 8) {
                         TextField("搜索公开工坊条目（STS2）", text: $browseQuery)
@@ -183,7 +193,7 @@ struct ContentView: View {
                             .buttonStyle(.borderedProminent)
                             .disabled(isBrowsing || !browseHasNextPage)
                         }
-                        Text("排序遵循 Steam 返回顺序；翻页会替换当前页。")
+                        Text("排序：\(browseSort.title) · 遵循 Steam 返回顺序；切换排序后请重新搜索。")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -710,7 +720,8 @@ struct ContentView: View {
             let result = try await steamClient.searchWorkshop(
                 appID: normalizedAppID,
                 query: browseQuery.trimmingCharacters(in: .whitespacesAndNewlines),
-                page: targetPage
+                page: targetPage,
+                sort: browseSort
             )
             // A page is a separate result set. Keep the server ranking intact.
             browseItems = result.items

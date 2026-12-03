@@ -33,6 +33,7 @@ enum ManifestParserSmokeTests {
         try testWorkshopBrowseParserLegacyHTML()
         try testWorkshopBrowseParserValveSSR()
         try testWorkshopBrowseParserTags()
+        try testWorkshopBrowseSortParameters()
         try testWorkshopDescriptionHTMLFormatting()
         try testWorkshopOutputDirectoryName()
 
@@ -41,7 +42,7 @@ enum ManifestParserSmokeTests {
         try testManifestZIPStoredAndDeflated()
         try testManifestZIPRejectsCorruptCRC()
         try testManifestZIPRejectsMultipleEntries()
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection, CDN/CM protocol, Workshop browse parser and ZIP: 37 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection, CDN/CM protocol, Workshop browse parser/sort and ZIP: 38 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -2331,6 +2332,18 @@ enum ManifestParserSmokeTests {
         let result = SteamWorkshopBrowseParser.parse(html, appID: "2868840", fallbackPage: 1)
         precondition(result.items.count == 1)
         precondition(result.items[0].tags == ["BaseLib", "utility"])
+    }
+
+    private static func testWorkshopBrowseSortParameters() throws {
+        precondition(SteamWorkshopBrowseSort.trending7Days.browseSort == "trend")
+        precondition(SteamWorkshopBrowseSort.trending7Days.days == "7")
+        precondition(SteamWorkshopBrowseSort.trending30Days.browseSort == "trend")
+        precondition(SteamWorkshopBrowseSort.trending30Days.days == "30")
+        precondition(SteamWorkshopBrowseSort.mostSubscribed.browseSort == "totaluniquesubscribers")
+        precondition(SteamWorkshopBrowseSort.mostSubscribed.days == nil)
+        precondition(SteamWorkshopBrowseSort.recentlyUpdated.browseSort == "lastupdated")
+        precondition(SteamWorkshopBrowseSort.mostRecent.browseSort == "mostrecent")
+        precondition(SteamWorkshopBrowseSort.allCases.count == 5)
     }
 
     private static func testWorkshopDescriptionHTMLFormatting() throws {

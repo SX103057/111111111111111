@@ -2592,7 +2592,8 @@ enum ManifestParserSmokeTests {
           {"queryKey":["workshop_browse",2868840,"trend"],"state":{"data":{
             "current_page":1,"total_pages":2,"results":[
               {"publishedfileid":"3737335127","consumer_appid":2868840,"creator":"76561198000000001",
-               "preview_url":"https://example.com/sts2.png","title":"Test Mod","short_description":"A test","tags":[{"tag":"baselib","display_name":"BaseLib"}]},
+               "preview_url":"https://example.com/sts2.png","title":"Test Mod","short_description":"A test","tags":[{"tag":"baselib","display_name":"BaseLib"}],
+               "lifetime_subscriptions":1316030,"lifetime_favorited":89134,"views":886258},
               {"publishedfileid":"3737335128","consumer_appid":2868840,"creator":"76561198000000001",
                "preview_url":"https://example.com/sts2b.png","title":"Second Mod","short_description":"Second"},
               {"publishedfileid":"3737335127","consumer_appid":2868840,"creator":"76561198000000001",
@@ -2610,6 +2611,10 @@ enum ManifestParserSmokeTests {
         precondition(result.items.count == 2, "SSR parser must remove duplicates without sorting the Steam result order")
         precondition(result.items.map(\.publishedFileID) == ["3737335127", "3737335128"])
         precondition(result.items[0].authorName == "apricity")
+        precondition(result.items[0].metrics?.lifetimeSubscriptions == 1_316_030)
+        precondition(result.items[0].metrics?.lifetimeFavorited == 89_134)
+        precondition(result.items[0].metrics?.views == 886_258)
+        precondition(result.items[1].metrics == nil, "missing SSR metrics must remain optional")
         precondition(result.hasNextPage)
     }
 

@@ -53,6 +53,12 @@ struct SteamWorkshopItemDetails: Identifiable {
 }
 
 
+struct SteamWorkshopBrowseMetrics: Equatable {
+    let lifetimeSubscriptions: Int64?
+    let lifetimeFavorited: Int64?
+    let views: Int64?
+}
+
 struct SteamWorkshopBrowseItem: Identifiable, Equatable {
     var id: String { publishedFileID }
     let appID: String
@@ -62,6 +68,7 @@ struct SteamWorkshopBrowseItem: Identifiable, Equatable {
     let previewURL: URL?
     let description: String
     let tags: [String]
+    var metrics: SteamWorkshopBrowseMetrics? = nil
 }
 
 struct SteamWorkshopBrowsePage {
@@ -446,6 +453,14 @@ enum SteamWorkshopBrowseParser {
                   itemAppID == appID else { return nil }
             let creator = string(item["creator"]) ?? ""
             let preview = string(item["preview_url"])
+            let metrics = SteamWorkshopBrowseMetrics(
+                lifetimeSubscriptions: int64Value(item["lifetime_subscriptions"]),
+                lifetimeFavorited: int64Value(item["lifetime_favorited"]),
+                views: int64Value(item["views"])
+            )
+            let hasMetrics = metrics.lifetimeSubscriptions != nil
+                || metrics.lifetimeFavorited != nil
+                || metrics.views != nil
             return SteamWorkshopBrowseItem(
                 appID: itemAppID,
                 publishedFileID: id,
@@ -453,7 +468,8 @@ enum SteamWorkshopBrowseParser {
                 authorName: creatorNames[creator] ?? "",
                 previewURL: preview.flatMap(URL.init(string:)),
                 description: string(item["short_description"]) ?? "",
-                tags: tagNames(item["tags"])
+                tags: tagNames(item["tags"]),
+                metrics: hasMetrics ? metrics : nil
             )
         })
         return SteamWorkshopBrowsePage(items: items, page: currentPage, hasNextPage: currentPage < totalPages)
@@ -600,6 +616,11 @@ enum SteamWorkshopBrowseParser {
         if let value = value as? String { return value }
         if let value = value as? NSNumber { return value.stringValue }
         return nil
+    }
+
+    private static func int64Value(_ value: Any?) -> Int64? {
+        guard let raw = string(value), let parsed = Int64(raw), parsed >= 0 else { return nil }
+        return parsed
     }
 
     private static func matches(_ pattern: String, in value: String) -> [String] {

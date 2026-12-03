@@ -171,6 +171,19 @@ struct ContentView: View {
                                     if !item.description.isEmpty {
                                         Text(item.description).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
                                     }
+                                    if let metrics = item.metrics {
+                                        let metricLabels = [
+                                            metrics.lifetimeSubscriptions.map { "累计订阅 \(NumberFormatter.localizedString(from: NSNumber(value: $0), number: .decimal))" },
+                                            metrics.lifetimeFavorited.map { "累计收藏 \(NumberFormatter.localizedString(from: NSNumber(value: $0), number: .decimal))" },
+                                            metrics.views.map { "浏览 \(NumberFormatter.localizedString(from: NSNumber(value: $0), number: .decimal))" }
+                                        ].compactMap { $0 }
+                                        if !metricLabels.isEmpty {
+                                            Text(metricLabels.joined(separator: " · "))
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                        }
+                                    }
                                 }
                                 Spacer(minLength: 4)
                                 Button("查看") {

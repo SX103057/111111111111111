@@ -1334,3 +1334,12 @@
 - Tightened malformed horizontal-rule recovery to handle the orphan fragment and added a regression assertion that `l/hr]` does not remain in the rendered description.
 - Corrected the smoke-test success message from 39 to 41, matching the number of test invocations in the runner.
 - Follow-up validation required: new CI run. IPA remains unsigned and has not been verified on a physical iPad.
+
+ 
+## 2026-12-03 — Workshop browse metrics surfaced
+
+- Added optional SSR-backed metrics to browse items: lifetime unique subscriptions, lifetime favorites, and views.
+- Browse rows display these as “累计订阅 / 累计收藏 / 浏览” when Steam supplies them. The app does not label subscriptions as downloads: the public SSR payload does not expose a confirmed download-count field.
+- Missing metric fields remain nil, preserving compatibility with legacy HTML results and partial SSR records. No client-side reordering is performed; Steam's server result order remains authoritative.
+- Added parser smoke assertions for numeric metric extraction and missing-field behavior.
+- Validation required: CI build and smoke tests. Counts are informational only and do not imply a new server-side sort option.

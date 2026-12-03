@@ -612,7 +612,8 @@ enum ManifestParserSmokeTests {
         }
         let afterCompletedRemoval = try store.removeCompleted(id: completed.id)
         precondition(!afterCompletedRemoval.contains(where: { $0.id == completed.id }), "completed task record remained after its history was deleted")
-        precondition(try store.load().allSatisfy({ $0.id != completed.id }), "completed task deletion was not persisted")
+        let persistedTasksAfterCompletedRemoval = try store.load()
+        precondition(persistedTasksAfterCompletedRemoval.allSatisfy({ $0.id != completed.id }), "completed task deletion was not persisted")
         let refreshedText = try String(contentsOf: persistedURL, encoding: .utf8)
         precondition(!refreshedText.contains("cdn.example") && !refreshedText.contains("secret"), "task error text leaked a URL or token")
 

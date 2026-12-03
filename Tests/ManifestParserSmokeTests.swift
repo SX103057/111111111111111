@@ -1002,6 +1002,52 @@ enum ManifestParserSmokeTests {
         )
         precondition(unknownResult.unknownAppID)
 
+        let packageID: UInt32 = 17906
+        let packageRequest = try SteamProtobufMessage.decode(
+            SteamCMMessageBuilder.picsPackageInfoRequestBody(packageID: packageID)
+        )
+        guard let packageRequestEntry = SteamProtobufMessage.firstBytes(1, in: packageRequest) else {
+            preconditionFailure("PICS package-info request omitted its package entry")
+        }
+        let packageRequestFields = try SteamProtobufMessage.decode(packageRequestEntry)
+        precondition(SteamProtobufMessage.firstVarint(1, in: packageRequestFields) == UInt64(packageID))
+
+        let packageBuffer = Data("package-info-fixture".utf8)
+        let packageEntry = SteamProtobufMessage.fieldVarint(1, UInt64(packageID))
+            + SteamProtobufMessage.fieldVarint(3, 0)
+            + SteamProtobufMessage.fieldBytes(5, Array(packageBuffer))
+        let packagePendingResponse = SteamProtobufMessage.fieldVarint(6, 1)
+        let packageFinalResponse = SteamProtobufMessage.fieldBytes(3, packageEntry)
+            + SteamProtobufMessage.fieldVarint(6, 0)
+        let packageResult = try SteamPICSPayloadParser.packageInfo(
+            responseBodies: [packagePendingResponse, packageFinalResponse],
+            requestedPackageID: packageID
+        )
+        precondition(!packageResult.missingToken)
+        precondition(!packageResult.unknownPackageID)
+        precondition(packageResult.packageInfoBuffer == packageBuffer,
+                     "PICS package entries must be read from response field 3")
+
+        let packageMissingTokenEntry = SteamProtobufMessage.fieldVarint(1, UInt64(packageID))
+            + SteamProtobufMessage.fieldVarint(3, 1)
+        let packageMissingTokenResponse = SteamProtobufMessage.fieldBytes(3, packageMissingTokenEntry)
+            + SteamProtobufMessage.fieldVarint(6, 0)
+        let packageMissingToken = try SteamPICSPayloadParser.packageInfo(
+            responseBodies: [packageMissingTokenResponse],
+            requestedPackageID: packageID
+        )
+        precondition(packageMissingToken.missingToken)
+
+        let unknownPackageResponse = SteamProtobufMessage.fieldBytes(
+            4,
+            Data(encodeVarint(UInt64(packageID)))
+        ) + SteamProtobufMessage.fieldVarint(6, 0)
+        let unknownPackage = try SteamPICSPayloadParser.packageInfo(
+            responseBodies: [unknownPackageResponse],
+            requestedPackageID: packageID
+        )
+        precondition(unknownPackage.unknownPackageID)
+
         let tokenEntry = SteamProtobufMessage.fieldVarint(1, UInt64(appID))
             + SteamProtobufMessage.fieldVarint(2, 987654321)
         let tokenResponse = SteamProtobufMessage.fieldBytes(3, tokenEntry)

@@ -2023,18 +2023,29 @@ enum ManifestParserSmokeTests {
 
 
     private static func runLiveSTS2WorkshopBrowseProbe() async throws {
-        let page = try await SteamWorkshopClient().searchWorkshop(
-            appID: "2868840",
-            query: "",
-            page: 1
-        )
-        print("LIVE STS2 Workshop browse: page=\(page.page), items=\(page.items.count), hasNextPage=\(page.hasNextPage).")
-        for item in page.items.prefix(5) {
-            print("LIVE STS2 Workshop item: PublishedFileID=\(item.publishedFileID), titleBytes=\(item.title.utf8.count), preview=\(item.previewURL != nil).")
+        let client = SteamWorkshopClient()
+        var fingerprints: [String: [String]] = [:]
+        for sort in SteamWorkshopBrowseSort.allCases {
+            do {
+                let page = try await client.searchWorkshop(
+                    appID: "2868840",
+                    query: "",
+                    page: 1,
+                    sort: sort
+                )
+                let ids = page.items.prefix(10).map(\.publishedFileID)
+                fingerprints[sort.rawValue] = ids
+                print("LIVE STS2 Workshop sort=\(sort.rawValue), browseSort=\(sort.browseSort), days=\(sort.days ?? "all"), page=\(page.page), items=\(page.items.count), hasNextPage=\(page.hasNextPage), firstIDs=\(ids.joined(separator: "," )).")
+            } catch {
+                print("LIVE STS2 Workshop sort probe failed: sort=\(sort.rawValue), error=\(error.localizedDescription)")
+            }
         }
-        guard !page.items.isEmpty else {
+        guard let defaultIDs = fingerprints[SteamWorkshopBrowseSort.trending7Days.rawValue],
+              !defaultIDs.isEmpty else {
             throw SteamWorkshopClientError.invalidResponse
         }
+        let distinctOrders = Set(fingerprints.values.map { $0.joined(separator: ",") }).count
+        print("LIVE STS2 Workshop sort comparison: successfulSorts=\(fingerprints.count)/\(SteamWorkshopBrowseSort.allCases.count), distinctTop10Orders=\(distinctOrders).")
     }
 
     private static func runLiveSTS2ManifestAuthorizationProbe() async throws {

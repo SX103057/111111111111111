@@ -1018,3 +1018,11 @@
 - 本次代码修正：Manifest Request Code 请求显式携带 `app_branch="public"`；新增 Protobuf smoke assertion；诊断日志记录请求参数元组但不记录 request code、CDN token 或 depot key。
 - 下一步：重新构建并在相同 STS2 样本上复测。若仍为 AccessDenied，核对公开 AppInfo 的 Manifest/branch 关系；若参数正确仍拒绝，则按 Steam 授权边界停止。
 - 猫站公开脚本采用服务器端 Steam 账号登录并申请临时 request code/depot key；这只能让客户端免登录，不能证明资源本身免许可，也不是纯匿名授权方案。
+
+
+## 2026-12-03 CI verification and STS2-specific probe
+
+- Commit `7b228a94cbb51872f370e68e6e85fe96e46f0c47` passed Run `47009765529`: Xcode arm64 Release build, 31 smoke tests, direct-download progress/cancellation checks, live Steam directory/PICS checks, generic anonymous CM manifest request, and unsigned IPA packaging.
+- The generic live CM test used AppID `646570` / PublishedFileID `3677098410` and successfully received a manifest request code. This is protocol evidence only; it does not establish STS2 access.
+- Artifact ID `15672914459`, SHA-256 `4fc1d18ae79bff21d16a280daab2072beaf904c46d66a98fd62b3be52145d54a`, unsigned IPA inside ZIP size 664331 bytes.
+- A separate non-blocking CI probe is being added for STS2 AppID `2868840` / PublishedFileID `3737335127`, fetching current public item details and requesting the manifest code with branch `public`.

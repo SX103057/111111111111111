@@ -120,6 +120,12 @@ jobs:
         run: |
           "$RUNNER_TEMP/manifest-parser-tests" --live-anonymous-cm-manifest-probe
 
+      - name: Probe STS2 anonymous Manifest authorization (non-blocking)
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          "$RUNNER_TEMP/manifest-parser-tests" --live-sts2-manifest-authorization-probe
+
       - name: Package unsigned IPA
         run: |
           set -euo pipefail

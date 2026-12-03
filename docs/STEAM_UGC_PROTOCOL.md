@@ -470,3 +470,8 @@ Steam 官方 Web API 将 `GetCollectionDetails` 作为单独接口列出，用�
 核对当前实现后，AppID 使用条目的 `consumer_app_id`，DepotID 优先使用该 AppID 的公开 AppInfo `workshopdepot`，ManifestID 使用详情响应中的 `hcontent_file`。现有实现没有显式发送请求字段 `app_branch`；虽然常见客户端对 `public` 分支会省略该字段，本次做了稳妥修正：请求默认显式携带 `app_branch="public"`，并增加 Protobuf smoke assertion。诊断日志记录 AppID、DepotID、ManifestID 和 branch，不记录任何 request code、token 或 key。
 
 **下一步判定：** 重新运行相同 STS2 样本。若仍为 EResult 15，需进一步从 Steam 公开 AppInfo 核对该 Manifest 是否确实属于当前 public branch，以及 AppID/DepotID 对应关系；若参数完全匹配仍被拒绝，则按 Steam 授权限制处理。不得通过复用他人凭证、伪造 request code 或绕过 Steam ownership 检查来解决。
+
+
+## 13. Dedicated STS2 authorization probe
+
+The generic anonymous CM probe uses a separate public sample (AppID 646570) and must not be treated as proof that STS2 is anonymously authorized. A dedicated non-blocking CI probe now queries the public details for STS2 item `3737335127`, verifies that Steam reports a public, unbanned manifest-backed item, resolves its public `workshopdepot`, and requests a Manifest Request Code for branch `public`. It logs only public identifiers and the EResult; it never logs request codes, CDN tokens or depot keys. This separates a generic transport/protocol smoke test from the actual STS2 authorization result.

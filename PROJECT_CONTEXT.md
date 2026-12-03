@@ -961,3 +961,12 @@
 - Follow-up commit `6bd0f3a3f731cc07d3714b367955665c58cbea13` adds explicit CM directory fetch/HTTP status/JSON decode/accepted-endpoint diagnostics. The previous Run 160 was cancelled by workflow concurrency after this final source change; the new code SHA is awaiting its own CI result. Current code head is `6bd0f3a3f731cc07d3714b367955665c58cbea13`.
 
 - Final follow-up commit `806d1050148cd9c6f8f2aee93754c10ada84bdff` adds PICS access-token lifecycle stage messages and explicit CM service-method send/response milestones. Secret token values and request bodies remain withheld. Run 161 was superseded by this commit; Run 162 / ID `47003626678` is queued for the latest source.
+
+### 10.80 Run 163 构建交付与首个真实设备下载验证（2026-12-03）
+
+- Run 163 / ID `47005222362`，提交 `389b8dfeae859b51c76f680205c1bd70c2d28a33`，结果 `completed / success`。该提交仅增加本节对应的构建重建记录文件，用于重新生成可交付 IPA；应用功能代码基线包含前述诊断日志实现。
+- Xcode generic iOS device 构建、30 项 smoke tests、direct-download 本地 HTTP 集成测试、Steam directory/PICS/匿名 CM/公开 UGC 在线探测、unsigned IPA 打包和上传均成功。
+- Artifact ID `15671109426`，名称 `WorkshopDownloader-unsigned-IPA`，大小 655,454 bytes；ZIP SHA-256：`7c9dffe63e66d4d5670739b48e81c05258903d7900aaccc8776817cbfafdd46b`；到期时间 `2026-12-10T00:42:53Z`。已实际下载并校验 SHA-256 与 GitHub artifact digest 一致，`unzip -t` 检查无错误。该 IPA 为未签名产物。
+- **首次用户真实设备下载反馈：** 用户于 2026-12-03 报告，使用当前交付版本下载公开样本 PublishedFileID `3677098410` 成功。该样本对应 AppID `646570`。因此该样本的完整下载路径现有 CI 在线端到端验证和用户真实设备实测两项证据；此前“尚未真机验证”的状态对该样本已更新为通过。
+- 实测范围仅限 AppID `646570` / PublishedFileID `3677098410`。尚不能据此推断其他 Workshop 项目、不同内容类型、不同网络环境或所有 iOS 设备均可正常下载。
+- 下一步优先在真实设备验证：不同公开条目、下载队列多任务顺序、取消当前任务后后续任务继续、重启后 queued/running 项目转为 interrupted 且不自动启动；同时记录实际网络环境，验证国内直连情况。若出现失败，先从设置页导出诊断日志并检查敏感信息，再分析。

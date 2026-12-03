@@ -323,6 +323,23 @@ struct ContentView: View {
                 LabeledContent("补给站", value: "待核实接入")
             }
 
+            Section("诊断") {
+                Text("自动记录 Steam 连接、PICS、WebSocket 和错误阶段。日志保存在本机，最多约 1 MB；导出前会过滤常见令牌和密钥字段。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                if let logURL = SteamDiagnosticLog.shared.exportURL() {
+                    ShareLink(item: logURL) {
+                        Label("导出诊断日志", systemImage: "square.and.arrow.up")
+                    }
+                } else {
+                    Label("日志文件暂不可用", systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.secondary)
+                }
+                Button("清除诊断日志", role: .destructive) {
+                    SteamDiagnosticLog.shared.clear()
+                }
+            }
+
             Section("应用") {
                 LabeledContent("普通直链下载上限", value: "256 MiB")
                 LabeledContent("版本", value: "0.1.0")

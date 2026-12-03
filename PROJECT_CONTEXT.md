@@ -1384,3 +1384,13 @@
 - 仓库元数据再次确认 `private=false` / `visibility=public`。不自行更改可见性；提醒用户核对公开仓库历史、日志和内容是否包含密钥或私人数据。
 - PR #2 仍为 Draft / Open，未合并。未做 iPad 实机验证。
 - 下一步：用用户自己的合法签名方式安装 Run 214 IPA，实测弹窗状态与进度显示、取消、失败任务删除/再次下载、中文详情简介、列表分页与文件分享。之后按实机反馈修正。不要把 CI 成功说成实机通过。
+
+
+## 2026-12-03 — Download deletion behavior correction
+
+- User reported failed-task deletion behaving like retry, no swipe-to-delete for completed downloads, and completed-history deletion leaving local files behind.
+- Code review confirmed completed task records are hidden from the task-state section; the visible “已完成” list is backed by a separate history store. Its previous remove(id:) implementation only rewrote download-history.json and never deleted the files listed by relativePaths.
+- Added explicit trailing swipe actions for failed/cancelled/interrupted tasks and completed history rows. Retry and delete buttons in the same SwiftUI List row now use borderless style to prevent row button hit-target ambiguity.
+- Completed-history deletion now resolves each stored relative path back inside the app Documents directory, deletes regular files, then removes the history record. Missing files are tolerated; paths resolving outside Documents (including external symlinks) are not followed. If file deletion fails, the history record remains so the user can retry.
+- Smoke test now asserts deleting a history entry removes its local file while preserving files belonging to other entries.
+- Validation pending: next CI build and smoke test run; swipe interaction and actual iOS sandbox file deletion still require iPad verification.

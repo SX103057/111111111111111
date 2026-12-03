@@ -442,8 +442,13 @@ enum ManifestParserSmokeTests {
         )
         precondition(limited.count == 1 && limited[0].title == "Second", "history retention limit was not enforced")
 
-        let removed = try store.remove(id: reloaded[0].id)
+        let removed = try store.remove(
+            id: reloaded[0].id,
+            documentsDirectory: documents
+        )
         precondition(removed.count == 1 && removed[0].source == .steamAnonymous, "history entry removal failed")
+        precondition(!fileManager.fileExists(atPath: catArchiveFile.path), "history removal left the completed local download on disk")
+        precondition(fileManager.fileExists(atPath: steamManifestFile.path), "history removal deleted another entry's file")
 
         precondition(!DownloadHistoryStore.isSafeRelativePath("../outside"), "parent traversal path was accepted")
         precondition(!DownloadHistoryStore.isSafeRelativePath("/absolute/path"), "absolute path was accepted")

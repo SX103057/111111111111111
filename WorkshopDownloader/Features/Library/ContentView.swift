@@ -462,16 +462,27 @@ struct ContentView: View {
                                             retryDownloadTask(task)
                                         }
                                         .font(.caption)
+                                        .buttonStyle(.borderless)
                                         .disabled(isLookingUp)
                                     }
                                     Button("删除任务", role: .destructive) {
                                         deleteDownloadTask(task)
                                     }
                                     .font(.caption)
+                                    .buttonStyle(.borderless)
                                 }
                             }
                         }
                         .padding(.vertical, 4)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            if task.status == .failed || task.status == .cancelled || task.status == .interrupted {
+                                Button(role: .destructive) {
+                                    deleteDownloadTask(task)
+                                } label: {
+                                    Label("删除", systemImage: "trash")
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -536,8 +547,14 @@ struct ContentView: View {
                             }
                         }
                         .padding(.vertical, 5)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button(role: .destructive) {
+                                deleteDownloadHistory(entry)
+                            } label: {
+                                Label("删除文件和记录", systemImage: "trash")
+                            }
+                        }
                     }
-                    .onDelete(perform: deleteDownloadHistory)
                 }
             }
         }
@@ -808,15 +825,24 @@ struct ContentView: View {
         }
     }
 
-    private func deleteDownloadHistory(at offsets: IndexSet) {
-        let ids = offsets.compactMap { index in
-            downloadHistory.indices.contains(index) ? downloadHistory[index].id : nil
+    private func deleteDownloadHistory(_ entry: DownloadHistoryEntry) {
+        guard let documentsDirectory = try? FileManager.default.url(
+            for: .documentDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: false
+        ) else {
+            historyLoadError = "无法访问应用下载目录，未删除历史记录。"
+            return
         }
+
         do {
-            for id in ids {
-                downloadHistory = try historyStore.remove(id: id)
-            }
+            downloadHistory = try historyStore.remove(
+                id: entry.id,
+                documentsDirectory: documentsDirectory
+            )
             historyLoadError = nil
+            statusMessage = "已删除本地文件和下载记录：\(entry.title)"
         } catch {
             historyLoadError = error.localizedDescription
         }

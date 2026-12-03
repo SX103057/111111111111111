@@ -38,6 +38,7 @@ enum DownloadHistoryStoreError: LocalizedError {
     case storageUnavailable
     case fileOutsideDocuments
     case fileMissing
+    case fileDeletionFailed
     case invalidRecord
     case storeTooLarge
 
@@ -49,6 +50,8 @@ enum DownloadHistoryStoreError: LocalizedError {
             return "下载文件不在应用 Documents 目录内，未写入历史记录。"
         case .fileMissing:
             return "下载文件不存在或不是普通文件，未写入历史记录。"
+        case .fileDeletionFailed:
+            return "删除本地下载文件失败；历史记录已保留，请检查文件状态后重试。"
         case .invalidRecord:
             return "下载历史记录格式无效。"
         case .storeTooLarge:
@@ -198,8 +201,35 @@ struct DownloadHistoryStore {
         return boundedEntries
     }
 
-    func remove(id: UUID) throws -> [DownloadHistoryEntry] {
-        let remaining = try load().filter { $0.id != id }
+    /// Deletes the entry's app-owned regular files before removing its history record.
+    /// Every path is re-resolved beneath Documents; missing files are tolerated and symlinks
+    /// that resolve outside the container are never followed or removed.
+    func remove(
+        id: UUID,
+        documentsDirectory: URL
+    ) throws -> [DownloadHistoryEntry] {
+        let entries = try load()
+        guard let entry = entries.first(where: { $0.id == id }) else {
+            return entries
+        }
+
+        let filesToDelete = entry.relativePaths.compactMap {
+            Self.existingFileURL(
+                for: $0,
+                documentsDirectory: documentsDirectory,
+                fileManager: fileManager
+            )
+        }
+
+        do {
+            for fileURL in filesToDelete {
+                try fileManager.removeItem(at: fileURL)
+            }
+        } catch {
+            throw DownloadHistoryStoreError.fileDeletionFailed
+        }
+
+        let remaining = entries.filter { $0.id != id }
         try save(remaining)
         return remaining
     }

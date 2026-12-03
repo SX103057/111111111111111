@@ -2024,9 +2024,9 @@ enum ManifestParserSmokeTests {
             query: "",
             page: 1
         )
-        print("LIVE STS2 Workshop browse: page=\\(page.page), items=\\(page.items.count), hasNextPage=\\(page.hasNextPage).")
+        print("LIVE STS2 Workshop browse: page=\(page.page), items=\(page.items.count), hasNextPage=\(page.hasNextPage).")
         for item in page.items.prefix(5) {
-            print("LIVE STS2 Workshop item: PublishedFileID=\\(item.publishedFileID), titleBytes=\\(item.title.utf8.count), preview=\\(item.previewURL != nil).")
+            print("LIVE STS2 Workshop item: PublishedFileID=\(item.publishedFileID), titleBytes=\(item.title.utf8.count), preview=\(item.previewURL != nil).")
         }
         guard !page.items.isEmpty else {
             throw SteamWorkshopClientError.invalidResponse

@@ -35,6 +35,18 @@ struct ContentView: View {
             NavigationStack {
                 discoveryContent
                     .navigationTitle("工坊下载")
+                    .sheet(item: $itemDetails) { item in
+                        NavigationStack {
+                            ScrollView { itemCard(item).padding() }
+                                .navigationTitle("工坊条目")
+                                .navigationBarTitleDisplayMode(.inline)
+                                .toolbar {
+                                    ToolbarItem(placement: .topBarTrailing) {
+                                        Button("完成") { itemDetails = nil }
+                                    }
+                                }
+                        }
+                    }
             }
             .tabItem {
                 Label("发现", systemImage: "safari")
@@ -154,14 +166,26 @@ struct ContentView: View {
                             }
                             .padding(.vertical, 4)
                         }
-                        if browseHasNextPage {
-                            Button(isBrowsing ? "正在加载" : "加载下一页") {
-                                Task { await searchWorkshop(reset: false) }
+                        HStack {
+                            Button("上一页") {
+                                Task { await searchWorkshop(page: browsePage - 1) }
                             }
                             .buttonStyle(.bordered)
-                            .disabled(isBrowsing)
-                            .frame(maxWidth: .infinity)
+                            .disabled(isBrowsing || browsePage <= 1)
+                            Spacer()
+                            Text("第 \(browsePage) 页")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Button(isBrowsing ? "加载中" : "下一页") {
+                                Task { await searchWorkshop(page: browsePage + 1) }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(isBrowsing || !browseHasNextPage)
                         }
+                        Text("排序遵循 Steam 返回顺序；翻页会替换当前页。")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
                     }
                     .padding(12)
                     .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
@@ -201,9 +225,6 @@ struct ContentView: View {
                         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
                 }
 
-                if let itemDetails {
-                    itemCard(itemDetails)
-                }
             }
             .padding()
         }
@@ -664,12 +685,16 @@ struct ContentView: View {
 
     @MainActor
     private func searchWorkshop(reset: Bool) async {
+        await searchWorkshop(page: reset ? 1 : browsePage + 1)
+    }
+
+    @MainActor
+    private func searchWorkshop(page targetPage: Int) async {
         let normalizedAppID = appID.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard UInt32(normalizedAppID) != nil else {
-            browseError = "AppID 必须是有效的数字。"
+        guard UInt32(normalizedAppID) != nil, targetPage > 0 else {
+            browseError = "AppID 或页码无效。"
             return
         }
-        let targetPage = reset ? 1 : browsePage + 1
         isBrowsing = true
         browseError = nil
         defer { isBrowsing = false }
@@ -679,16 +704,12 @@ struct ContentView: View {
                 query: browseQuery.trimmingCharacters(in: .whitespacesAndNewlines),
                 page: targetPage
             )
-            if reset {
-                browseItems = result.items
-            } else {
-                let existing = Set(browseItems.map(\.publishedFileID))
-                browseItems.append(contentsOf: result.items.filter { !existing.contains($0.publishedFileID) })
-            }
+            // A page is a separate result set. Keep the server ranking intact.
+            browseItems = result.items
             browsePage = result.page
             browseHasNextPage = result.hasNextPage
             if result.items.isEmpty {
-                browseError = "没有解析到公开条目。Steam 页面结构或网络响应可能已变化；可改用工坊链接或 ID 查询。"
+                browseError = "这一页没有解析到公开条目。Steam 页面结构或网络响应可能已变化；可改用工坊链接或 ID 查询。"
             }
         } catch {
             browseError = "工坊搜索失败：\(error.localizedDescription)"

@@ -1368,3 +1368,19 @@
 - Run 210/211 的 STS2 匿名 Manifest Request Code 均仍返回 `EResult=15 (AccessDenied)`；未获取 STS2 manifest/chunks。CI 的在线探测步骤成功执行，不代表 STS2 内容授权成功。
 - 当前分支应用代码 HEAD：`8273b636e633d00e9271ec66a442e48c4f6e7d25`。README 与本文件此次更新仅为文档同步；文档路径被 workflow 的 `paths-ignore` 排除，不会触发 iOS 构建。
 - 下一步优先级仍是使用合法签名在 iPad 实测列表布局、浏览/搜索/分页、详情简介、下载、队列、历史和分享；同时将 STS2 AccessDenied 保持为明确阻塞，不尝试绕过。
+
+
+## 12. 当前状态补记（2026-12-03 07:54 UTC）
+
+- 当前应用代码提交：`62d10d24861bcce552c6eda2d96486394126cfb9`，父提交为 Run 213 已验证代码 `ae2c6b3e4d5463818b630b948ee9bb44cc9aa895`。
+- Run 213：Actions ID `47060630828`，成功。Xcode generic iOS Release build 成功；42 项 smoke tests 通过；直接下载进度/取消本地 HTTP 集成测试通过；unsigned IPA 上传成功。Artifact ID `15697537428`，ZIP 751,598 bytes，SHA-256 `2b7aafe07e9b09993f7982a76958ea8db893647b9220d90e98b49b0769fc0dbb`。
+- Run 213 的任务删除、中文简介 fallback、详情按钮状态逻辑均已包含在对应应用代码提交 `ae2c6b3e...` 中；该版本未做 iPad 实机验证。
+- Run 214：Actions ID `47061548105`，验证应用代码提交 `62d10d24861bcce552c6eda2d96486394126cfb9`，结果 success。Xcode Release build、42 项 smoke tests、本地 HTTP direct-download progress/cancel/status/limit tests、在线探测步骤、unsigned IPA package/upload 均成功。
+- Run 214 IPA artifact ID `15697621912`，artifact ZIP 761,537 bytes，SHA-256 `f50a2d33962710f58b824f1a0fea6f0851e563bee87d281c53c498a162118dc7`；链接 <https://github.com/SX103057/111111111111111/actions/runs/47061548105/artifacts/15697621912>。未签名，未安装或实测。
+- 提交 `62d10d2486...` 的 UI 修复：详情弹窗根据 AppID + PublishedFileID 查找最近任务；显示排队、运行、完成、失败、取消、中断状态；失败信息显示在弹窗内；运行时把下载阶段、详情和进度条放入弹窗，并在弹窗内提供取消按钮。失败/取消/中断任务可再次下载。CI 已通过，但 SwiftUI 运行时交互仍需实机验收。
+- STS2 在线 Workshop browse probe：五种排序 `trending7Days`、`trending30Days`、`mostSubscribed`、`recentlyUpdated`、`mostRecent` 均返回 30 项和下一页标志，前十项顺序各不相同。SSR `lifetime_subscriptions` 在 `mostSubscribed` 结果中 30/30 降序；`subscriptions` 是当前订阅量，不应误认为累计订阅排序指标。收藏量/浏览量目前只展示，不添加未经验证的排序。
+- STS2 AppID `2868840` / DepotID `2868840` / ManifestID `6635831939682559514` 的匿名 Manifest Request Code 仍被 Steam 以 `EResult=15 (AccessDenied)` 拒绝。匿名 CM 登录与公开 AppInfo 成功，不能推导出 manifest 授权成功；不绕过。
+- 已知公开样本 AppID `646570` / PublishedFileID `3677098410` 的完整匿名 UGC 下载探测仍成功：manifest、VZstd chunk、文件组装、SHA-1 与暂存写入。
+- 仓库元数据再次确认 `private=false` / `visibility=public`。不自行更改可见性；提醒用户核对公开仓库历史、日志和内容是否包含密钥或私人数据。
+- PR #2 仍为 Draft / Open，未合并。未做 iPad 实机验证。
+- 下一步：用用户自己的合法签名方式安装 Run 214 IPA，实测弹窗状态与进度显示、取消、失败任务删除/再次下载、中文详情简介、列表分页与文件分享。之后按实机反馈修正。不要把 CI 成功说成实机通过。

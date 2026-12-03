@@ -5,14 +5,16 @@
 ## 当前开发状态
 
 - 当前开发分支：`feat/pics-workshop-depot-integrated`
-- 当前应用代码 HEAD：`8273b636e633d00e9271ec66a442e48c4f6e7d25`（允许 Workshop 列表热度指标在窄屏最多换行两行）。
-- 最新 CI：[Run 211](https://github.com/SX103057/111111111111111/actions/runs/47058425082)，结果 **success**。
-- Run 211：Xcode iOS Release 构建成功，41 项 smoke tests 通过，本地 HTTP 进度/取消测试通过，Steam 在线探测步骤完成，unsigned IPA 打包上传成功。
-- 最新 IPA artifact：[`15696046455`](https://github.com/SX103057/111111111111111/actions/runs/47058425082/artifacts/15696046455)，744,461 bytes；artifact ZIP SHA-256：`34f655b420ee8a0b5a7ca1396d9fc4f6d5bb96e41457d53319756c61b6551eef`。**这是未签名 IPA，不代表已在 iPad 安装或实测。**
-- Run 210（`47057905917`）也已成功，新增覆盖部分指标存在、异常字符串、负值和完全缺失字段。
+- 当前应用代码提交：`62d10d24861bcce552c6eda2d96486394126cfb9`（详情弹窗内显示排队/运行/失败/取消状态、下载阶段与进度条，并提供弹窗内取消操作）。
+- 最新 CI：[Run 214](https://github.com/SX103057/111111111111111/actions/runs/47061548105)，结果 **success**。
+- Run 214：Xcode iOS Release 构建成功；42 项 smoke tests 全部通过；本地 HTTP 直接下载进度/取消/错误状态/大小限制测试通过；未签名 IPA 打包上传成功。
+- 最新 IPA artifact：[`15697621912`](https://github.com/SX103057/111111111111111/actions/runs/47061548105/artifacts/15697621912)，artifact ZIP 761,537 bytes；SHA-256：`f50a2d33962710f58b824f1a0fea6f0851e563bee87d281c53c498a162118dc7`。**这是未签名 IPA，不代表已在 iPad 安装或实测。**
+- Run 213（`47060630828`）也已成功：修复 SwiftUI 详情卡片编译错误；失败/取消/中断任务可删除；42 项 smoke tests 通过。
+- STS2 在线浏览探测：五种排序均成功返回 30 项并支持下一页，前十项顺序各不相同；`lifetime_subscriptions` 在“最多订阅”SSR 结果中按降序排列。
+- STS2 匿名 Manifest Request Code 仍返回 `EResult=15 (AccessDenied)`；没有获取 STS2 manifest/chunks。浏览成功不代表下载授权成功。
 - PR [#2](https://github.com/SX103057/111111111111111/pull/2) 仍为 Draft / Open，尚未合并。
-- PR [#2](https://github.com/SX103057/111111111111111/pull/2) 仍为 Draft / Open，尚未合并。
-
+- 仓库当前 GitHub 元数据为 **Public**（`private=false`）。如原本希望保持私有，请在 GitHub 仓库设置中自行确认可见性，并检查提交历史与 Actions 日志中没有密钥、账号数据或私人日志。
+ 
 ## Workshop 浏览与排序
 
 已接入 Steam Community Workshop 浏览页解析（SSR JSON，兼容旧 HTML fallback）、关键词查询、分页、AppID 过滤和详情查看。STS2 在线探测确认以下五种排序均可返回 30 项并支持下一页，且第一页前十项顺序各不相同：
@@ -38,6 +40,7 @@
 - Steam Depot Manifest 解析、chunk 解密/解压、Adler32 / SHA-1 校验及事务式文件组装。
 - 普通公开直链下载，应用自有 staging 文件默认上限 256 MiB。
 - 下载进度、取消清理、失败回滚、已完成下载历史与系统分享。
+- 详情弹窗内展示任务排队/运行/失败/取消状态；运行时显示当前下载阶段、进度和取消按钮。
 - 持久化 FIFO 下载队列：单活动传输；取消当前项后保留后续任务；重试从头开始并排到队尾；重启后未完成任务标记为中断，不自动续跑。
 
 ## 验证边界与已知限制

@@ -1325,3 +1325,12 @@
 - Unknown well-formed BBCode markers are removed while their inner text is preserved; common malformed horizontal-rule fragments are normalized.
 - Added smoke coverage for the mixed-format sample and full-width heading tags.
 - Validation: Run206 (pagination boundary test addition) succeeded before this change. New BBCode behavior awaits the next CI run and iPad verification.
+
+
+## 2026-12-03 — Run 207 follow-up: malformed BBCode and test count
+
+- Run 207 (47055176163) succeeded: generic iOS Release build, smoke tests, local HTTP progress/cancellation checks, online probe steps, and unsigned IPA packaging/upload all completed successfully.
+- Follow-up review found the sample input already included `[hr]l/hr]`, but the test asserted only that a separator existed; it did not assert that the malformed trailing fragment was removed. The prior cleanup regex could not match `l/hr]` because its leading letter prevented the negative lookbehind from matching at the slash.
+- Tightened malformed horizontal-rule recovery to handle the orphan fragment and added a regression assertion that `l/hr]` does not remain in the rendered description.
+- Corrected the smoke-test success message from 39 to 41, matching the number of test invocations in the runner.
+- Follow-up validation required: new CI run. IPA remains unsigned and has not been verified on a physical iPad.

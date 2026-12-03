@@ -557,7 +557,7 @@ enum SteamWorkshopBrowseParser {
         )
         // Tolerate a commonly malformed horizontal-rule closing fragment.
         formatted = formatted.replacingOccurrences(
-            of: #"(?i)(?<![a-z])/?hr\]"#,
+            of: #"(?i)(?:\bl/hr\]|(?<![a-z])/?hr\])"#,
             with: "────────────",
             options: .regularExpression
         )

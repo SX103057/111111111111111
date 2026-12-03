@@ -45,7 +45,7 @@ enum ManifestParserSmokeTests {
         try testManifestZIPStoredAndDeflated()
         try testManifestZIPRejectsCorruptCRC()
         try testManifestZIPRejectsMultipleEntries()
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection, CDN/CM protocol, Workshop browse parser/sort, diagnostic redaction and ZIP: 39 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection, CDN/CM protocol, Workshop browse parser/sort, diagnostic redaction and ZIP: 41 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -2653,6 +2653,7 @@ enum ManifestParserSmokeTests {
         precondition(plain.contains("Patreon"))
         precondition(plain.contains("https://example.com/roadmap.jpg"), "image URLs should remain discoverable as text")
         precondition(plain.contains("────────"), "horizontal rules should become readable separators")
+        precondition(!plain.localizedCaseInsensitiveContains("l/hr]"), "malformed horizontal-rule closing fragments must not leak into displayed text")
     }
 
     private static func testWorkshopBrowseParserTags() throws {

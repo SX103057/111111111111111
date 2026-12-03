@@ -983,3 +983,14 @@
 - STS2 专项验收必须至少覆盖：仅含 PCK/资源的 Mod、含 DLL 的 Mod、包含依赖库的 Mod、多文件/多层目录 Mod、较大文件 Mod；每个测试都记录 PublishedFileID、返回的文件清单、文件数量/大小、SHA-1 校验结果和真机结果。只使用公开且可匿名访问的条目；Steam 拒绝授权时停止。
 - 不在 iOS 上执行 DLL、PCK 或其他 Mod 内容。下载器职责是安全下载、保留目录结构、提供导出；用户在目标电脑上按 STS2 的 Mod 加载方式使用。
 - 下一步优先级：① 用 STS2 公开样本验证 AppID 2868840 的详情查询、PICS workshopdepot 解析和真实 UGC 完整下载；② 对照真实 Mod 目录检查文件结构是否完整；③ 真机测试导出/分享；④ 再考虑 STS2 专用条目列表、收藏/历史和更新检查。未取得真实样本前不臆造 PublishedFileID 或声称兼容性。
+
+
+### 10.82 Steam Workshop 链接输入（2026-12-03）
+
+- 发现页现可粘贴完整 Steam Workshop item URL，或直接输入数字 PublishedFileID。
+- 新增 `SteamWorkshopItemInput.publishedFileID(from:)`，只接受纯数字 ID，或 `steamcommunity.com/sharedfiles/filedetails/?id=...` 形式的 http/https 链接；仅允许 steamcommunity.com / www.steamcommunity.com 主机，ID 必须为正 UInt64。其他主机、其他路径、空值、非数字 ID 均拒绝。
+- 查询前会将输入规范化为数字 PublishedFileID，后续 Steam API 逻辑不变。
+- 自动化 smoke tests 新增 9 项链接解析断言：数字输入、空白裁剪、https/http 标准链接、附加 query 参数、0、非 Steam 主机、错误路径、尾随非数字字符、空输入。
+- 实现提交：`3c116fd953f76ca7f62758e8db645c064f35d8e4`；测试修正提交：`2e260faf414f13ac5f3c1b731f347909fbc84bee`。
+- 对应 CI Run 166（`47007235165`）已创建，当前需以 Actions 最终状态为准；在 Run 166 成功前，不把新增测试标为 CI 已通过。
+- Steam Workshop 当前官方页面确认 AppID `2868840`。示例条目必须逐项确认仍公开、未被移除且允许匿名详情访问后，才能纳入专项真机样本；搜索结果或网页可见不等于 Steam API 一定允许下载。

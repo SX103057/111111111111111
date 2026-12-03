@@ -185,7 +185,7 @@ struct SteamWorkshopClient {
             let tagMatch = !query.isEmpty && item.tags.contains { $0.localizedStandardContains(query) }
             let tags = item.tags.joined(separator: " | ")
             SteamDiagnosticLog.shared.append(
-                "Workshop result: id=\(item.publishedFileID), title=\(item.title), titleMatchesQuery=\(titleMatch), descriptionMatchesQuery=\(descriptionMatch), tagMatchesQuery=\(tagMatch), tags=\(tags)."
+                "Workshop result: id=\(item.publishedFileID), title=\(item.title), titleMatchesQuery=\(titleMatch), shortDescriptionMatchesQuery=\(descriptionMatch), tagMatchesQuery=\(tagMatch), tags=\(tags)."
             )
         }
         return result

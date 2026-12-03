@@ -2290,7 +2290,11 @@ enum ManifestParserSmokeTests {
           {"queryKey":["workshop_browse",2868840,"trend"],"state":{"data":{
             "current_page":1,"total_pages":2,"results":[
               {"publishedfileid":"3737335127","consumer_appid":2868840,"creator":"76561198000000001",
-               "preview_url":"https://example.com/sts2.png","title":"Test Mod","short_description":"A test"}
+               "preview_url":"https://example.com/sts2.png","title":"Test Mod","short_description":"A test"},
+              {"publishedfileid":"3737335128","consumer_appid":2868840,"creator":"76561198000000001",
+               "preview_url":"https://example.com/sts2b.png","title":"Second Mod","short_description":"Second"},
+              {"publishedfileid":"3737335127","consumer_appid":2868840,"creator":"76561198000000001",
+               "preview_url":"https://example.com/sts2.png","title":"Duplicate Mod","short_description":"Duplicate"}
             ]
           }}}
         ]}
@@ -2301,8 +2305,8 @@ enum ManifestParserSmokeTests {
         let html = "<script id=\"valve-ssr-data\" type=\"application/json\">" +
             String(data: data, encoding: .utf8)! + "</script>"
         let result = SteamWorkshopBrowseParser.parse(html, appID: "2868840", fallbackPage: 1)
-        precondition(result.items.count == 1)
-        precondition(result.items[0].publishedFileID == "3737335127")
+        precondition(result.items.count == 2, "SSR parser must remove duplicates without sorting the Steam result order")
+        precondition(result.items.map(\.publishedFileID) == ["3737335127", "3737335128"])
         precondition(result.items[0].authorName == "apricity")
         precondition(result.hasNextPage)
     }

@@ -443,7 +443,7 @@ enum ManifestParserSmokeTests {
         precondition(limited.count == 1 && limited[0].title == "Second", "history retention limit was not enforced")
 
         let removed = try store.remove(
-            id: reloaded[0].id,
+            id: catEntries[0].id,
             documentsDirectory: documents
         )
         precondition(removed.count == 1 && removed[0].source == .steamAnonymous, "history entry removal failed")

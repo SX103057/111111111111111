@@ -1,5 +1,35 @@
 import Foundation
 
+/// Accepts either a numeric PublishedFileID or a canonical Steam Workshop item URL.
+enum SteamWorkshopItemInput {
+    static func publishedFileID(from input: String) -> String? {
+        let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return nil }
+
+        if value.range(of: #"^[0-9]+$"#, options: .regularExpression) != nil {
+            return UInt64(value).map { String($0) }
+        }
+
+        guard let components = URLComponents(string: value),
+              let scheme = components.scheme?.lowercased(),
+              scheme == "https" || scheme == "http",
+              let host = components.host?.lowercased(),
+              host == "steamcommunity.com" || host == "www.steamcommunity.com" else {
+            return nil
+        }
+
+        let path = components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard path == "sharedfiles/filedetails",
+              let rawID = components.queryItems?.first(where: { $0.name == "id" })?.value,
+              rawID.range(of: #"^[0-9]+$"#, options: .regularExpression) != nil,
+              let id = UInt64(rawID),
+              id > 0 else {
+            return nil
+        }
+        return String(id)
+    }
+}
+
 struct SteamWorkshopItemDetails: Identifiable {
     var id: String { publishedFileID }
 

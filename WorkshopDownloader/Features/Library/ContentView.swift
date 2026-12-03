@@ -69,8 +69,8 @@ struct ContentView: View {
                         .keyboardType(.numberPad)
                         .textFieldStyle(.roundedBorder)
 
-                    TextField("PublishedFileID（工坊条目 ID）", text: $publishedFileID)
-                        .keyboardType(.numberPad)
+                    TextField("粘贴工坊链接或 PublishedFileID", text: $publishedFileID)
+                        .keyboardType(.URL)
                         .textFieldStyle(.roundedBorder)
 
                     Button {
@@ -86,7 +86,7 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(isLookingUp || appID.isEmpty || publishedFileID.isEmpty)
+                    .disabled(isLookingUp || UInt32(appID.trimmingCharacters(in: .whitespacesAndNewlines)) == nil || normalizedPublishedFileID == nil)
                 }
 
                 if let downloadProgress {
@@ -578,8 +578,17 @@ struct ContentView: View {
         }
     }
 
+    private var normalizedPublishedFileID: String? {
+        SteamWorkshopItemInput.publishedFileID(from: publishedFileID)
+    }
+
     @MainActor
     private func lookupItem() async {
+        guard let normalizedID = normalizedPublishedFileID else {
+            statusMessage = "请输入有效的 Steam 工坊条目 ID 或 steamcommunity.com 工坊链接。"
+            return
+        }
+        publishedFileID = normalizedID
         isLookingUp = true
         itemDetails = nil
         downloadedURL = nil

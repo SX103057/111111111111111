@@ -2378,15 +2378,18 @@ enum ManifestParserSmokeTests {
 
     private static func runLiveSTS2ManifestAuthorizationProbe() async throws {
         let appID: UInt32 = 2868840
-        let publishedFileID = "3737335127"
+        // Three currently public, highly subscribed STS2 items provide a small
+        // sample to distinguish a single-item restriction from a broader
+        // anonymous Workshop-manifest authorization boundary.
+        let publishedFileIDs = ["3737335127", "3747602295", "3747501308"]
         let endpoint = URL(string: "https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/")!
 
         var form = URLComponents()
-        form.queryItems = [
-            URLQueryItem(name: "itemcount", value: "1"),
-            URLQueryItem(name: "publishedfileids[0]", value: publishedFileID),
-            URLQueryItem(name: "appid", value: String(appID))
-        ]
+        form.queryItems = [URLQueryItem(name: "itemcount", value: String(publishedFileIDs.count))]
+        form.queryItems?.append(contentsOf: publishedFileIDs.enumerated().map { index, id in
+            URLQueryItem(name: "publishedfileids[\(index)]", value: id)
+        })
+        form.queryItems?.append(URLQueryItem(name: "appid", value: String(appID)))
         guard let body = form.percentEncodedQuery?.data(using: .utf8) else {
             print("LIVE STS2 authorization probe failed: could not encode request")
             return
@@ -2412,50 +2415,76 @@ enum ManifestParserSmokeTests {
             guard
                 let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                 let responseObject = root["response"] as? [String: Any],
-                let details = responseObject["publishedfiledetails"] as? [[String: Any]],
-                let item = details.first
+                let details = responseObject["publishedfiledetails"] as? [[String: Any]]
             else {
                 print("LIVE STS2 details probe failed: response JSON shape mismatch")
                 return
             }
 
-            let result = integerValue(item["result"]) ?? 0
-            let visibility = integerValue(item["visibility"])
-            let banned = integerValue(item["banned"]) ?? 0
-            let fileURL = stringValue(item["file_url"]) ?? ""
-            guard result == 1, visibility == 0, banned == 0, fileURL.isEmpty,
-                  let manifestRaw = stringValue(item["hcontent_file"]),
-                  let manifestID = UInt64(manifestRaw), manifestID > 0 else {
-                print("LIVE STS2 authorization probe stopped: item is not confirmed public, unbanned and manifest-backed; result=\(result), visibility=\(visibility.map(String.init) ?? "missing"), banned=\(banned), fileURLPresent=\(!fileURL.isEmpty), manifestPresent=\(stringValue(item["hcontent_file"]) != nil)")
-                return
+            let detailsByID = details.reduce(into: [String: [String: Any]]()) { result, item in
+                guard let id = stringValue(item["publishedfileid"]) else { return }
+                result[id] = item
             }
-
-            let consumerAppID = UInt32(stringValue(item["consumer_app_id"]) ?? "") ?? appID
             let cmClient = SteamCMAnonymousClient { message in
                 print("LIVE STS2 CM: \(message)")
             }
-            let resolvedDepotID = try await cmClient.requestWorkshopDepotID(appID: consumerAppID)
-            let depotID = resolvedDepotID ?? consumerAppID
-            print("LIVE STS2 target: appID=\(consumerAppID), depotID=\(depotID), manifestID=\(manifestID), branch=public")
+            var depotByAppID: [UInt32: UInt32] = [:]
+            var eligibleCount = 0
+            var grantedCount = 0
+            var deniedCount = 0
 
-            do {
-                _ = try await cmClient.requestManifestRequestCode(
-                    appID: consumerAppID,
-                    depotID: depotID,
-                    manifestID: manifestID,
-                    branch: "public"
-                )
-                print("LIVE STS2 anonymous Manifest Request Code granted=true")
-            } catch let error as SteamCMProtocolError {
-                switch error {
-                case .serviceMethodRejected(let method, let resultCode, _):
-                    print("LIVE STS2 anonymous Manifest Request Code rejected: method=\(method), EResult=\(resultCode)")
-                case .manifestRequestCodeUnavailable:
-                    print("LIVE STS2 anonymous CM session accepted but Manifest Request Code was unavailable")
-                default:
-                    print("LIVE STS2 anonymous authorization failed: \(error.localizedDescription)")
+            for publishedFileID in publishedFileIDs {
+                guard let item = detailsByID[publishedFileID] else {
+                    print("LIVE STS2 item=\(publishedFileID): details missing from batch response")
+                    continue
+                }
+
+                let result = integerValue(item["result"]) ?? 0
+                let visibility = integerValue(item["visibility"])
+                let banned = integerValue(item["banned"]) ?? 0
+                let fileURL = stringValue(item["file_url"]) ?? ""
+                guard result == 1, visibility == 0, banned == 0, fileURL.isEmpty,
+                      let manifestRaw = stringValue(item["hcontent_file"]),
+                      let manifestID = UInt64(manifestRaw), manifestID > 0 else {
+                    print("LIVE STS2 item=\(publishedFileID): skipped; result=\(result), visibility=\(visibility.map(String.init) ?? "missing"), banned=\(banned), fileURLPresent=\(!fileURL.isEmpty), manifestPresent=\(stringValue(item["hcontent_file"]) != nil)")
+                    continue
+                }
+
+                eligibleCount += 1
+                let consumerAppID = UInt32(stringValue(item["consumer_app_id"]) ?? "") ?? appID
+                let depotID: UInt32
+                if let cachedDepot = depotByAppID[consumerAppID] {
+                    depotID = cachedDepot
+                } else {
+                    let resolvedDepot = try await cmClient.requestWorkshopDepotID(appID: consumerAppID)
+                    depotID = resolvedDepot ?? consumerAppID
+                    depotByAppID[consumerAppID] = depotID
+                }
+
+                print("LIVE STS2 item=\(publishedFileID): appID=\(consumerAppID), depotID=\(depotID), manifestID=\(manifestID), branch=public")
+                do {
+                    _ = try await cmClient.requestManifestRequestCode(
+                        appID: consumerAppID,
+                        depotID: depotID,
+                        manifestID: manifestID,
+                        branch: "public"
+                    )
+                    grantedCount += 1
+                    print("LIVE STS2 item=\(publishedFileID): anonymous Manifest Request Code granted=true")
+                } catch let error as SteamCMProtocolError {
+                    switch error {
+                    case .serviceMethodRejected(let method, let resultCode, _):
+                        if resultCode == 15 { deniedCount += 1 }
+                        print("LIVE STS2 item=\(publishedFileID): Manifest Request Code rejected; method=\(method), EResult=\(resultCode)")
+                    case .manifestRequestCodeUnavailable:
+                        print("LIVE STS2 item=\(publishedFileID): anonymous CM session accepted but Manifest Request Code was unavailable")
+                    default:
+                        print("LIVE STS2 item=\(publishedFileID): authorization failed: \(error.localizedDescription)")
+                    }
                 }
             }
+
+            print("LIVE STS2 authorization sample summary: requested=\(publishedFileIDs.count), eligibleManifestItems=\(eligibleCount), granted=\(grantedCount), accessDenied=\(deniedCount)")
         } catch {
             print("LIVE STS2 authorization probe failed: \(error.localizedDescription)")
         }

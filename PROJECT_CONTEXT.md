@@ -1056,3 +1056,9 @@
 - SSR results are filtered to the requested AppID; numeric HTML entities are decoded correctly.
 - CI output is limited to count, pagination state, PublishedFileID and title byte count. No credential-bearing URLs or user data are logged.
 - Next: check CI live probe. If Steam blocks GitHub's network or changes markup, the result is diagnostic only; verify on the iPad before claiming live browsing works.
+
+ 
+## 2026-12-03 — Browse probe command correction
+
+- Corrected the CI live browse step to invoke $RUNNER_TEMP/manifest-parser-tests, the actual executable created by the workflow's swiftc step.
+- Legacy HTML results are now filtered by the requested AppID as SSR results already are.

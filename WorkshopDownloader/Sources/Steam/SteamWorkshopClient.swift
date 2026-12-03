@@ -290,6 +290,7 @@ enum SteamWorkshopBrowseParser {
             guard let header = firstMatch(headerPattern, in: block), header.count >= 3 else { return nil }
             let id = header[1]
             let itemAppID = header[2]
+            guard itemAppID == appID else { return nil }
             let title = firstCapture(#"class="workshopItemTitle ellipsis">(.*?)</div>"#, in: block).map(decodeHTML) ?? "Workshop \(id)"
             let author = firstCapture(#"class="workshopItemAuthorName ellipsis">.*?<a\b[^>]*>(.*?)</a>"#, in: block).map(decodeHTML) ?? ""
             let image = firstCapture(#"class="workshopItemPreviewImage[^"]*"\s+src="([^"]+)""#, in: block)

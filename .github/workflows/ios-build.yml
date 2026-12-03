@@ -131,7 +131,7 @@ jobs:
         timeout-minutes: 1
         run: |
           set -o pipefail
-          xcrun swift "$RUNNER_TEMP/ManifestParserSmokeTests" --live-sts2-workshop-browse-probe
+          "$RUNNER_TEMP/manifest-parser-tests" --live-sts2-workshop-browse-probe
 
       - name: Package unsigned IPA
         run: |

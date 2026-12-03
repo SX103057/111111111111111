@@ -514,3 +514,8 @@ Added an initial in-app public Workshop browser using Steam Community's public `
 - The SSR parser now filters returned records to the requested AppID.
 - HTML entity decoding now handles decimal and hexadecimal numeric entities instead of silently deleting them.
 - The probe is diagnostic only. A successful browse does not imply SteamPipe manifest authorization; the STS2 EResult=15 result remains separate.
+
+ 
+## 17. CI live browse invocation correction
+
+The live browse probe now invokes the exact executable produced by the existing smoke-test compilation step (`$RUNNER_TEMP/manifest-parser-tests`). The legacy HTML parser also filters entries to the requested AppID, matching the SSR parser behavior.

@@ -1139,3 +1139,20 @@
 - Run 190 unsigned IPA artifact：ID `15682648928`，ZIP 737,304 bytes，SHA-256 `275901f3535af0b6c5fbb30f76158caeb5e67021ebdceea154e9d0cfe8277c3f`，保留至 2026-12-10。该 IPA 对应 `7f03c23`，未签名，未实机验证。
 - 当前分支头在本次记录前为文档提交 `814e84f0a57bd15cd7c026c3b088ae85f0d6dd09`；本节是对上文“Run 正在执行”的结果修订。
 - 下一步：不要先改排序参数猜测修复。应分别保存同一时间窗口的原始 browse 返回顺序和详情元数据，检查详情 API 是否完整、是否存在缓存/时间戳并列，再与 Steam 页面显示排序交叉核验。若仍不能证明语义，UI 说明保持保守；先继续产品体验和可导出诊断日志。
+
+## 2026-12-03 — 诊断日志脱敏独立测试与 Run 193
+
+- 修正诊断日志脱敏：完整遮蔽 Authorization Bearer/Basic、Proxy-Authorization、Cookie/Set-Cookie、常见 Steam/API token、request code、depot key，以及带 query 的 HTTP(S)/WebSocket URL。
+- 发现并修正上一版测试的假阳性风险：Cookie 规则会遮蔽同一行剩余内容，因此不同敏感字段必须逐个输入、逐个断言。现在测试分别验证 Bearer、Basic、Cookie/Steam session、refresh token/request code/depot key、URL query token，并检查无敏感信息的普通日志内容仍保留。
+- Run 47031962728（代码提交 7351d5d594f6b6937a2255cdba395561bb433114）完成，overall success：
+  - iOS Release generic-device build 成功。
+  - 39 项 smoke tests 全部通过，包含独立脱敏测试。
+  - 本地 HTTP 下载进度/取消测试通过。
+  - Steam Content Server Directory、PICS AppInfo、匿名 CM 授权在线探测通过。
+  - STS2 匿名 Manifest Request Code 仍返回 EResult=15；未获得 manifest request code，未进入 manifest/chunk 下载。此项在线探测为 non-blocking，整体 CI 绿色不代表 STS2 匿名下载可用。
+  - STS2 Workshop 五种排序各返回 30 项、均有下一页，前十顺序 5/5 不同；但订阅数排序和更新时间排序仍未通过元数据递减核验，创建时间排序通过。当前值：
+    - subscriptions：1095188, 897864, 471280, 325119, 326397, 313941, 324531, 278305, 255169, 221677（descending=false）
+    - time_updated：1796270493, 1796270410, 1796270195, 1796270185, 1796270017, 1796269955, 1796269957, 1796269589, 1796269591, 1796269590（descending=false）
+    - time_created：1796263395, 1796259989, 1796257893, 1796255405, 1796255396, 1796240462, 1796239042, 1796238425, 1796236935, 1796233648（descending=true）
+  - 未签名 IPA artifact ID 15683453626，大小 737,721 bytes，SHA-256 2dce90caa3a1b5f32ecda70fd62ed50af08e75fe48820acb1fa2c3dcaf0f049d，保留至 2026-12-10。该 IPA 未签名，未实机验证。
+- 下一项代码清理：Workshop 搜索诊断中的 descriptionMatchesQuery 实际比较的是 SSR short_description，应改名为 shortDescriptionMatchesQuery，避免将短摘要误称为完整描述。详情页的完整描述来自 Details API description，不要将两种字段混为一谈。

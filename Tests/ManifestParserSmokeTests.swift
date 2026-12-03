@@ -74,6 +74,8 @@ enum ManifestParserSmokeTests {
 
     private static func testSteamWorkshopItemInputParsing() throws {
         precondition(SteamWorkshopItemInput.publishedFileID(from: "3810696310") == "3810696310")
+        precondition(SteamWorkshopItemInput.publishedFileID(from: "0") == nil)
+        precondition(SteamWorkshopItemInput.publishedFileID(from: "18446744073709551616") == nil)
         precondition(SteamWorkshopItemInput.publishedFileID(from: "  3810696310  ") == "3810696310")
         precondition(SteamWorkshopItemInput.publishedFileID(from: "https://steamcommunity.com/sharedfiles/filedetails/?id=3810696310") == "3810696310")
         precondition(SteamWorkshopItemInput.publishedFileID(from: "http://www.steamcommunity.com/sharedfiles/filedetails/?id=3810696310&searchtext=test") == "3810696310")

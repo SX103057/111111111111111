@@ -7,7 +7,8 @@ enum SteamWorkshopItemInput {
         guard !value.isEmpty else { return nil }
 
         if value.range(of: #"^[0-9]+$"#, options: .regularExpression) != nil {
-            return UInt64(value).map { String($0) }
+            guard let id = UInt64(value), id > 0 else { return nil }
+            return String(id)
         }
 
         guard let components = URLComponents(string: value),

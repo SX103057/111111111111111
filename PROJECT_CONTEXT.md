@@ -1267,3 +1267,22 @@
 - mostSubscribed 的 `lifetime_favorited` 并非递减；recentlyUpdated 的 `time_created` 也并非递减。mostRecent 的 `time_created` 仍严格递减。
 - Run 201 artifact：ID `15686596264`，737,669 bytes，SHA-256 `68dedd5e00e04275b60ae4f1dad2aa7e8ed9a3fa55626e60d6be20c0e6b50c58`，链接 <https://github.com/SX103057/111111111111111/actions/runs/47037913982/artifacts/15686596264>。未签名、未实机验证。
 - 下一步：将同一 SSR 快照的排序单调性检查从前十扩展到全部 30 项，分别输出递减/递增判断与完整数值。若累计订阅量仍严格递减，可将 mostSubscribed 视为已获得字段级验证；recentlyUpdated 若仍有逆序，再单独研究其内部索引语义。正式 App 请求参数暂不变。
+
+
+## 2026-12-03 — Run 202：SSR 完整 30 项排序核验
+
+- Run 202：`47038345748`，代码提交 `b9ff6da3cf5203ae03f5aae1567a19b812ec646e`，job `144020118749`，overall success。Xcode 26.6 generic iOS Release build 成功；39 项 smoke tests 通过；本地 HTTP 下载进度/取消验证通过；Steam 在线探测步骤完成；unsigned IPA 打包和上传成功。
+- 五种 Workshop sort 均返回 30 项且 `hasNextPage=true`，前十 ID 顺序 5/5 不同。当前正式请求参数继续只使用 `browsesort`，本轮未改动生产排序逻辑。
+- 同一 SSR 快照对 mostSubscribed 全部 30 项的字段核验：
+  - `subscriptions`：不递减也不递增，不能解释页面排序。
+  - `lifetime_subscriptions`：前 30 项整体呈明显递减趋势，但并非严格递减；第 26/27 项出现 `176508 → 176511` 的小幅逆序，其余主体序列持续下降。因此它比 `subscriptions` 更接近页面排序指标，但仍不能称为严格字段级证明。
+  - `lifetime_favorited`：多处逆序，不符合列表顺序。
+- 同一 SSR 快照对 recentlyUpdated 全部 30 项：
+  - `time_updated` 不严格递减，局部值集中在相同秒或相邻秒（例如 `1796272270/1796272271`、`1796271411–1796271414`），说明秒级整数时间戳不足以完全重建内部排序；不能据此断言服务端排序错误。
+  - `time_created` 明显不符合该列表顺序。
+- 当前较稳妥结论：mostSubscribed 的内部排序可能使用比当前 `subscriptions` 更接近 `lifetime_subscriptions` 的累计指标，但单一 30 项快照仍有一处逆序，尚未证实具体排序键；recentlyUpdated 也不能仅靠 SSR 的秒级 `time_updated` 完全解释。保持现有正式参数，不在客户端二次排序、不伪造排序结果。
+- `baselib` 查询诊断：返回 30 项且有下一页；抽查前 10 项详情 API 均成功，完整描述 10/10 命中关键词，标题 0/10、标签 0/10、短简介仅部分命中。维持结论：Steam 搜索可命中完整描述，不能只按标题/标签/短简介本地过滤。
+- 参数矩阵再次确认：`browsefilter=trend`、仅 `browsesort`、移除 `section` 均与 baseline 前十一致；仅 `actualsort` 会退回与 trending7Days 相同的前十。因此保留正式请求仅 `browsesort`，不再重复已证实的参数试验。
+- STS2 匿名 Manifest Request Code 仍为 `EResult=15 (AccessDenied)`；未获取 manifest/chunks。此状态是访问控制结果，不绕过、不复用他人凭据。
+- Run 202 unsigned IPA artifact：ID `15687810852`，737,669 bytes，artifact ZIP SHA-256 `7fd82beb7d297b77bea5660cee1559992716f8b1371833061f8fc7ccdf2fdc34`，链接 <https://github.com/SX103057/111111111111111/actions/runs/47038345748/artifacts/15687810852>。保留至 2026-12-10；未签名、未进行 iPad 实机验证。
+- 下一步：不再为 mostSubscribed/recentlyUpdated 盲目增加同类字段输出。若继续研究排序，应找同一页面实际请求的服务端排序定义或可重复的多快照证据；优先推进 iPad 对当前 IPA 的搜索、分页、详情、下载与导出实测。通用公开样本的下载能力与 STS2 的访问拒绝应继续分开记录。

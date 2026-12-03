@@ -1172,3 +1172,15 @@
 - 排序元数据核验暂时保持原样：不同列表顺序不等于排序语义已验证；mostSubscribed 与 recentlyUpdated 仍须保留“未证实”状态。
 - STS2 匿名 Manifest Request Code 的 EResult=15 仍作为访问边界处理，不因本次搜索诊断改动而重试或绕过。
 - 下一步：等待本次代码提交的 CI，核对 query diagnostic 是否拿到详情 API 的完整描述；若完整描述也没有命中，则继续检查 Steam 的分类/过滤条件和 SSR queryKey，而不是本地过滤搜索结果。
+
+
+## 2026-12-03 — Run 195 搜索完整描述诊断结果
+
+- Run 195：`47033864865`，提交 `c90ea74742338c25feae2c412be6441766a3097a`，overall success。
+- iOS Release generic-device build 成功；39 项 smoke tests 全部通过；本地 HTTP 下载进度/取消测试通过；unsigned IPA 成功打包并上传。
+- 新增 `baselib` 搜索诊断：Workshop browse 返回 30 项且有下一页；抽查前 10 项，GetPublishedFileDetails 均返回 `result=1`，完整描述 10/10 包含 `baselib`，标题 0/10，标签 0/10，短简介只有部分命中。由此确认 Steam 搜索命中完整描述；之前仅检查标题/短简介/标签导致的“无关结果”判断不成立。不要在客户端按这三个字段强行过滤。
+- 这次详情诊断仅运行于 CI 在线探测，不增加 App 搜索时的详情请求。
+- 排序仍未通过元数据递减核验：mostSubscribed 的 subscriptions 前 10 项为 `1095239,897926,471303,325122,326413,313954,324540,278305,255193,221695`，不是递减；recentlyUpdated 的 time_updated 前 10 项也不是递减；mostRecent 的 time_created 前 10 项递减。三项元数据均完整 10/10。五种排序仍各返回 30 项、有下一页，前十顺序 5/5 不同。不能把“列表不同”当成排序语义验证成功。
+- STS2 anonymous Manifest Request Code 仍返回 `EResult=15`。通用公开样本 `3677098410` 本次 CM anonymous logon 和 request-code 调用成功，但随后的 manifest 请求返回 HTTP 503；因此本次在线探测不构成该样本完整下载成功的新证据，既有端到端成功记录仍以之前实测记录为准。
+- Run 195 IPA artifact：ID `15685061207`，大小 `737771` bytes，SHA-256 `1a3bd30c3dbd6ca9a7ed1c3e27dd2e377537899c9b37ad25db1bfc30e0742487`，保留至 2026-12-10。未签名、未实机验证。
+- 下一步：继续查 Steam Workshop `totaluniquesubscribers` / `lastupdated` 的服务端排序语义，比较同一批 ID 的 browse 顺序和详情元数据，检查请求参数组合与缓存/快照时差；在获得证据前不改参数、不重排列表。

@@ -2090,7 +2090,7 @@ enum ManifestParserSmokeTests {
                 guard let ids = fingerprints[sortName], ids.count > 1 else { continue }
                 let values = ids.compactMap { metrics[$0]?[metricName] }
                 let isDescending = values.count == ids.count &&
-                    zip(values, values.dropFirst()).allSatisfy { $0 >= $1 }
+                    zip(values, values.dropFirst()).allSatisfy { pair in pair.0 >= pair.1 }
                 print("LIVE STS2 Workshop sort metric: sort=\(sortName), field=\(metricName), metadataCount=\(values.count)/\(ids.count), descending=\(isDescending), values=\(values.map(String.init).joined(separator: "," )).")
             }
         } catch {

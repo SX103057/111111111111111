@@ -36,13 +36,14 @@ enum ManifestParserSmokeTests {
         try testWorkshopBrowseSortParameters()
         try testWorkshopDescriptionHTMLFormatting()
         try testWorkshopOutputDirectoryName()
+        try testDiagnosticLogRedaction()
 
         try testSteamCMRejectsMalformedInput()
         try testSteamCMMultiExpansion()
         try testManifestZIPStoredAndDeflated()
         try testManifestZIPRejectsCorruptCRC()
         try testManifestZIPRejectsMultipleEntries()
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection, CDN/CM protocol, Workshop browse parser/sort and ZIP: 38 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection, CDN/CM protocol, Workshop browse parser/sort, diagnostic redaction and ZIP: 39 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -85,6 +86,25 @@ enum ManifestParserSmokeTests {
 
 
 
+
+    private static func testDiagnosticLogRedaction() throws {
+        let samples = [
+            "Authorization: Bearer bearer-secret-value",
+            "Proxy-Authorization: Basic basic-secret-value",
+            "Cookie: sessionid=session-secret; steamLoginSecure=login-secret",
+            "refresh_token=refresh-secret request_code=request-secret depot_key=depot-secret",
+            "https://example.invalid/path?token=query-secret&other=value"
+        ]
+        let sanitized = SteamDiagnosticLog.redact(samples.joined(separator: " | "))
+        for secret in [
+            "bearer-secret-value", "basic-secret-value", "session-secret",
+            "login-secret", "refresh-secret", "request-secret",
+            "depot-secret", "query-secret"
+        ] {
+            precondition(!sanitized.contains(secret), "diagnostic redaction leaked: \(secret)")
+        }
+        precondition(sanitized.contains("[REDACTED]"))
+    }
 
     private static func testSteamWorkshopItemInputParsing() throws {
         precondition(SteamWorkshopItemInput.publishedFileID(from: "3810696310") == "3810696310")

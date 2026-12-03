@@ -968,9 +968,37 @@ private final class SteamCMWebSocketDelegate: NSObject, URLSessionWebSocketDeleg
     func urlSession(
         _ session: URLSession,
         task: URLSessionTask,
+        didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        let space = challenge.protectionSpace
+        SteamDiagnosticLog.shared.append(
+            "Steam CM TLS challenge: host=\(space.host), port=\(space.port), authenticationMethod=\(space.authenticationMethod); using system default trust handling."
+        )
+        // Preserve URLSession's normal certificate and ATS validation. Never accept
+        // an untrusted Steam endpoint merely to make the WebSocket connect.
+        completionHandler(.performDefaultHandling, nil)
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        didFinishCollecting metrics: URLSessionTaskMetrics
+    ) {
+        for (index, transaction) in metrics.transactionMetrics.enumerated() {
+            SteamDiagnosticLog.shared.append(
+                "Steam CM connection metrics: transaction=\(index + 1), protocol=\(transaction.networkProtocolName ?? "unknown"), tlsVersion=\(String(describing: transaction.negotiatedTLSProtocolVersion)), tlsCipher=\(String(describing: transaction.negotiatedTLSCipherSuite)), proxyConnection=\(transaction.isProxyConnection), reusedConnection=\(transaction.isReusedConnection)."
+            )
+        }
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
         didCompleteWithError error: Error?
     ) {
         guard let error else { return }
+        SteamDiagnosticLog.shared.append("Steam CM WebSocket transport error: \(SteamDiagnosticLog.describe(error)).")
         connectionGate.resolve(.failure(error))
     }
 }
@@ -1028,8 +1056,17 @@ final class SteamDiagnosticLog: @unchecked Sendable {
     }
 
     static func describe(_ error: Error) -> String {
-        let nsError = error as NSError
-        return redact("\(type(of: error)): \(error.localizedDescription) [domain=\(nsError.domain), code=\(nsError.code)]")
+        var components: [String] = []
+        var current: NSError? = error as NSError
+        var depth = 0
+        while let nsError = current, depth < 4 {
+            components.append(
+                "domain=\(nsError.domain), code=\(nsError.code), description=\(nsError.localizedDescription)"
+            )
+            current = nsError.userInfo[NSUnderlyingErrorKey] as? NSError
+            depth += 1
+        }
+        return redact("\(type(of: error)): " + components.joined(separator: "; underlying: "))
     }
 
     static func redact(_ input: String) -> String {

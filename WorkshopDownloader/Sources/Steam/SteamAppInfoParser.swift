@@ -20,7 +20,12 @@ enum SteamAppInfoParserError: LocalizedError {
     }
 }
 
-struct SteamAppInfoMetadata {\n    let workshopDepotID: UInt32?\n    let freeToDownload: Bool?\n}\n\nenum SteamAppInfoParser {
+struct SteamAppInfoMetadata {
+    let workshopDepotID: UInt32?
+    let freeToDownload: Bool?
+}
+
+enum SteamAppInfoParser {
     private static let maximumPayloadBytes = 8 * 1024 * 1024
     private static let maximumTokens = 200_000
     private static let maximumDepth = 48

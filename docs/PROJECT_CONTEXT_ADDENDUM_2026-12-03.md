@@ -102,3 +102,21 @@
 - 这支持本项目把 `consumer_app_id` 作为 Workshop UGC 的目标 AppID。SteamRE/DepotDownloader 的 `-pubfile` 路径使用调用者显式传入的 AppID，是其命令行接口设计；它没有读取响应中的 `consumer_app_id`，不能单凭这一点认定本项目参数错误。
 - 对本项目而言，仍应把用户当前浏览/输入的 AppID 与详情返回的 `consumer_app_id` 一并记录并比较。若二者不一致，应明确报告条目所属消费应用与当前浏览 AppID 不一致，不能静默把差异当作正常；但不能仅凭字段不同就断言 Steam 的 AccessDenied 一定由此造成。
 - 官方参考：<https://partner.steamgames.com/doc/api/ISteamRemoteStorage>（`RemoteStorageGetPublishedFileDetailsResult_t.m_nConsumerAppID`）。
+
+
+## 付费游戏与匿名 Workshop 授权的区别（2026-12-03）
+
+用户提出：STS2 是付费游戏，Steam 可能因此禁止未购买者匿名下载其 Workshop Mod。该方向值得检查，但“付费”本身不足以解释当前对照结果：
+
+- STS2 AppID `2868840` 是付费游戏；Steam 商店页面显示购买价格。
+- 现有匿名下载正向样本 AppID `646570` 是原作《Slay the Spire》，同样是付费游戏；Steam 商店页面提供购买入口。Run 227 中，该 AppID 的公开 Workshop 项目 `3677098410` 已匿名完成 Manifest 授权、Depot Key 获取、内容下载、解码、SHA-1 校验和 staged write。
+- 因此，不能推断“只要游戏是付费游戏，匿名用户就必然不能下载它的公开 Workshop 内容”。更准确的待验证假设是：Steam 对不同 App/Depot 的匿名许可包授权或 `FreeToDownload` 元数据配置不同。
+- DepotDownloader 当前公开实现的 `AccountHasAccess` 逻辑会检查匿名用户许可包 ID `17906` 中的 AppID/DepotID，并检查 AppInfo `common/FreeToDownload`。这是第三方实现对 Steam 访问判断的参考，不是 Valve 对本项目拒绝原因的官方解释。
+- 目前本项目只解析 AppInfo 的 `depots/workshopdepot`，没有解析 `common/FreeToDownload`，也没有读取匿名许可包 `17906` 的 appids/depotids。因此现有数据不足以判断 STS2 是缺少匿名 App/Depot entitlement，还是有其他服务端授权条件。
+- 下一步应增加只读诊断：对 `646570` 和 `2868840` 同时读取并记录 AppInfo 的 `common/FreeToDownload`（只记录布尔值/缺失状态），并评估通过公开 PICS PackageInfo 响应只读检查匿名许可包 `17906` 是否包含对应 AppID / Workshop depot。该检查只用于解释授权边界，不得用来伪造许可、改变账户身份或绕过 Steam 的拒绝。
+- 若匿名许可包数据不能被公开读取，或结果仍不能解释差异，则保持结论为“STS2 匿名会话的 Manifest Request Code 被 Steam 返回 AccessDenied，具体服务端规则未知”，不要将推测写成确定政策。
+
+参考：
+- Steam 商店：《Slay the Spire》AppID 646570：<https://store.steampowered.com/app/646570/>
+- Steam 商店：《Slay the Spire 2》AppID 2868840：<https://store.steampowered.com/app/2868840/Slay_the_Spire_2/>
+- SteamRE/DepotDownloader `ContentDownloader.cs` 中的 `AccountHasAccess`：<https://github.com/SteamRE/DepotDownloader/blob/master/DepotDownloader/ContentDownloader.cs>

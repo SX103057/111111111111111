@@ -118,7 +118,7 @@ struct ContentView: View {
                 }
                 if !browseItems.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("公开工坊结果 · 第 \\(browsePage) 页")
+                        Text("公开工坊结果 · 第 \(browsePage) 页")
                             .font(.headline)
                         ForEach(browseItems) { item in
                             HStack(spacing: 10) {
@@ -681,7 +681,7 @@ struct ContentView: View {
             if reset {
                 browseItems = result.items
             } else {
-                let existing = Set(browseItems.map(\\.publishedFileID))
+                let existing = Set(browseItems.map(\.publishedFileID))
                 browseItems.append(contentsOf: result.items.filter { !existing.contains($0.publishedFileID) })
             }
             browsePage = result.page
@@ -690,8 +690,8 @@ struct ContentView: View {
                 browseError = "没有解析到公开条目。Steam 页面结构或网络响应可能已变化；可改用工坊链接或 ID 查询。"
             }
         } catch {
-            browseError = "工坊搜索失败：\\(error.localizedDescription)"
-            SteamDiagnosticLog.shared.append("Workshop browse failed: \\(SteamDiagnosticLog.describe(error)).")
+            browseError = "工坊搜索失败：\(error.localizedDescription)"
+            SteamDiagnosticLog.shared.append("Workshop browse failed: \(SteamDiagnosticLog.describe(error)).")
         }
     }
 

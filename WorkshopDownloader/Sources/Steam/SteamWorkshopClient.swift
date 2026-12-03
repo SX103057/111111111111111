@@ -110,7 +110,7 @@ struct SteamWorkshopClient {
         request.timeoutInterval = 20
         request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
         request.setValue("Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
-        SteamDiagnosticLog.shared.append("Workshop browse: requesting AppID=\\(normalizedAppID), page=\\(page), queryLength=\\(query.utf8.count).")
+        SteamDiagnosticLog.shared.append("Workshop browse: requesting AppID=\(normalizedAppID), page=\(page), queryLength=\(query.utf8.count).")
         let (data, response) = try await SteamContentDirectoryClient.boundedResponse(
             for: request,
             using: session,
@@ -120,12 +120,12 @@ struct SteamWorkshopClient {
         guard let http = response as? HTTPURLResponse else {
             throw SteamWorkshopClientError.invalidResponse
         }
-        SteamDiagnosticLog.shared.append("Workshop browse: HTTP \\(http.statusCode), responseBytes=\\(data.count).")
+        SteamDiagnosticLog.shared.append("Workshop browse: HTTP \(http.statusCode), responseBytes=\(data.count).")
         guard (200..<300).contains(http.statusCode), let html = String(data: data, encoding: .utf8) else {
             throw SteamWorkshopClientError.httpStatus(http.statusCode)
         }
         let result = SteamWorkshopBrowseParser.parse(html, appID: normalizedAppID, fallbackPage: page)
-        SteamDiagnosticLog.shared.append("Workshop browse: parsed items=\\(result.items.count), hasNextPage=\\(result.hasNextPage).")
+        SteamDiagnosticLog.shared.append("Workshop browse: parsed items=\(result.items.count), hasNextPage=\(result.hasNextPage).")
         return result
     }
 
@@ -283,16 +283,16 @@ enum SteamWorkshopBrowseParser {
         if let ssr = parseSSR(html, fallbackPage: fallbackPage) {
             return ssr
         }
-        let blockPattern = #"<div\\b[^>]*class="workshopItem"[^>]*>(.*?<div class="workshopItemAuthorName ellipsis">.*?</div>.*?)</div>"#
-        let headerPattern = #"<a\\b[^>]*href="[^"]*?id=(\\d+)[^"]*"[^>]*class="ugc"[^>]*data-appid="(\\d+)"[^>]*data-publishedfileid="\\d+"[^>]*>"#
+        let blockPattern = #"<div\b[^>]*class="workshopItem"[^>]*>(.*?<div class="workshopItemAuthorName ellipsis">.*?</div>.*?)</div>"#
+        let headerPattern = #"<a\b[^>]*href="[^"]*?id=(\d+)[^"]*"[^>]*class="ugc"[^>]*data-appid="(\d+)"[^>]*data-publishedfileid="\d+"[^>]*>"#
         let blocks = matches(blockPattern, in: html)
         let items: [SteamWorkshopBrowseItem] = blocks.compactMap { block in
             guard let header = firstMatch(headerPattern, in: block), header.count >= 3 else { return nil }
             let id = header[1]
             let itemAppID = header[2]
-            let title = firstCapture(#"class="workshopItemTitle ellipsis">(.*?)</div>"#, in: block).map(decodeHTML) ?? "Workshop \\(id)"
-            let author = firstCapture(#"class="workshopItemAuthorName ellipsis">.*?<a\\b[^>]*>(.*?)</a>"#, in: block).map(decodeHTML) ?? ""
-            let image = firstCapture(#"class="workshopItemPreviewImage[^"]*"\\s+src="([^"]+)""#, in: block)
+            let title = firstCapture(#"class="workshopItemTitle ellipsis">(.*?)</div>"#, in: block).map(decodeHTML) ?? "Workshop \(id)"
+            let author = firstCapture(#"class="workshopItemAuthorName ellipsis">.*?<a\b[^>]*>(.*?)</a>"#, in: block).map(decodeHTML) ?? ""
+            let image = firstCapture(#"class="workshopItemPreviewImage[^"]*"\s+src="([^"]+)""#, in: block)
             return SteamWorkshopBrowseItem(
                 appID: itemAppID,
                 publishedFileID: id,
@@ -302,12 +302,12 @@ enum SteamWorkshopBrowseParser {
                 description: ""
             )
         }
-        let next = html.contains("&p=\\(fallbackPage + 1)") && html.contains("class='pagebtn'")
+        let next = html.contains("&p=\(fallbackPage + 1)") && html.contains("class='pagebtn'")
         return SteamWorkshopBrowsePage(items: items, page: fallbackPage, hasNextPage: next)
     }
 
     private static func parseSSR(_ html: String, fallbackPage: Int) -> SteamWorkshopBrowsePage? {
-        let scriptPattern = #"<script\\b[^>]*id="valve-ssr-data"[^>]*>(.*?)</script>"#
+        let scriptPattern = #"<script\b[^>]*id="valve-ssr-data"[^>]*>(.*?)</script>"#
         guard let raw = firstCapture(scriptPattern, in: html),
               let data = raw.data(using: .utf8),
               let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
@@ -355,7 +355,7 @@ enum SteamWorkshopBrowseParser {
             return SteamWorkshopBrowseItem(
                 appID: itemAppID,
                 publishedFileID: id,
-                title: string(item["title"]) ?? "Workshop \\(id)",
+                title: string(item["title"]) ?? "Workshop \(id)",
                 authorName: creatorNames[creator] ?? "",
                 previewURL: preview.flatMap(URL.init(string:)),
                 description: string(item["short_description"]) ?? ""
@@ -399,7 +399,7 @@ enum SteamWorkshopBrowseParser {
         for (entity, replacement) in [("&nbsp;", " "), ("&amp;", "&"), ("&quot;", "\""), ("&#39;", "'"), ("&lt;", "<"), ("&gt;", ">")] {
             decoded = decoded.replacingOccurrences(of: entity, with: replacement)
         }
-        decoded = decoded.replacingOccurrences(of: #"&#(\\d+);"#, with: "", options: .regularExpression)
+        decoded = decoded.replacingOccurrences(of: #"&#(\d+);"#, with: "", options: .regularExpression)
         return decoded.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

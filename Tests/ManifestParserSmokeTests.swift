@@ -2279,7 +2279,7 @@ enum ManifestParserSmokeTests {
         let context: [String: Any] = ["queryData": queryData]
         let root: [String: Any] = ["renderContext": context]
         let data = try JSONSerialization.data(withJSONObject: root)
-        let html = "<script id=\\"valve-ssr-data\\" type=\\"application/json\\">" +
+        let html = "<script id=\"valve-ssr-data\" type=\"application/json\">" +
             String(data: data, encoding: .utf8)! + "</script>"
         let result = SteamWorkshopBrowseParser.parse(html, appID: "2868840", fallbackPage: 1)
         precondition(result.items.count == 1)

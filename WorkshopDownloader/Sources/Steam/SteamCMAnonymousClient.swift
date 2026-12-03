@@ -513,8 +513,9 @@ struct SteamCMAnonymousClient: Sendable {
                      .manifestRequestCodeUnavailable, .invalidAuthToken:
                     throw error
                 default:
-                    attemptFailures.append("attempt \(index + 1): \(error.localizedDescription)")
-                    diagnosticLog("CM candidate \(index + 1) failed: \(error.localizedDescription)")
+                    let detail = SteamDiagnosticLog.describe(error)
+                    attemptFailures.append("attempt \(index + 1): \(detail)")
+                    diagnosticLog("CM candidate \(index + 1) failed: \(detail)")
                 }
             } catch {
                 if Task.isCancelled { throw CancellationError() }

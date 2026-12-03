@@ -1226,3 +1226,20 @@
 - 通用公开样本 `646570 / 3677098410` 的 details 在线请求成功（`result=1`、`visibility=0`、`banned=0`）；本次 Run 197 的日志未将该次流程报告为完整端到端下载成功，不应把旧 run 的成功结果误记为本次新验证。
 - unsigned IPA artifact：ID `15686325467`，大小 737,795 bytes，ZIP SHA-256 `51e9a984376c7158c6579240c0515f44e1b91eeced9ea12ec77b502876818537`，保留至 2026-12-10 04:31:56 UTC。下载地址：<https://github.com/SX103057/111111111111111/actions/runs/47035570960/artifacts/15686325467>。未签名，未进行 iPad 实机验证。
 - 下一步：保留正式参数不变；调查 Steam 页面实际排序参数与服务端排序结果的关系，重点确认 `browsesort` 对所有目标排序的映射，并针对 `subscriptions` / `time_updated` 非递减问题采集同一批 ID 的详情元数据与时间戳，避免把数据快照时差、并列值或字段语义误判为排序错误。之后优先推动用户侧 iPad 安装验证。
+
+
+## 2026-12-03 — Run 198：移除冗余 actualsort 后验证
+
+- 代码提交：`a2c0ef856431f43269063d07352906281604b86c`；Actions Run 198：`47036446832`，job `144013722785`，结果 `success`。
+- 正式 Workshop browse 请求移除了 `actualsort`，保留 `browsesort`、`section=readytouseitems`、`appid`、`searchtext`、`childpublishedfileid`、语言、分页和每页数量等原参数。Run197 参数矩阵已证明：`browsesort` 单独存在与 baseline 前十 ID 一致；`actualsort` 单独存在会退回 trending7Days 前十 ID。Run198 实际请求验证五种 sort 均成功返回 30 项、hasNextPage=true，五种前十顺序互不相同。
+- 构建与测试：Xcode 26.6 generic iOS Release build 成功；39 项 smoke tests 通过；本地 HTTP 下载进度与取消验证通过；unsigned IPA 打包及上传成功。
+- Run198 最新 sort 前十 ID：
+  - trending7Days：`3847749746,3845211404,3847110148,3847215646,3846346496,3847225139,3848453998,3847941496,3845260588,3847700108`
+  - trending30Days：`3843957561,3833267664,3839332861,3841981500,3839934327,3801467393,3838432138,3841341540,3835187613,3847749746`
+  - mostSubscribed：`3737335127,3747602295,3747501308,3737322022,3748603697,3747497501,3747526103,3748331824,3749708876,3747952763`
+  - recentlyUpdated：`3842857277,3849909692,3848546237,3846128886,3846033589,3845481869,3843563400,3827736489,3826059674,3823009966`
+  - mostRecent：`3849933237,3849909692,3849892430,3849880394,3849870011,3849869901,3849771707,3849760697,3849755840,3849743831`
+- 详情元数据仍存在排序指标不完全递减的现象：mostSubscribed 的 `subscriptions` 为 10/10，但 `descending=false`；recentlyUpdated 的 `time_updated` 为 10/10，但 `descending=false`；mostRecent 的 `time_created` 严格递减。现阶段不能据此断言 Steam 的浏览排序失效；需要区分服务端索引排序字段、详情 API 字段语义、缓存/采样时间差和并列值。
+- 在线下载验证：通用公开样本 AppID `646570` / PublishedFileID `3677098410` 本次再次完成 Steam details、匿名 CM manifest request code、manifest、Depot Key、VZstd chunk decode、完整性校验、SHA-1、staged write，`files=1`。STS2 AppID/DepotID `2868840` / ManifestID `6635831939682559514` / public branch 的匿名 Manifest Request Code 仍返回 `EResult=15 (AccessDenied)`，没有 manifest/chunks。
+- unsigned IPA artifact：ID `15684913824`，大小 737,669 bytes，SHA-256 `d2450ad80fa292ce83d84948ef100231eb45b3c2ec8f0d87188c436b1afaf07c`，保留至 2026-12-10 04:37:17 UTC。地址：<https://github.com/SX103057/111111111111111/actions/runs/47036446832/artifacts/15684913824>。未签名、未实机验证。
+- 下一步：排序请求参数已简化，避免继续重复验证已证实的参数。优先分析 Steam 详情 API 的 `subscriptions` / `time_updated` 是否等价于浏览页内部排序字段；必要时对 30 项列表而非仅前十项采集指标。STS2 Manifest 授权问题继续保留为独立阻塞，不尝试绕过 Steam 权限。

@@ -2378,10 +2378,13 @@ enum ManifestParserSmokeTests {
 
     private static func runLiveSTS2ManifestAuthorizationProbe() async throws {
         let appID: UInt32 = 2868840
-        // Three currently public, highly subscribed STS2 items provide a small
-        // sample to distinguish a single-item restriction from a broader
+        // Sample both highly subscribed and newly published public STS2 items.
+        // This helps distinguish item-specific restrictions from a broader
         // anonymous Workshop-manifest authorization boundary.
-        let publishedFileIDs = ["3737335127", "3747602295", "3747501308"]
+        let publishedFileIDs = [
+            "3737335127", "3747602295", "3747501308",
+            "3850021476", "3850018136", "3849998962"
+        ]
         let endpoint = URL(string: "https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/")!
 
         var form = URLComponents()

@@ -88,6 +88,7 @@ struct ContentView: View {
                     TextField("游戏 AppID（STS2：2868840）", text: $appID)
                         .keyboardType(.numberPad)
                         .textFieldStyle(.roundedBorder)
+                        .disabled(isBrowsing)
 
                     TextField("粘贴工坊链接或 PublishedFileID", text: $publishedFileID)
                         .keyboardType(.URL)
@@ -111,6 +112,7 @@ struct ContentView: View {
                         TextField("搜索公开工坊条目（STS2）", text: $browseQuery)
                             .textFieldStyle(.roundedBorder)
                             .submitLabel(.search)
+                            .disabled(isBrowsing)
                             .onSubmit { Task { await searchWorkshop(reset: true) } }
                         Button {
                             Task { await searchWorkshop(reset: true) }

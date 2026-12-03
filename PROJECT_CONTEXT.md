@@ -1295,3 +1295,13 @@
 - A page-1 search now clears the previous result set and pagination flag immediately. If the new query fails, stale results from the previous query are not left visible as though they belong to the new query.
 - This is a narrow UI state fix. Steam request parameters, server result ordering, parsers, and download behavior are unchanged.
 - Validation required: current iOS Release build and all smoke/integration checks. Physical iPad keyboard/network behavior remains unverified until device testing.
+
+
+## 2026-12-03 — Run 203 validation and search-input consistency
+
+- Run 203：`47051622376`，HEAD `fece5817eaeb2a9c3c67531e5270ad8081909230`，job `144064709757`，overall success。Xcode iOS Release build succeeded；39 smoke tests passed；local HTTP progress/cancellation checks passed；Steam online probes completed；unsigned IPA artifact uploaded。
+- Live STS2 Workshop browse returned 30 items and `hasNextPage=true` for all five configured sorts: trending 7 days, trending 30 days, most subscribed, recently updated, and most recent. Each returned a distinct first-page ordering. Existing production sort parameters remain unchanged.
+- Run 203 unsigned IPA artifact: ID `15693272861`, 738,102 bytes, artifact ZIP SHA-256 `8b12232cc30c1d7b778aba8a52ccb8497cd1311b3dda52b7e61aaec796d3eda4`; link <https://github.com/SX103057/111111111111111/actions/runs/47051622376/artifacts/15693272861>. Unsigned; not installed or tested on a physical iPad.
+- STS2 anonymous Manifest Request Code still returns `EResult=15 (AccessDenied)`; no manifest/chunks downloaded and no access control bypass attempted.
+- Further UI review found AppID and search query fields remained editable during an active browse request. This could display results for the captured old query while the visible fields had already changed. Disable both inputs during browse requests, matching the existing disabled sort picker and search button. No network, sorting, parser, or download behavior change.
+- PR #2 remains open and draft; GitHub reports mergeable/clean. Do not merge without explicit user authorization.

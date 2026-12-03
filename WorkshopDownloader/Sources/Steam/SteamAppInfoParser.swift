@@ -51,27 +51,7 @@ enum SteamAppInfoParser {
             throw SteamAppInfoParserError.payloadTooLarge
         }
 
-        var payload = buffer
-        if payload.last == 0 {
-            payload.removeLast()
-        }
-        guard !payload.contains(0) else {
-            throw SteamAppInfoParserError.embeddedNull
-        }
-        guard !payload.isEmpty else {
-            throw SteamAppInfoParserError.malformedKeyValues
-        }
-        guard let text = String(data: payload, encoding: .utf8) else {
-            throw SteamAppInfoParserError.invalidUTF8
-        }
-
-        var parser = Parser(
-            text: text,
-            maximumTokens: maximumTokens,
-            maximumDepth: maximumDepth,
-            maximumTokenLength: maximumTokenLength
-        )
-        let root = try parser.parse()
+        let root = try parseRoot(from: buffer)
 
         let appInfoValues: [String: Node]
         if let wrapped = root["appinfo"] {
@@ -128,21 +108,7 @@ enum SteamAppInfoParser {
         guard !buffer.isEmpty, buffer.count <= maximumPayloadBytes else {
             throw SteamAppInfoParserError.payloadTooLarge
         }
-        var payload = buffer
-        if payload.last == 0 { payload.removeLast() }
-        guard !payload.contains(0), !payload.isEmpty else {
-            throw SteamAppInfoParserError.embeddedNull
-        }
-        guard let text = String(data: payload, encoding: .utf8) else {
-            throw SteamAppInfoParserError.invalidUTF8
-        }
-        var parser = Parser(
-            text: text,
-            maximumTokens: maximumTokens,
-            maximumDepth: maximumDepth,
-            maximumTokenLength: maximumTokenLength
-        )
-        let root = try parser.parse()
+        let root = try parseRoot(from: buffer)
         let values: [String: Node]
         if let wrapped = root["packageinfo"] {
             guard case .object(let object) = wrapped else {
@@ -169,6 +135,155 @@ enum SteamAppInfoParser {
         let appIDs = try identifiers("appids")
         let depotIDs = try identifiers("depotids")
         return (appIDs.contains(appID), depotIDs.contains(depotID), appIDs.count, depotIDs.count)
+    }
+
+    private static func parseRoot(from buffer: Data) throws -> [String: Node] {
+        let first = buffer.first { byte in
+            byte != 0x20 && byte != 0x09 && byte != 0x0A && byte != 0x0D
+        }
+        if first == 0x22 || first == 0x2F {
+            var payload = buffer
+            if payload.last == 0 { payload.removeLast() }
+            guard !payload.contains(0), !payload.isEmpty else {
+                throw SteamAppInfoParserError.embeddedNull
+            }
+            guard let text = String(data: payload, encoding: .utf8) else {
+                throw SteamAppInfoParserError.invalidUTF8
+            }
+            var parser = Parser(
+                text: text,
+                maximumTokens: maximumTokens,
+                maximumDepth: maximumDepth,
+                maximumTokenLength: maximumTokenLength
+            )
+            return try parser.parse()
+        }
+        var parser = BinaryParser(
+            data: buffer,
+            maximumTokens: maximumTokens,
+            maximumDepth: maximumDepth,
+            maximumTokenLength: maximumTokenLength
+        )
+        return try parser.parse()
+    }
+
+    private struct BinaryParser {
+        private let bytes: [UInt8]
+        private let maximumTokens: Int
+        private let maximumDepth: Int
+        private let maximumTokenLength: Int
+        private var offset = 0
+        private var tokenCount = 0
+
+        init(data: Data, maximumTokens: Int, maximumDepth: Int, maximumTokenLength: Int) {
+            self.bytes = Array(data)
+            self.maximumTokens = maximumTokens
+            self.maximumDepth = maximumDepth
+            self.maximumTokenLength = maximumTokenLength
+        }
+
+        mutating func parse() throws -> [String: Node] {
+            let root = try parseObject(depth: 0, expectsEnd: false)
+            guard offset == bytes.count else {
+                throw SteamAppInfoParserError.malformedKeyValues
+            }
+            return root
+        }
+
+        private mutating func parseObject(depth: Int, expectsEnd: Bool) throws -> [String: Node] {
+            guard depth <= maximumDepth else {
+                throw SteamAppInfoParserError.malformedKeyValues
+            }
+            var values: [String: Node] = [:]
+            while offset < bytes.count {
+                let type = bytes[offset]
+                offset += 1
+                if type == 8 || type == 11 {
+                    if expectsEnd { return values }
+                    if offset == bytes.count { return values }
+                    throw SteamAppInfoParserError.malformedKeyValues
+                }
+                try recordToken()
+                let key = try readNullTerminatedString()
+                guard !key.isEmpty, values[key.lowercased()] == nil else {
+                    throw SteamAppInfoParserError.malformedKeyValues
+                }
+                let normalizedKey = key.lowercased()
+                switch type {
+                case 0:
+                    values[normalizedKey] = .object(try parseObject(depth: depth + 1, expectsEnd: true))
+                case 1:
+                    values[normalizedKey] = .scalar(try readNullTerminatedString())
+                case 2, 4, 6:
+                    values[normalizedKey] = .scalar(String(try readInt32()))
+                case 3:
+                    let bits = try readUInt32()
+                    values[normalizedKey] = .scalar(String(Float(bitPattern: bits)))
+                case 7:
+                    values[normalizedKey] = .scalar(String(try readUInt64()))
+                case 10:
+                    values[normalizedKey] = .scalar(String(Int64(bitPattern: try readUInt64())))
+                default:
+                    throw SteamAppInfoParserError.malformedKeyValues
+                }
+            }
+            if expectsEnd { throw SteamAppInfoParserError.malformedKeyValues }
+            return values
+        }
+
+        private mutating func readNullTerminatedString() throws -> String {
+            let start = offset
+            while offset < bytes.count && bytes[offset] != 0 {
+                offset += 1
+                guard offset - start <= maximumTokenLength else {
+                    throw SteamAppInfoParserError.malformedKeyValues
+                }
+            }
+            guard offset < bytes.count else {
+                throw SteamAppInfoParserError.malformedKeyValues
+            }
+            let value = Data(bytes[start..<offset])
+            offset += 1
+            guard let string = String(data: value, encoding: .utf8) else {
+                throw SteamAppInfoParserError.invalidUTF8
+            }
+            return string
+        }
+
+        private mutating func readInt32() throws -> Int32 {
+            Int32(bitPattern: try readUInt32())
+        }
+
+        private mutating func readUInt32() throws -> UInt32 {
+            guard offset + 4 <= bytes.count else {
+                throw SteamAppInfoParserError.malformedKeyValues
+            }
+            let value = UInt32(bytes[offset])
+                | (UInt32(bytes[offset + 1]) << 8)
+                | (UInt32(bytes[offset + 2]) << 16)
+                | (UInt32(bytes[offset + 3]) << 24)
+            offset += 4
+            return value
+        }
+
+        private mutating func readUInt64() throws -> UInt64 {
+            guard offset + 8 <= bytes.count else {
+                throw SteamAppInfoParserError.malformedKeyValues
+            }
+            var value: UInt64 = 0
+            for index in 0..<8 {
+                value |= UInt64(bytes[offset + index]) << (index * 8)
+            }
+            offset += 8
+            return value
+        }
+
+        private mutating func recordToken() throws {
+            tokenCount += 1
+            guard tokenCount <= maximumTokens else {
+                throw SteamAppInfoParserError.malformedKeyValues
+            }
+        }
     }
 
     private struct Parser {

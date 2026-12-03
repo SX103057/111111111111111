@@ -806,6 +806,45 @@ enum ManifestParserSmokeTests {
         precondition(appMetadata.workshopDepotID == 646571)
         precondition(appMetadata.freeToDownload == nil, "missing FreeToDownload must remain unknown")
 
+        // Steam CM PICS AppInfo/PackageInfo buffers use binary KeyValues, whose
+        // null-terminated names and strings legitimately contain NUL bytes.
+        func appendBinaryKey(_ key: String, to data: inout Data) {
+            data.append(contentsOf: key.utf8)
+            data.append(0)
+        }
+        func appendBinaryString(_ key: String, _ value: String, to data: inout Data) {
+            data.append(1)
+            appendBinaryKey(key, to: &data)
+            data.append(contentsOf: value.utf8)
+            data.append(0)
+        }
+        func appendBinaryObjectStart(_ key: String, to data: inout Data) {
+            data.append(0)
+            appendBinaryKey(key, to: &data)
+        }
+        func appendBinaryObjectEnd(to data: inout Data) {
+            data.append(8)
+        }
+        func appendBinaryInt32(_ key: String, _ value: Int32, to data: inout Data) {
+            data.append(2)
+            appendBinaryKey(key, to: &data)
+            var bits = UInt32(bitPattern: value).littleEndian
+            withUnsafeBytes(of: &bits) { data.append(contentsOf: $0) }
+        }
+
+        var binaryAppInfo = Data()
+        appendBinaryObjectStart("appinfo", to: &binaryAppInfo)
+        appendBinaryObjectStart("common", to: &binaryAppInfo)
+        appendBinaryString("FreeToDownload", "0", to: &binaryAppInfo)
+        appendBinaryObjectEnd(to: &binaryAppInfo)
+        appendBinaryObjectStart("depots", to: &binaryAppInfo)
+        appendBinaryString("workshopdepot", "646571", to: &binaryAppInfo)
+        appendBinaryObjectEnd(to: &binaryAppInfo)
+        appendBinaryObjectEnd(to: &binaryAppInfo)
+        let binaryMetadata = try SteamAppInfoParser.metadata(from: binaryAppInfo)
+        precondition(binaryMetadata.freeToDownload == false)
+        precondition(binaryMetadata.workshopDepotID == 646571)
+
         let freeToDownloadAppInfo = """
         "appinfo" {
             "common" { "FreeToDownload" "1" }
@@ -859,6 +898,27 @@ enum ManifestParserSmokeTests {
         precondition(packageAccess.containsDepotID)
         precondition(packageAccess.appIDCount == 2)
         precondition(packageAccess.depotIDCount == 2)
+
+        var binaryPackageInfo = Data()
+        appendBinaryObjectStart("packageinfo", to: &binaryPackageInfo)
+        appendBinaryObjectStart("appids", to: &binaryPackageInfo)
+        appendBinaryInt32("0", 646570, to: &binaryPackageInfo)
+        appendBinaryInt32("1", 2868840, to: &binaryPackageInfo)
+        appendBinaryObjectEnd(to: &binaryPackageInfo)
+        appendBinaryObjectStart("depotids", to: &binaryPackageInfo)
+        appendBinaryInt32("0", 646570, to: &binaryPackageInfo)
+        appendBinaryInt32("1", 2868840, to: &binaryPackageInfo)
+        appendBinaryObjectEnd(to: &binaryPackageInfo)
+        appendBinaryObjectEnd(to: &binaryPackageInfo)
+        let binaryPackageAccess = try SteamAppInfoParser.anonymousPackageAccess(
+            from: binaryPackageInfo,
+            appID: 2868840,
+            depotID: 2868840
+        )
+        precondition(binaryPackageAccess.containsAppID)
+        precondition(binaryPackageAccess.containsDepotID)
+        precondition(binaryPackageAccess.appIDCount == 2)
+        precondition(binaryPackageAccess.depotIDCount == 2)
 
         let malformedFreeToDownload = """
         "appinfo" { "common" { "FreeToDownload" "sometimes" } }

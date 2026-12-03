@@ -388,7 +388,7 @@ enum SteamPICSPayloadParser {
             if try SteamProtobufMessage.allVarints(4, in: fields).contains(UInt64(requestedPackageID)) {
                 unknownPackageID = true
             }
-            for field in fields where field.number == 2 {
+            for field in fields where field.number == 3 {
                 guard case .bytes(let nestedBody) = field.value else { continue }
                 let packageFields = try SteamProtobufMessage.decode(nestedBody)
                 guard SteamProtobufMessage.firstVarint(1, in: packageFields) == UInt64(requestedPackageID) else {

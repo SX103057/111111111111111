@@ -239,11 +239,19 @@ struct ContentView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
-            if !item.summary.isEmpty {
-                Text(item.summary)
-                    .font(.subheadline)
-                    .lineLimit(8)
-                    .textSelection(.enabled)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("完整简介")
+                    .font(.headline)
+                if item.summary.isEmpty {
+                    Text("Steam 没有提供简介内容。")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text(item.summary)
+                        .font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                }
             }
 
             if let fileSize = item.fileSize, fileSize > 0 {
@@ -792,13 +800,17 @@ struct ContentView: View {
                 withIntermediateDirectories: true
             )
 
+            let outputDirectoryName = WorkshopOutputDirectoryName.make(
+                title: item.title,
+                publishedFileID: item.publishedFileID
+            )
             var itemDirectory = downloadsDirectory.appendingPathComponent(
-                "Workshop-\(item.publishedFileID)",
+                outputDirectoryName,
                 isDirectory: true
             )
             if FileManager.default.fileExists(atPath: itemDirectory.path) {
                 itemDirectory = downloadsDirectory.appendingPathComponent(
-                    "Workshop-\(item.publishedFileID)-\(UUID().uuidString)",
+                    "\(outputDirectoryName)-\(UUID().uuidString)",
                     isDirectory: true
                 )
             }
@@ -824,7 +836,7 @@ struct ContentView: View {
             ) {
                 statusMessage = "SteamPipe 下载完成，但历史记录保存失败：\(warning)"
             } else {
-                statusMessage = "SteamPipe 下载完成，已保存 \(urls.count) 个文件。"
+                statusMessage = "SteamPipe 下载完成，已保存 \(urls.count) 个文件。目录：Downloads/\(itemDirectory.lastPathComponent)"
             }
             updateDownloadTask(taskID, status: .completed)
         } catch {

@@ -32,6 +32,8 @@ enum ManifestParserSmokeTests {
         try testManifestAccessDeniedMessage()
         try testWorkshopBrowseParserLegacyHTML()
         try testWorkshopBrowseParserValveSSR()
+        try testWorkshopDescriptionHTMLFormatting()
+        try testWorkshopOutputDirectoryName()
 
         try testSteamCMRejectsMalformedInput()
         try testSteamCMMultiExpansion()
@@ -2309,6 +2311,29 @@ enum ManifestParserSmokeTests {
         precondition(result.items.map(\.publishedFileID) == ["3737335127", "3737335128"])
         precondition(result.items[0].authorName == "apricity")
         precondition(result.hasNextPage)
+    }
+
+    private static func testWorkshopDescriptionHTMLFormatting() throws {
+        let html = "<p>First &amp; second</p><p>Second line<br>continued</p><ul><li>One</li><li>Two</li></ul>"
+        let text = SteamWorkshopBrowseParser.plainTextDescription(html)
+        precondition(text.contains("First & second"))
+        precondition(text.contains("Second line"))
+        precondition(text.contains("continued"))
+        precondition(text.contains("• One"))
+        precondition(text.contains("• Two"))
+        precondition(!text.contains("<p>"))
+    }
+
+    private static func testWorkshopOutputDirectoryName() throws {
+        let name = WorkshopOutputDirectoryName.make(
+            title: "STS2: Test/Mod? <Alpha>",
+            publishedFileID: "3737335127"
+        )
+        precondition(name.contains("STS2- Test-Mod- -Alpha-"))
+        precondition(name.hasSuffix("-3737335127"))
+        precondition(!name.contains("/"))
+        precondition(!name.contains(":"))
+        precondition(WorkshopOutputDirectoryName.make(title: "///", publishedFileID: "1").hasPrefix("Workshop-"))
     }
 
     private static func testManifestAccessDeniedMessage() throws {

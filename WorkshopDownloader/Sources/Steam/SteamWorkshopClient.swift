@@ -69,6 +69,21 @@ struct SteamWorkshopBrowsePage {
     let hasNextPage: Bool
 }
 
+enum WorkshopOutputDirectoryName {
+    static func make(title: String, publishedFileID: String) -> String {
+        let forbidden = CharacterSet(charactersIn: "/\\:*?\"<>|")
+            .union(.controlCharacters)
+        let cleanedScalars = title.unicodeScalars.map { scalar -> String in
+            forbidden.contains(scalar) ? "-" : String(scalar)
+        }
+        let collapsed = cleanedScalars.joined()
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
+        let safeTitle = String(collapsed.prefix(72))
+        return "\(safeTitle.isEmpty ? "Workshop" : safeTitle)-\(publishedFileID)"
+    }
+}
+
 struct SteamWorkshopClient {
     private let session: URLSession
     private let maximumResponseBytes: Int
@@ -232,7 +247,7 @@ struct SteamWorkshopClient {
             publishedFileID: normalizedFileID,
             title: stringValue(item["title"]) ?? "Workshop \(normalizedFileID)",
             fileName: fileName,
-            summary: stringValue(item["description"]) ?? "",
+            summary: SteamWorkshopBrowseParser.plainTextDescription(stringValue(item["description"]) ?? ""),
             fileURL: resolvedFileURL,
             previewURL: previewURL,
             fileSize: int64Value(item["file_size"]),
@@ -389,6 +404,37 @@ enum SteamWorkshopBrowseParser {
             )
         })
         return SteamWorkshopBrowsePage(items: items, page: currentPage, hasNextPage: currentPage < totalPages)
+    }
+
+    static func plainTextDescription(_ html: String) -> String {
+        var formatted = html
+        formatted = formatted.replacingOccurrences(
+            of: #"(?i)<\s*br\s*/?\s*>"#,
+            with: "\n",
+            options: .regularExpression
+        )
+        formatted = formatted.replacingOccurrences(
+            of: #"(?i)</\s*(p|div|li|h[1-6]|blockquote|tr)\s*>"#,
+            with: "\n",
+            options: .regularExpression
+        )
+        formatted = formatted.replacingOccurrences(
+            of: #"(?i)<\s*li\b[^>]*>"#,
+            with: "• ",
+            options: .regularExpression
+        )
+        let decoded = decodeHTML(formatted)
+        let lines = decoded
+            .components(separatedBy: .newlines)
+            .map { line in
+                line.replacingOccurrences(
+                    of: #"\s+"#,
+                    with: " ",
+                    options: .regularExpression
+                ).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            .filter { !$0.isEmpty }
+        return lines.joined(separator: "\n\n")
     }
 
     private static func uniqueInResponseOrder(_ items: [SteamWorkshopBrowseItem]) -> [SteamWorkshopBrowseItem] {

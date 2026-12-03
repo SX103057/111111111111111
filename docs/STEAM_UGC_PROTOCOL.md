@@ -441,3 +441,16 @@ Steam live probes: 9 eligible SteamCache directory endpoints for AppID 570, all 
 For the known public sample AppID 646570 / PublishedFileID 3677098410, anonymous CM login and manifest request-code authorization succeeded. The 458-byte manifest parsed as one file/one chunk; Steam returned an authorized 32-byte depot key; the VZstd chunk decoded to 4,678 bytes with Adler32 7FAA0C8E; full file assembly, SHA-1 verification and staged write succeeded.
 
 Unsigned IPA artifact ID 15660043913, size 553,905 bytes, SHA-256 60c6e1b5273f689aa14ac13cb0d3b9d886bbe006cdfe37c8f96d714b62b52537, expiry 2026-12-09T22:20:12Z. It is not signed or installed on a physical device.
+
+
+## Workshop 合集成员与 Mod 依赖不是同一概念
+
+Steam 官方 Web API 将 `GetCollectionDetails` 作为单独接口列出，用于读取合集详情；`IPublishedFileService` 的查询参数 `return_children` 用于返回子条目 ID。这些字段表示条目组织/引用关系，不足以证明某个 Mod 在运行时必须依赖其子条目。
+
+因此：
+- 不得将响应中的 `children` 自动标注为“必需依赖”。
+- 不得仅凭合集成员关系自动递归下载所有子条目。
+- 如果未来增加合集支持，应单独呈现合集成员，并由用户选择具体下载项。
+- 运行依赖只应来自作者明确声明的依赖元数据或说明；无法确认时标记为“未验证”，不推断。
+
+官方参考：`https://partner.steamgames.com/doc/webapi/ISteamRemoteStorage`、`https://partner.steamgames.com/doc/webapi/IPublishedFileService`。

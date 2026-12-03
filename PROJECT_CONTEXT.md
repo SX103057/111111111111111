@@ -994,3 +994,14 @@
 - 实现提交：`3c116fd953f76ca7f62758e8db645c064f35d8e4`；测试修正提交：`2e260faf414f13ac5f3c1b731f347909fbc84bee`。
 - 修正数字输入 ID=0 与 UInt64 溢出值均拒绝；增加对应测试。最终代码提交 `833362dd93d99784ec11adef345fbbad7089349d`。对应 CI Run 167（`47007410608`）已创建，当前待运行；在 Run 167 成功前，不把新增测试标为 CI 已通过。
 - Steam Workshop 当前官方页面确认 AppID `2868840`。示例条目必须逐项确认仍公开、未被移除且允许匿名详情访问后，才能纳入专项真机样本；搜索结果或网页可见不等于 Steam API 一定允许下载。
+
+
+### 10.83 Run 167：Workshop URL 输入通过 CI；合集与依赖关系边界核实（2026-12-03）
+
+- Actions Run 167：`47007410608`，代码提交 `833362dd93d99784ec11adef345fbbad7089349`，结果 `completed / success`。Xcode generic iOS arm64 Release build、31 项 smoke tests、direct-download 本地 HTTP 进度/取消测试、Steam directory/PICS/匿名 CM 在线探测和 unsigned IPA 打包/上传均成功。
+- Artifact ID `15673251770`，名称 `WorkshopDownloader-unsigned-IPA`，ZIP 大小 658,767 bytes，SHA-256 `1d33e89b5b075bd4f71d71ad71bdfce9377752cc6eb0deb2f0401944cb4f3429`，到期时间 `2026-12-10T00:58:58Z`。已下载至本地并校验 SHA-256 与 GitHub artifact digest 一致，`unzip -t` 无错误；内部 IPA 文件大小 663,816 bytes。此产物未签名，尚未据此声称真机安装成功。
+- Workshop URL 输入支持纯数字 ID 和 Steam Community 标准详情 URL；ID=0、UInt64 溢出、非 Steam 主机和错误路径被拒绝。11 项解析测试已通过。
+- 官方 Steam Web API 文档列出 `ISteamRemoteStorage/GetCollectionDetails`，用于获取合集详情；`IPublishedFileService` 的查询参数 `return_children` 表示返回子条目 ID。子条目/合集成员不等于 Mod 的运行依赖，不能将 `children` 直接标记为必需依赖或自动递归下载。
+- 当前 `SteamWorkshopClient` 请求中包含 `includechildren=true`，但当前详情模型尚未解析或展示 `children`。后续若支持合集，应作为单独的“合集成员”能力实现，先核实返回格式、条目类型与公开访问行为；依赖识别应另行依据 Mod 作者明确声明的元数据/说明。不能从合集成员关系推断依赖。
+- 本次文档核对来源：Steamworks `ISteamRemoteStorage` Web API 文档与 `IPublishedFileService` Web API 文档。参考链接：`https://partner.steamgames.com/doc/webapi/ISteamRemoteStorage`、`https://partner.steamgames.com/doc/webapi/IPublishedFileService`。
+- 下一步：先做真实 STS2 公开条目端到端验收；并单独评估合集展示需求。不要把合集递归下载混入普通 Mod 下载流程。

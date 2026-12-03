@@ -66,7 +66,7 @@ struct ContentView: View {
                     Text("STS2 工坊下载")
                         .font(.headline)
 
-                    Text("默认使用 Slay the Spire 2 的 AppID 2868840。输入 Steam 工坊条目的 PublishedFileID 查询并下载；也可以修改 AppID 下载其他游戏的公开条目。当前不支持关键词搜索。")
+                    Text("默认使用 Slay the Spire 2 的 AppID 2868840。输入 Steam 工坊条目的 PublishedFileID 查询并下载；也可以修改 AppID 下载其他游戏的公开条目。现在可直接搜索公开工坊条目，也可继续粘贴工坊链接或输入 ID。")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -395,7 +395,8 @@ struct ContentView: View {
     private var settingsContent: some View {
         List {
             Section("数据源") {
-                LabeledContent("Steam 公开条目详情", value: "已接入（手动 ID）")
+                LabeledContent("Steam 公开条目详情", value: "已接入（搜索/链接/ID）")
+                LabeledContent("Steam 公开工坊浏览", value: "已接入（待 iPad 真机验证）")
                 LabeledContent("Steam file_url 直链", value: "已接入")
                 LabeledContent("Steam UGC 清单/CDN", value: "已接入（单样本端到端验证）")
                 LabeledContent("补给站", value: "待核实接入")

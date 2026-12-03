@@ -1062,3 +1062,13 @@
 
 - Corrected the CI live browse step to invoke $RUNNER_TEMP/manifest-parser-tests, the actual executable created by the workflow's swiftc step.
 - Legacy HTML results are now filtered by the requested AppID as SSR results already are.
+
+
+## 2026-12-03 — Run 175：公开 STS2 工坊浏览验证
+
+- Run `47015972751`，commit `20a08215e909b825c90ee264d214b7ee58f54e56`，结果 `completed / success`。Xcode iOS Release build、34 项 smoke tests、direct-download progress/cancellation、Steam directory/PICS/匿名 CM probes、STS2 manifest authorization probe、Workshop browse probe、unsigned IPA packaging/upload 均完成。
+- Live STS2 Workshop browse probe：AppID `2868840` 第 1 页解析 `30` 条，`hasNextPage=true`；前 5 条均有 PublishedFileID、非空标题和 preview URL 标记。仅证明 GitHub runner 上请求/解析成功，iPad 实际网络仍待验证。
+- STS2 Manifest Request Code probe 仍返回 `EResult=15 (AccessDenied)`；不要把公开列表浏览成功误认为下载授权成功。
+- Artifact ID `15676496186`，ZIP SHA-256 `daaebfc3d274f0c2d5da828d89d8847131d1dc28c584588a31eddb0bd630ddb9`；内部 IPA SHA-256 `cb5db76775a7bfd9af5f040898574a92b31dd4d1f290f3940d2bec5515a83a6a`。已下载并通过 ZIP 完整性检查，未签名。
+- 发现并修正产品说明中的过期描述：发现页已支持关键词搜索，不再是“当前不支持关键词搜索”；设置页现区分“公开工坊浏览已接入、待 iPad 真机验证”与下载数据源状态。
+- 下一步：让用户在 iPad 上验证工坊搜索与预览图；继续完善空状态、搜索错误反馈、详情信息展示和批量导出体验。Steam 授权失败按服务端结果处理，不绕过。

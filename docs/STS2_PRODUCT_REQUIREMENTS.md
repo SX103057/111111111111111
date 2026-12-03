@@ -7,11 +7,13 @@
 - STS2 Steam Workshop AppID：`2868840`
 - Workshop 页面：<https://steamcommunity.com/app/2868840/workshop/>
 - 公开条目详情：通过 `ISteamRemoteStorage/GetPublishedFileDetails/v1/` 按 PublishedFileID 查询。
-- 当前不支持匿名关键词搜索；不在客户端内置 Steamworks Web API key，也不假定未文档化的搜索接口稳定。
+- 公开工坊浏览/关键词搜索已接入：请求 Steam Community `/workshop/browse/` 页面并解析公开 HTML/SSR 数据，不在客户端内置 Steamworks Web API key，也不依赖第三方凭证服务。
+- 搜索支持关键词、趋势排序、近 7 天范围和分页；默认 AppID 为 STS2 `2868840`。手动链接/ID 查询仍作为备用入口。
+- 搜索只证明条目可被公开列表展示，不代表 SteamPipe Manifest/CDN 授权一定允许匿名下载。
 
 ## 2. 下载流程
 
-1. 默认填入 AppID `2868840`，用户输入 PublishedFileID。
+1. 默认填入 AppID `2868840`；用户可搜索公开工坊列表，也可输入 PublishedFileID 或粘贴 Steam 工坊详情链接。
 2. 查询 Steam 公开条目详情，确认返回状态、可见性和封禁状态。
 3. 若 Steam 返回 `file_url`，走受限大小的普通直链下载。
 4. 若 Steam 返回 `hcontent_file` 与 `consumer_app_id`，走 SteamPipe UGC 流程；从 PICS 解析 Workshop depot，按 Steam 实际授权获取 manifest/chunks。
@@ -62,7 +64,7 @@ STS2 Mod 常见结构包含一个 JSON manifest，并按 Mod 功能需要包含 
 1. 先取得并验证若干 STS2 公开条目，覆盖不同文件结构。
 2. 核对下载后的目录与文件清单，确保结构完整。
 3. 优化 STS2 条目输入、详情展示、下载历史与导出体验。
-4. 再评估公开浏览/搜索能力；只有找到合规、稳定、无需把秘密嵌入客户端的方案才实现。
+4. 持续验证公开浏览/搜索在 iPad 实际网络中的可用性；当前 GitHub CI 已能从 Steam Community 页面解析 30 条结果，但这不等于国内网络或用户设备验证通过。
 5. 最后评估更新检测、依赖关系提示和批量导出；不提前承诺自动安装。
 
 
@@ -78,3 +80,12 @@ Steam 的合集（Collection）用于组织多个 Workshop 条目；合集成员
 样本 AppID `2868840` / PublishedFileID `3737335127` 已确认详情查询、匿名 CM Logon 和公开 AppInfo 查询成功；但 `GetManifestRequestCode` 返回 `EResult=15 (AccessDenied)`。这不是“下载器已完成 STS2 下载”的证据，也不能仅凭该错误断言唯一原因是缺少游戏许可。Steam 可能同时检查账号许可及 AppID、DepotID、ManifestID、branch 的匹配关系。
 
 客户端现已将 `app_branch="public"` 显式写入请求，下一轮真机复测用于排除默认分支字段歧义。若仍被拒绝，先核对公开 AppInfo 中 Manifest 的 branch 归属；参数无误仍拒绝时，按 Steam 服务端授权结果停止，不做凭证共享或授权绕过。
+
+
+## 9. 公开工坊浏览 CI 验证（2026-12-03）
+
+- GitHub Actions Run `47015972751`（commit `20a08215e909b825c90ee264d214b7ee58f54e56`）完成，整体 `success`。
+- Live probe 请求 STS2 AppID `2868840` 的 Steam Community Workshop browse 页面，解析到第 1 页 30 条结果，`hasNextPage=true`；前 5 条均有 PublishedFileID、非空标题和预览图 URL。
+- 该结果证明 GitHub Actions runner 上公开页面请求与解析器工作；尚未证明用户 iPad 或国内网络可访问，也不证明这些条目可通过 SteamPipe 匿名下载。
+- 同一 Run 的 STS2 Manifest Request Code probe 仍返回 `EResult=15 (AccessDenied)`；浏览成功与下载授权失败是两个独立结果。
+- 未签名 IPA artifact ID `15676496186`，下载 ZIP SHA-256 `daaebfc3d274f0c2d5da828d89d8847131d1dc28c584588a31eddb0bd630ddb9`，内部 IPA SHA-256 `cb5db76775a7bfd9af5f040898574a92b31dd4d1f290f3940d2bec5515a83a6a`；已检查 ZIP 完整性。Artifact 到期时间 `2026-12-10`。

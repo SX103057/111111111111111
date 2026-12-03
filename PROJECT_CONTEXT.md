@@ -990,7 +990,7 @@
 - 发现页现可粘贴完整 Steam Workshop item URL，或直接输入数字 PublishedFileID。
 - 新增 `SteamWorkshopItemInput.publishedFileID(from:)`，只接受纯数字 ID，或 `steamcommunity.com/sharedfiles/filedetails/?id=...` 形式的 http/https 链接；仅允许 steamcommunity.com / www.steamcommunity.com 主机，ID 必须为正 UInt64。其他主机、其他路径、空值、非数字 ID 均拒绝。
 - 查询前会将输入规范化为数字 PublishedFileID，后续 Steam API 逻辑不变。
-- 自动化 smoke tests 新增 9 项链接解析断言：数字输入、空白裁剪、https/http 标准链接、附加 query 参数、0、非 Steam 主机、错误路径、尾随非数字字符、空输入。
+- 自动化 smoke tests 新增 11 项链接解析断言：数字输入、空白裁剪、https/http 标准链接、附加 query 参数、0、非 Steam 主机、错误路径、尾随非数字字符、空输入。
 - 实现提交：`3c116fd953f76ca7f62758e8db645c064f35d8e4`；测试修正提交：`2e260faf414f13ac5f3c1b731f347909fbc84bee`。
-- 对应 CI Run 166（`47007235165`）已创建，当前需以 Actions 最终状态为准；在 Run 166 成功前，不把新增测试标为 CI 已通过。
+- 修正数字输入 ID=0 与 UInt64 溢出值均拒绝；增加对应测试。最终代码提交 `833362dd93d99784ec11adef345fbbad7089349d`。对应 CI Run 167（`47007410608`）已创建，当前待运行；在 Run 167 成功前，不把新增测试标为 CI 已通过。
 - Steam Workshop 当前官方页面确认 AppID `2868840`。示例条目必须逐项确认仍公开、未被移除且允许匿名详情访问后，才能纳入专项真机样本；搜索结果或网页可见不等于 Steam API 一定允许下载。

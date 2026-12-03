@@ -802,6 +802,36 @@ enum ManifestParserSmokeTests {
         """
         let depot = try SteamAppInfoParser.workshopDepotID(from: Data(appInfo.utf8) + Data([0]))
         precondition(depot == 646571)
+        let appMetadata = try SteamAppInfoParser.metadata(from: Data(appInfo.utf8) + Data([0]))
+        precondition(appMetadata.workshopDepotID == 646571)
+        precondition(appMetadata.freeToDownload == nil, "missing FreeToDownload must remain unknown")
+
+        let freeToDownloadAppInfo = """
+        "appinfo" {
+            "common" { "FreeToDownload" "1" }
+            "depots" { "workshopdepot" "646571" }
+        }
+        """
+        let freeMetadata = try SteamAppInfoParser.metadata(from: Data(freeToDownloadAppInfo.utf8))
+        precondition(freeMetadata.freeToDownload == true)
+        precondition(freeMetadata.workshopDepotID == 646571)
+
+        let paidAppInfo = """
+        "appinfo" { "common" { "FreeToDownload" "0" } }
+        """
+        let paidMetadata = try SteamAppInfoParser.metadata(from: Data(paidAppInfo.utf8))
+        precondition(paidMetadata.freeToDownload == false)
+        precondition(paidMetadata.workshopDepotID == nil)
+
+        let malformedFreeToDownload = """
+        "appinfo" { "common" { "FreeToDownload" "sometimes" } }
+        """
+        do {
+            _ = try SteamAppInfoParser.metadata(from: Data(malformedFreeToDownload.utf8))
+            preconditionFailure("unknown FreeToDownload values must be rejected")
+        } catch SteamAppInfoParserError.malformedKeyValues {
+            // Expected.
+        }
 
         let zeroDepot = """
         "appinfo" { "depots" { "workshopdepot" "0" } }
@@ -2432,6 +2462,16 @@ enum ManifestParserSmokeTests {
                 print("LIVE STS2 CM: \(message)")
             }
             var depotByAppID: [UInt32: UInt32] = [:]
+            // Compare the paid positive-control app with STS2 using the same
+            // anonymous PICS/AppInfo path. This only reads public metadata.
+            for diagnosticAppID in [UInt32(646570), appID] {
+                do {
+                    let resolved = try await cmClient.requestWorkshopDepotID(appID: diagnosticAppID)
+                    depotByAppID[diagnosticAppID] = resolved ?? diagnosticAppID
+                } catch {
+                    print("LIVE AppInfo access-metadata comparison unavailable: appID=\(diagnosticAppID), error=\(error.localizedDescription)")
+                }
+            }
             var eligibleCount = 0
             var grantedCount = 0
             var deniedCount = 0

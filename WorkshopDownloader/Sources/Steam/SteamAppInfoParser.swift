@@ -20,7 +20,7 @@ enum SteamAppInfoParserError: LocalizedError {
     }
 }
 
-enum SteamAppInfoParser {
+struct SteamAppInfoMetadata {\n    let workshopDepotID: UInt32?\n    let freeToDownload: Bool?\n}\n\nenum SteamAppInfoParser {
     private static let maximumPayloadBytes = 8 * 1024 * 1024
     private static let maximumTokens = 200_000
     private static let maximumDepth = 48
@@ -38,6 +38,10 @@ enum SteamAppInfoParser {
     }
 
     static func workshopDepotID(from buffer: Data) throws -> UInt32? {
+        try metadata(from: buffer).workshopDepotID
+    }
+
+    static func metadata(from buffer: Data) throws -> SteamAppInfoMetadata {
         guard !buffer.isEmpty, buffer.count <= maximumPayloadBytes else {
             throw SteamAppInfoParserError.payloadTooLarge
         }
@@ -74,20 +78,41 @@ enum SteamAppInfoParser {
             appInfoValues = root
         }
 
-        guard let depotsNode = appInfoValues["depots"] else {
-            return nil
+        var workshopDepotID: UInt32?
+        if let depotsNode = appInfoValues["depots"] {
+            guard case .object(let depots) = depotsNode else {
+                throw SteamAppInfoParserError.malformedKeyValues
+            }
+            if let workshopNode = depots["workshopdepot"] {
+                guard case .scalar(let rawValue) = workshopNode,
+                      let value = UInt32(rawValue) else {
+                    throw SteamAppInfoParserError.malformedKeyValues
+                }
+                workshopDepotID = value == 0 ? nil : value
+            }
         }
-        guard case .object(let depots) = depotsNode else {
-            throw SteamAppInfoParserError.malformedKeyValues
+
+        var freeToDownload: Bool?
+        if let commonNode = appInfoValues["common"] {
+            guard case .object(let common) = commonNode else {
+                throw SteamAppInfoParserError.malformedKeyValues
+            }
+            if let freeNode = common["freetodownload"] {
+                guard case .scalar(let rawValue) = freeNode else {
+                    throw SteamAppInfoParserError.malformedKeyValues
+                }
+                switch rawValue.lowercased() {
+                case "1", "true": freeToDownload = true
+                case "0", "false": freeToDownload = false
+                default: throw SteamAppInfoParserError.malformedKeyValues
+                }
+            }
         }
-        guard let workshopNode = depots["workshopdepot"] else {
-            return nil
-        }
-        guard case .scalar(let rawValue) = workshopNode,
-              let value = UInt32(rawValue) else {
-            throw SteamAppInfoParserError.malformedKeyValues
-        }
-        return value == 0 ? nil : value
+
+        return SteamAppInfoMetadata(
+            workshopDepotID: workshopDepotID,
+            freeToDownload: freeToDownload
+        )
     }
 
     private struct Parser {

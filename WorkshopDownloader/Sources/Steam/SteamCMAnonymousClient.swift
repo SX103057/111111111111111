@@ -152,7 +152,12 @@ struct SteamCMAnonymousClient: Sendable {
                     endpoint: endpoint,
                     candidateNumber: index + 1
                 )
-                let depotID = try SteamAppInfoParser.workshopDepotID(from: buffer)
+                let metadata = try SteamAppInfoParser.metadata(from: buffer)
+                let depotID = metadata.workshopDepotID
+                let freeToDownload = metadata.freeToDownload.map(String.init) ?? "missing"
+                diagnosticLog(
+                    "Steam public AppInfo metadata: appID=\(appID), workshopdepot=\(depotID.map(String.init) ?? "missing"), common.FreeToDownload=\(freeToDownload)."
+                )
                 diagnosticLog(
                     depotID.map { "Steam public AppInfo resolved workshopdepot=\($0)." }
                         ?? "Steam public AppInfo contains no nonzero workshopdepot; use consumer_app_id fallback."

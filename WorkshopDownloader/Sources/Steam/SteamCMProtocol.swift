@@ -729,7 +729,11 @@ enum SteamCMMessageBuilder {
         body.append(SteamProtobufMessage.fieldVarint(1, UInt64(appID)))
         body.append(SteamProtobufMessage.fieldVarint(2, UInt64(depotID)))
         body.append(SteamProtobufMessage.fieldVarint(3, manifestID))
-        body.append(SteamProtobufMessage.fieldString(4, branch))
+        // Steam's protocol treats an omitted app_branch as the public branch.
+        // Match SteamKit/ValvePython clients: only send app_branch for non-public branches.
+        if !branch.isEmpty && branch.caseInsensitiveCompare("public") != .orderedSame {
+            body.append(SteamProtobufMessage.fieldString(4, branch))
+        }
         return body
     }
 

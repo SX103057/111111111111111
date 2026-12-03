@@ -2597,7 +2597,19 @@ enum ManifestParserSmokeTests {
         precondition(SteamProtobufMessage.firstVarint(1, in: requestFields) == 10)
         precondition(SteamProtobufMessage.firstVarint(2, in: requestFields) == 20)
         precondition(SteamProtobufMessage.firstVarint(3, in: requestFields) == 30)
-        precondition(SteamProtobufMessage.firstString(4, in: requestFields) == "public")
+        precondition(SteamProtobufMessage.firstString(4, in: requestFields) == nil)
+
+        let publicBranchBody = SteamCMMessageBuilder.manifestRequestCodeBody(
+            appID: 10, depotID: 20, manifestID: 30, branch: "PUBLIC"
+        )
+        let publicBranchFields = try SteamProtobufMessage.decode(publicBranchBody)
+        precondition(SteamProtobufMessage.firstString(4, in: publicBranchFields) == nil)
+
+        let betaBranchBody = SteamCMMessageBuilder.manifestRequestCodeBody(
+            appID: 10, depotID: 20, manifestID: 30, branch: "beta"
+        )
+        let betaBranchFields = try SteamProtobufMessage.decode(betaBranchBody)
+        precondition(SteamProtobufMessage.firstString(4, in: betaBranchFields) == "beta")
 
         let heartbeat = try SteamCMPacketCodec.decode(
             SteamCMMessageBuilder.heartbeatReplyPacket(

@@ -169,7 +169,10 @@ struct ContentView: View {
                                     Text(item.authorName.isEmpty ? "作者信息未提供" : item.authorName)
                                         .font(.caption).foregroundStyle(.secondary)
                                     if !item.description.isEmpty {
-                                        Text(item.description).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                                        Text(item.description)
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                            .fixedSize(horizontal: false, vertical: true)
                                     }
                                     if let metrics = item.metrics {
                                         let metricLabels = [

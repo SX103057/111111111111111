@@ -307,7 +307,10 @@ struct SteamWorkshopClient {
             fileName: fileName,
             summary: SteamWorkshopBrowseParser.localizedDescription(
                 apiDescription: stringValue(item["description"]) ?? "",
-                browseDescription: preferredSummary
+                browseDescription: preferredSummary,
+                localizedPageDescription: await fetchLocalizedWorkshopPageDescription(
+                    publishedFileID: normalizedFileID
+                )
             ),
             fileURL: resolvedFileURL,
             previewURL: previewURL,
@@ -315,6 +318,39 @@ struct SteamWorkshopClient {
             hcontentFile: stringValue(item["hcontent_file"]),
             consumerAppID: uint32Value(item["consumer_app_id"])
         )
+    }
+
+    private func fetchLocalizedWorkshopPageDescription(publishedFileID: String) async -> String? {
+        var components = URLComponents(string: "https://steamcommunity.com/sharedfiles/filedetails/")!
+        components.queryItems = [
+            URLQueryItem(name: "id", value: publishedFileID),
+            URLQueryItem(name: "l", value: "schinese")
+        ]
+        guard let url = components.url else { return nil }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 25
+        request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
+        request.setValue("Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
+
+        do {
+            let (data, response) = try await responseWithRetry(request)
+            guard let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  let html = String(data: data, encoding: .utf8),
+                  let description = SteamWorkshopBrowseParser.localizedPageDescription(from: html),
+                  !description.isEmpty else {
+                SteamDiagnosticLog.shared.append("Workshop localized page: no usable description for PublishedFileID=\\(publishedFileID).")
+                return nil
+            }
+            let containsHan = description.range(of: #"\\p{Han}"#, options: .regularExpression) != nil
+            SteamDiagnosticLog.shared.append("Workshop localized page: description loaded for PublishedFileID=\\(publishedFileID), characters=\\(description.count), containsHan=\\(containsHan).")
+            return description
+        } catch {
+            SteamDiagnosticLog.shared.append("Workshop localized page: request failed for PublishedFileID=\\(publishedFileID), error=\\(SteamDiagnosticLog.describe(error)).")
+            return nil
+        }
     }
 
     private func stringValue(_ value: Any?) -> String? {
@@ -495,18 +531,59 @@ enum SteamWorkshopBrowseParser {
         }
     }
 
-    static func localizedDescription(apiDescription: String, browseDescription: String?) -> String {
+    static func localizedDescription(
+        apiDescription: String,
+        browseDescription: String?,
+        localizedPageDescription: String? = nil
+    ) -> String {
+        let pageText = plainTextDescription(localizedPageDescription ?? "")
         let apiText = plainTextDescription(apiDescription)
         let browseText = plainTextDescription(browseDescription ?? "")
-        // Browse SSR is requested with l=schinese. Prefer its Chinese text when
-        // the details endpoint supplies only an English description.
-        if apiText.range(of: #"\p{Han}"#, options: .regularExpression) != nil {
-            return apiText
+        let candidates = [pageText, apiText, browseText].filter { !$0.isEmpty }
+
+        // Prefer a real Chinese description when Steam provides one. The item
+        // page can contain the full description; browse SSR usually has only
+        // short_description.
+        if let chineseText = candidates.first(where: {
+            $0.range(of: #"\\p{Han}"#, options: .regularExpression) != nil
+        }) {
+            return chineseText
         }
-        if browseText.range(of: #"\p{Han}"#, options: .regularExpression) != nil {
-            return browseText
+
+        // If Steam has no Chinese translation, keep the fullest original text.
+        return pageText.isEmpty ? (apiText.isEmpty ? browseText : apiText) : pageText
+    }
+
+    static func localizedPageDescription(from html: String) -> String? {
+        let openingPattern = #"(?is)<div\\b(?=[^>]*\\bclass\\s*=\\s*["'][^"']*\\bworkshopItemDescription\\b)[^>]*>"#
+        guard let openingRegex = try? NSRegularExpression(pattern: openingPattern),
+              let opening = openingRegex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
+              let openingRange = Range(opening.range, in: html) else {
+            return nil
         }
-        return apiText.isEmpty ? browseText : apiText
+
+        guard let divRegex = try? NSRegularExpression(pattern: #"(?is)</?div\\b[^>]*>"#) else { return nil }
+        let searchRange = NSRange(openingRange.upperBound..<html.endIndex, in: html)
+        let tags = divRegex.matches(in: html, range: searchRange)
+        var depth = 1
+        var contentEnd: String.Index?
+        for tag in tags {
+            guard let tagRange = Range(tag.range, in: html) else { continue }
+            let token = String(html[tagRange]).lowercased()
+            if token.hasPrefix("</div") {
+                depth -= 1
+                if depth == 0 {
+                    contentEnd = tagRange.lowerBound
+                    break
+                }
+            } else {
+                depth += 1
+            }
+        }
+        guard let contentEnd else { return nil }
+        let raw = String(html[openingRange.upperBound..<contentEnd])
+        let cleaned = plainTextDescription(raw)
+        return cleaned.isEmpty ? nil : cleaned
     }
 
     static func plainTextDescription(_ source: String) -> String {

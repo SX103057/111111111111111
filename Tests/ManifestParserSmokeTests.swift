@@ -2669,6 +2669,33 @@ enum ManifestParserSmokeTests {
             browseDescription: chineseBrowse
         )
         precondition(preferredAPI == chineseAPI, "full Chinese API description was incorrectly replaced by browse summary")
+
+        let chinesePage = SteamWorkshopBrowseParser.localizedDescription(
+            apiDescription: "English full description",
+            browseDescription: "English short summary",
+            localizedPageDescription: "完整的中文页面简介"
+        )
+        precondition(chinesePage == "完整的中文页面简介", "Chinese full page description was not preferred")
+
+        let fullEnglishPage = SteamWorkshopBrowseParser.localizedDescription(
+            apiDescription: "English API description",
+            browseDescription: "Short summary",
+            localizedPageDescription: "Full English page description"
+        )
+        precondition(fullEnglishPage == "Full English page description", "full page description was replaced by a shorter summary")
+
+        let pageHTML = """
+        <div class="workshopItemDescription">
+          <div class="bb_h2">简介</div>
+          <div>第一段 &amp; 第二段</div>
+          <div><b>完整内容</b><br>下一行</div>
+        </div>
+        """
+        let extractedPage = SteamWorkshopBrowseParser.localizedPageDescription(from: pageHTML)
+        precondition(extractedPage?.contains("简介") == true)
+        precondition(extractedPage?.contains("第一段 & 第二段") == true)
+        precondition(extractedPage?.contains("完整内容") == true)
+        precondition(extractedPage?.contains("下一行") == true)
     }
 
     private static func testWorkshopDescriptionBBCodeFormatting() throws {

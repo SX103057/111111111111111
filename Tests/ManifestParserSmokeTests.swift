@@ -2045,9 +2045,10 @@ enum ManifestParserSmokeTests {
 
     private static func runLiveSTS2WorkshopSSRFieldsProbe() async {
         let candidateKeys = [
-            "subscriptions", "total_unique_subscriptions", "num_subscriptions",
-            "time_updated", "last_updated", "time_created", "trend_score",
-            "score", "views", "favorited", "votes_up"
+            "subscriptions", "lifetime_subscriptions", "total_unique_subscriptions",
+            "num_subscriptions", "time_updated", "last_updated", "time_created",
+            "trend_score", "score", "views", "favorited", "lifetime_favorited",
+            "votes_up"
         ]
         for sort in [SteamWorkshopBrowseSort.mostSubscribed, .recentlyUpdated] {
             do {
@@ -2103,6 +2104,19 @@ enum ManifestParserSmokeTests {
                         return "\(key)=\(String(describing: value))"
                     }
                     print("LIVE STS2 Workshop SSR metric: sort=\(sort.rawValue), id=\(id), fields=\(values.joined(separator: ";" )).")
+                }
+
+                let orderMetricKeys = sort.rawValue == SteamWorkshopBrowseSort.mostSubscribed.rawValue
+                    ? ["subscriptions", "lifetime_subscriptions", "lifetime_favorited"]
+                    : ["time_updated", "time_created"]
+                for key in orderMetricKeys {
+                    let values = results.prefix(10).compactMap { entry -> Int? in
+                        guard let item = entry as? [String: Any] else { return nil }
+                        return integerValue(item[key])
+                    }
+                    let descending = values.count == 10 &&
+                        zip(values, values.dropFirst()).allSatisfy { $0.0 >= $0.1 }
+                    print("LIVE STS2 Workshop SSR order check: sort=\(sort.rawValue), field=\(key), count=\(values.count)/10, descending=\(descending), values=\(values.map(String.init).joined(separator: "," )).")
                 }
             } catch {
                 print("LIVE STS2 Workshop SSR fields failed: sort=\(sort.rawValue), error=\(error.localizedDescription)")

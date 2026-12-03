@@ -1243,3 +1243,17 @@
 - 在线下载验证：通用公开样本 AppID `646570` / PublishedFileID `3677098410` 本次再次完成 Steam details、匿名 CM manifest request code、manifest、Depot Key、VZstd chunk decode、完整性校验、SHA-1、staged write，`files=1`。STS2 AppID/DepotID `2868840` / ManifestID `6635831939682559514` / public branch 的匿名 Manifest Request Code 仍返回 `EResult=15 (AccessDenied)`，没有 manifest/chunks。
 - unsigned IPA artifact：ID `15684913824`，大小 737,669 bytes，SHA-256 `d2450ad80fa292ce83d84948ef100231eb45b3c2ec8f0d87188c436b1afaf07c`，保留至 2026-12-10 04:37:17 UTC。地址：<https://github.com/SX103057/111111111111111/actions/runs/47036446832/artifacts/15684913824>。未签名、未实机验证。
 - 下一步：排序请求参数已简化，避免继续重复验证已证实的参数。优先分析 Steam 详情 API 的 `subscriptions` / `time_updated` 是否等价于浏览页内部排序字段；必要时对 30 项列表而非仅前十项采集指标。STS2 Manifest 授权问题继续保留为独立阻塞，不尝试绕过 Steam 权限。
+
+
+## 2026-12-03 — Run 200：SSR 排序字段探针首次成功
+
+- Run 200：`47037198349`，代码提交 `eaca031dc82525a6b72c8f097848b77a28d153f8`，job `144016371525`，overall success。
+- Xcode 26.6 generic iOS Release build 成功；39 项 smoke tests 通过；本地 HTTP 下载进度/取消验证通过；五种 Workshop sort 均返回 30 项、hasNextPage=true，前十顺序 5/5 不同；unsigned IPA 打包及上传成功。
+- SSR 正则修正后，首次成功读取 Steam 页面 `valve-ssr-data` 的 `renderContext.queryData`。结果对象 keys 包含 `subscriptions`、`lifetime_subscriptions`、`lifetime_favorited`、`time_updated`、`time_created`、`views`、`favorited` 等。此前探针未把 `lifetime_subscriptions` 纳入候选值比较，这是继续核对“最受订阅”排序的关键遗漏。
+- 当前 SSR 结果中，mostSubscribed 前十的 `subscriptions` 为 `1095345,898010,471327,325143,326412,313957,324573,278316,255238,221695`，并非严格递减；但 `lifetime_subscriptions` 字段虽存在，Run200 尚未输出其数值，因此目前仍不能判断排序是否按该字段。
+- recentlyUpdated 前十 SSR `time_updated` 值为 `1796272861,1796272845,1796272689,1796272642,1796272528,1796272270,1796272271,1796272270,1796272271,1796272270`。差异集中在末尾约 1 秒，可能涉及秒级时间戳并列/更新竞争；不能简单认定排序失效，下一轮会直接在同一 SSR 快照内检查。
+- 详情 API 与 SSR 的 subscriptions 数值相差约 1–2，说明两次读取并非完全同一快照；后续排序判断优先使用 SSR 同一响应里的字段，避免混用请求时间。
+- 参数矩阵维持既有结论：`browsesort` 单独存在与 baseline 前十相同；仅 `actualsort` 会退回 trending7Days；`browsefilter=trend` 和移除 section 不改变前十。正式请求仍只保留 `browsesort`。
+- STS2 anonymous Manifest Request Code 仍返回 `EResult=15 (AccessDenied)`，未获取 manifest/chunks；不绕过 Steam 授权。
+- unsigned IPA artifact：ID `15685799652`，大小 737,669 bytes，artifact ZIP SHA-256 `484fecb052489e45528f13cfa7c1cac0860ba2450f243fa1666d9b32b15b8e0b`，下载地址：<https://github.com/SX103057/111111111111111/actions/runs/47037198349/artifacts/15685799652>。未签名、未进行 iPad 实机验证。
+- 下一步：扩展 SSR 探针，直接输出同一响应前十项的 `subscriptions`、`lifetime_subscriptions`、`lifetime_favorited`、`time_updated`、`time_created` 是否递减；以同一 SSR 快照为准，之后再决定是否需要调整排序参数。不要根据详情 API 的单独字段推断 Steam 页面内部排序字段。

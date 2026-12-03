@@ -32,6 +32,7 @@ enum ManifestParserSmokeTests {
         try testManifestAccessDeniedMessage()
         try testWorkshopBrowseParserLegacyHTML()
         try testWorkshopBrowseParserValveSSR()
+        try testWorkshopBrowseParserTags()
         try testWorkshopDescriptionHTMLFormatting()
         try testWorkshopOutputDirectoryName()
 
@@ -40,7 +41,7 @@ enum ManifestParserSmokeTests {
         try testManifestZIPStoredAndDeflated()
         try testManifestZIPRejectsCorruptCRC()
         try testManifestZIPRejectsMultipleEntries()
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection, CDN/CM protocol, Workshop browse parser and ZIP: 36 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection, CDN/CM protocol, Workshop browse parser and ZIP: 37 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -2292,7 +2293,7 @@ enum ManifestParserSmokeTests {
           {"queryKey":["workshop_browse",2868840,"trend"],"state":{"data":{
             "current_page":1,"total_pages":2,"results":[
               {"publishedfileid":"3737335127","consumer_appid":2868840,"creator":"76561198000000001",
-               "preview_url":"https://example.com/sts2.png","title":"Test Mod","short_description":"A test"},
+               "preview_url":"https://example.com/sts2.png","title":"Test Mod","short_description":"A test","tags":[{"tag":"baselib","display_name":"BaseLib"}]},
               {"publishedfileid":"3737335128","consumer_appid":2868840,"creator":"76561198000000001",
                "preview_url":"https://example.com/sts2b.png","title":"Second Mod","short_description":"Second"},
               {"publishedfileid":"3737335127","consumer_appid":2868840,"creator":"76561198000000001",
@@ -2311,6 +2312,25 @@ enum ManifestParserSmokeTests {
         precondition(result.items.map(\.publishedFileID) == ["3737335127", "3737335128"])
         precondition(result.items[0].authorName == "apricity")
         precondition(result.hasNextPage)
+    }
+
+    private static func testWorkshopBrowseParserTags() throws {
+        let queryData = """
+        {"queries":[{"queryKey":["workshop_browse",2868840,"trend"],"state":{"data":{
+          "current_page":1,"total_pages":1,"results":[
+            {"publishedfileid":"3737335127","consumer_appid":2868840,"title":"Test Mod",
+             "short_description":"A test","tags":[{"tag":"baselib","display_name":"BaseLib"},"utility"]}
+          ]
+        }}}]}
+        """
+        let context: [String: Any] = ["queryData": queryData]
+        let root: [String: Any] = ["renderContext": context]
+        let data = try JSONSerialization.data(withJSONObject: root)
+        let html = "<script id=\\"valve-ssr-data\\" type=\\"application/json\\">" +
+            String(data: data, encoding: .utf8)! + "</script>"
+        let result = SteamWorkshopBrowseParser.parse(html, appID: "2868840", fallbackPage: 1)
+        precondition(result.items.count == 1)
+        precondition(result.items[0].tags == ["BaseLib", "utility"])
     }
 
     private static func testWorkshopDescriptionHTMLFormatting() throws {

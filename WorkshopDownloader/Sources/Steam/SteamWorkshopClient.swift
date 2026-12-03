@@ -61,6 +61,7 @@ struct SteamWorkshopBrowseItem: Identifiable, Equatable {
     let authorName: String
     let previewURL: URL?
     let description: String
+    let tags: [String]
 }
 
 struct SteamWorkshopBrowsePage {
@@ -139,8 +140,10 @@ struct SteamWorkshopClient {
         for item in result.items.prefix(10) {
             let titleMatch = !query.isEmpty && item.title.localizedStandardContains(query)
             let descriptionMatch = !query.isEmpty && item.description.localizedStandardContains(query)
+            let tagMatch = !query.isEmpty && item.tags.contains { $0.localizedStandardContains(query) }
+            let tags = item.tags.joined(separator: " | ")
             SteamDiagnosticLog.shared.append(
-                "Workshop result: id=\(item.publishedFileID), title=\(item.title), titleMatchesQuery=\(titleMatch), descriptionMatchesQuery=\(descriptionMatch)."
+                "Workshop result: id=\(item.publishedFileID), title=\(item.title), titleMatchesQuery=\(titleMatch), descriptionMatchesQuery=\(descriptionMatch), tagMatchesQuery=\(tagMatch), tags=\(tags)."
             )
         }
         return result
@@ -347,7 +350,8 @@ enum SteamWorkshopBrowseParser {
                 title: title,
                 authorName: author,
                 previewURL: image.flatMap(URL.init(string:)),
-                description: ""
+                description: "",
+                tags: []
             )
         })
         let next = html.contains("&p=\(fallbackPage + 1)") && html.contains("class='pagebtn'")
@@ -407,10 +411,28 @@ enum SteamWorkshopBrowseParser {
                 title: string(item["title"]) ?? "Workshop \(id)",
                 authorName: creatorNames[creator] ?? "",
                 previewURL: preview.flatMap(URL.init(string:)),
-                description: string(item["short_description"]) ?? ""
+                description: string(item["short_description"]) ?? "",
+                tags: tagNames(item["tags"])
             )
         })
         return SteamWorkshopBrowsePage(items: items, page: currentPage, hasNextPage: currentPage < totalPages)
+    }
+
+    private static func tagNames(_ value: Any?) -> [String] {
+        guard let values = value as? [Any] else { return [] }
+        return values.compactMap { entry in
+            if let name = entry as? String {
+                return name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : name
+            }
+            guard let object = entry as? [String: Any] else { return nil }
+            for key in ["display_name", "tag", "name", "tag_name"] {
+                if let name = object[key] as? String,
+                   !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    return name
+                }
+            }
+            return nil
+        }
     }
 
     static func plainTextDescription(_ html: String) -> String {

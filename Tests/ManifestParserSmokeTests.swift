@@ -135,18 +135,25 @@ enum ManifestParserSmokeTests {
 
         let defaultRegistry = DownloadTaskExecutor()
         precondition(defaultRegistry.supports(source: .steamAnonymous))
-        precondition(!defaultRegistry.supports(source: .supplyStation))
+        precondition(defaultRegistry.supports(source: .supplyStation))
         precondition(!defaultRegistry.supports(source: .importedFile))
 
-        for source in [WorkshopSourceKind.supplyStation, .importedFile] {
-            do {
-                _ = try await defaultRegistry.execute(makeRecord(source: source)) { _ in }
-                preconditionFailure("unregistered source was accepted: \(source.rawValue)")
-            } catch let error as DownloadTaskExecutionError {
-                guard case .sourceUnavailable(let unavailableSource) = error,
-                      unavailableSource == source else {
-                    preconditionFailure("unregistered source produced the wrong error")
-                }
+        do {
+            _ = try await defaultRegistry.execute(makeRecord(source: .supplyStation)) { _ in }
+            preconditionFailure("invalid Supply Station task was accepted")
+        } catch let error as DownloadTaskExecutionError {
+            guard case .invalidTask = error else {
+                preconditionFailure("invalid Supply Station task reached the network path")
+            }
+        }
+
+        do {
+            _ = try await defaultRegistry.execute(makeRecord(source: .importedFile)) { _ in }
+            preconditionFailure("unregistered imported-file source was accepted")
+        } catch let error as DownloadTaskExecutionError {
+            guard case .sourceUnavailable(let unavailableSource) = error,
+                  unavailableSource == .importedFile else {
+                preconditionFailure("unregistered source produced the wrong error")
             }
         }
 

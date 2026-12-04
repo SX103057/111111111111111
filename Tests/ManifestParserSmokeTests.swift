@@ -45,6 +45,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testWorkshopOutputDirectoryName") { try testWorkshopOutputDirectoryName() }
         try runSmokeTest("testDiagnosticLogRedaction") { try testDiagnosticLogRedaction() }
         try runSmokeTest("testSupplyStationDescriptorFixtures") { try testSupplyStationDescriptorFixtures() }
+        try runSmokeTest("testDirectDownloadRedirectPolicy") { try testDirectDownloadRedirectPolicy() }
 
         try runSmokeTest("testSteamCMRejectsMalformedInput") { try testSteamCMRejectsMalformedInput() }
         try runSmokeTest("testSteamCMMultiExpansion") { try testSteamCMMultiExpansion() }
@@ -3739,6 +3740,24 @@ enum ManifestParserSmokeTests {
                 query: "ticket=fake&expiration_time=1"
             ).validated(for: endpoint, now: now)
         }
+    }
+
+
+    private static func testDirectDownloadRedirectPolicy() throws {
+        let policy = DownloadRedirectPolicy.sameOriginHTTPS
+        let source = URL(string: "https://cdn.example.invalid/depot/file?ticket=fake")!
+        let sameOrigin = URL(string: "https://CDN.example.invalid:443/depot/redirected")!
+        let crossOrigin = URL(string: "https://other.example.invalid/depot/file")!
+        let downgrade = URL(string: "http://cdn.example.invalid/depot/file")!
+        let alternatePort = URL(string: "https://cdn.example.invalid:8443/depot/file")!
+
+        precondition(policy.acceptsInitialURL(source))
+        precondition(policy.allowsRedirect(from: source, to: sameOrigin))
+        precondition(!policy.allowsRedirect(from: source, to: crossOrigin))
+        precondition(!policy.allowsRedirect(from: source, to: downgrade))
+        precondition(!policy.allowsRedirect(from: source, to: alternatePort))
+        precondition(!policy.acceptsInitialURL(downgrade))
+        precondition(DownloadRedirectPolicy.allowAny.allowsRedirect(from: source, to: crossOrigin))
     }
 
     private static func encodeVarint(_ value: UInt64) -> [UInt8] {

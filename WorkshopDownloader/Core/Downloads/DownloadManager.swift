@@ -72,6 +72,8 @@ struct WorkshopDownloadProgress: Equatable, Sendable {
 enum DirectDownloadError: Error, LocalizedError {
     case sizeLimitExceeded(maximumBytes: Int64)
     case invalidOutputDirectory
+    case insecureURL
+    case redirectRejected
 
     var errorDescription: String? {
         switch self {
@@ -79,7 +81,52 @@ enum DirectDownloadError: Error, LocalizedError {
             return "普通直链下载超过大小限制（上限：\(maximumBytes) 字节）。"
         case .invalidOutputDirectory:
             return "下载目录名称无效，已停止写入。"
+        case .insecureURL:
+            return "此下载来源要求 HTTPS 地址，已停止请求。"
+        case .redirectRejected:
+            return "下载服务器尝试跳转到其他来源，已阻止以免泄露临时授权参数。"
         }
+    }
+}
+
+
+enum DownloadRedirectPolicy: Sendable {
+    /// Preserves existing source behavior for Steam-provided URLs that may redirect to a CDN.
+    case allowAny
+    /// Only allows HTTPS redirects that remain on the exact same host and effective port.
+    case sameOriginHTTPS
+
+    func allowsRedirect(from source: URL, to destination: URL) -> Bool {
+        switch self {
+        case .allowAny:
+            return true
+        case .sameOriginHTTPS:
+            guard Self.isHTTPS(source), Self.isHTTPS(destination),
+                  let sourceHost = source.host?.lowercased(),
+                  let destinationHost = destination.host?.lowercased() else {
+                return false
+            }
+            return sourceHost == destinationHost
+                && Self.effectivePort(source) == Self.effectivePort(destination)
+        }
+    }
+
+    func acceptsInitialURL(_ url: URL) -> Bool {
+        switch self {
+        case .allowAny:
+            return true
+        case .sameOriginHTTPS:
+            return Self.isHTTPS(url) && url.host?.isEmpty == false
+        }
+    }
+
+    private static func isHTTPS(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == "https" && url.host?.isEmpty == false
+    }
+
+    private static func effectivePort(_ url: URL) -> Int {
+        if let port = url.port { return port }
+        return url.scheme?.lowercased() == "https" ? 443 : 80
     }
 }
 
@@ -91,6 +138,8 @@ private final class DownloadProgressDelegate: NSObject, URLSessionDataDelegate, 
     private let suggestedFileName: String?
     private let fallbackFileName: String
     private let maximumBytes: Int64
+    private let initialURL: URL
+    private let redirectPolicy: DownloadRedirectPolicy
     private let lock = NSLock()
 
     private var fileHandle: FileHandle?
@@ -109,6 +158,8 @@ private final class DownloadProgressDelegate: NSObject, URLSessionDataDelegate, 
         suggestedFileName: String?,
         fallbackFileName: String,
         maximumBytes: Int64,
+        initialURL: URL,
+        redirectPolicy: DownloadRedirectPolicy,
         handler: @escaping @MainActor @Sendable (Int64, Int64?) -> Void
     ) {
         self.fileManager = fileManager
@@ -118,6 +169,8 @@ private final class DownloadProgressDelegate: NSObject, URLSessionDataDelegate, 
         self.suggestedFileName = suggestedFileName
         self.fallbackFileName = fallbackFileName
         self.maximumBytes = maximumBytes
+        self.initialURL = initialURL
+        self.redirectPolicy = redirectPolicy
         self.handler = handler
         super.init()
     }
@@ -136,6 +189,27 @@ private final class DownloadProgressDelegate: NSObject, URLSessionDataDelegate, 
         if let result {
             continuation.resume(with: result)
         }
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        guard let destinationURL = request.url else {
+            record(error: DirectDownloadError.redirectRejected)
+            completionHandler(nil)
+            return
+        }
+        let sourceURL = task.currentRequest?.url ?? task.originalRequest?.url ?? initialURL
+        guard redirectPolicy.allowsRedirect(from: sourceURL, to: destinationURL) else {
+            record(error: DirectDownloadError.redirectRejected)
+            completionHandler(nil)
+            return
+        }
+        completionHandler(request)
     }
 
     func urlSession(
@@ -326,9 +400,13 @@ struct DownloadManager {
         from remoteURL: URL,
         suggestedFileName: String? = nil,
         outputDirectoryName: String? = nil,
+        redirectPolicy: DownloadRedirectPolicy = .allowAny,
         progress: (@MainActor @Sendable (WorkshopDownloadProgress) -> Void)? = nil
     ) async throws -> URL {
         try Task.checkCancellation()
+        guard redirectPolicy.acceptsInitialURL(remoteURL) else {
+            throw DirectDownloadError.insecureURL
+        }
         SteamDiagnosticLog.shared.append("Direct download engine: staging download started.")
 
         let documentsDirectory = try fileManager.url(
@@ -388,7 +466,9 @@ struct DownloadManager {
             fileHandle: fileHandle,
             suggestedFileName: suggestedFileName,
             fallbackFileName: remoteURL.lastPathComponent,
-            maximumBytes: maximumDirectDownloadBytes
+            maximumBytes: maximumDirectDownloadBytes,
+            initialURL: remoteURL,
+            redirectPolicy: redirectPolicy
         ) { received, expected in
             progress?(.init(
                 phase: .downloadingDirectFile,

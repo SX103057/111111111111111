@@ -4117,7 +4117,7 @@ enum ManifestParserSmokeTests {
     private static func testSupplyStationDirectHandlerEndToEndWithMockHTTP() async throws {
         let fileManager = FileManager.default
         let root = fileManager.temporaryDirectory
-            .appendingPathComponent("SupplyStation-DIRECT-E2E-\\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("SupplyStation-DIRECT-E2E-\(UUID().uuidString)", isDirectory: true)
         let documents = root.appendingPathComponent("Documents", isDirectory: true)
         let support = root.appendingPathComponent("ApplicationSupport", isDirectory: true)
         defer { try? fileManager.removeItem(at: root) }
@@ -4130,7 +4130,7 @@ enum ManifestParserSmokeTests {
           "publishedFileId": "1234567890",
           "title": "Mock Supply Station Mod",
           "fileName": "mock-mod.zip",
-          "fileSizeBytes": \\(payload.count),
+          "fileSizeBytes": \(payload.count),
           "contentVersion": "mock-v1",
           "directUrl": "https://workshop.apricityx.top/mock/direct-file",
           "expiresAt": "2035-12-04T12:00:00Z"

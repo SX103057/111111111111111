@@ -4142,8 +4142,16 @@ enum ManifestParserSmokeTests {
                 pageSize: 30,
                 sort: .popular
             )
+            let catalogURL = try SupplyStationAPIClient.catalogURL(
+                appID: 2868840, page: 1, pageSize: 30, sort: .popular
+            )
+            let (catalogData, _) = try await URLSession.shared.data(from: catalogURL)
+            let catalogRoot = (try? JSONSerialization.jsonObject(with: catalogData)) as? [String: Any]
+            let rawItems = catalogRoot?["items"] as? [[String: Any]] ?? []
+            let rootKeys = (catalogRoot?.keys.map { $0 }.sorted() ?? []).joined(separator: ",")
+            let itemKeys = (rawItems.first?.keys.map { $0 }.sorted() ?? []).joined(separator: ",")
             print(
-                "LIVE SUPPLY STATION catalog: appID=2868840, sort=popular, page=1, items=\(page.items.count), hasNextPage=\(page.hasNextPage), totalCount=\(page.totalCount.map(String.init) ?? "missing")."
+                "LIVE SUPPLY STATION catalog: appID=2868840, sort=popular, page=1, items=\(page.items.count), hasNextPage=\(page.hasNextPage), totalCount=\(page.totalCount.map(String.init) ?? "missing"), rootKeys=[\(rootKeys)], itemKeys=[\(itemKeys)]."
             )
             guard let first = page.items.first else {
                 print("LIVE SUPPLY STATION catalog: response contained no valid publishedFileId entries.")
@@ -4157,8 +4165,16 @@ enum ManifestParserSmokeTests {
                     appID: 2868840,
                     publishedFileID: first.publishedFileID
                 )
+                let detailURL = try SupplyStationAPIClient.catalogItemURL(
+                    appID: 2868840, publishedFileID: first.publishedFileID
+                )
+                let (detailData, _) = try await URLSession.shared.data(from: detailURL)
+                let detailRoot = (try? JSONSerialization.jsonObject(with: detailData)) as? [String: Any]
+                let detailObject = (detailRoot?["item"] as? [String: Any]) ?? detailRoot
+                let detailRootKeys = (detailRoot?.keys.map { $0 }.sorted() ?? []).joined(separator: ",")
+                let detailItemKeys = (detailObject?.keys.map { $0 }.sorted() ?? []).joined(separator: ",")
                 print(
-                    "LIVE SUPPLY STATION item detail: idMatches=true, descriptionCharacters=\(detail.description.count), authorPresent=\(detail.authorName != nil), previewPresent=\(detail.previewURL != nil), imageCount=\(detail.imageURLs.count), fileSizePresent=\(detail.fileSizeBytes != nil), updatedAtPresent=\(detail.updatedAt != nil)."
+                    "LIVE SUPPLY STATION item detail: idMatches=true, descriptionCharacters=\(detail.description.count), authorPresent=\(detail.authorName != nil), previewPresent=\(detail.previewURL != nil), imageCount=\(detail.imageURLs.count), fileSizePresent=\(detail.fileSizeBytes != nil), updatedAtPresent=\(detail.updatedAt != nil), rootKeys=[\(detailRootKeys)], itemKeys=[\(detailItemKeys)]."
                 )
             } catch {
                 print("LIVE SUPPLY STATION item detail probe failed: \(error.localizedDescription)")

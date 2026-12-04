@@ -143,7 +143,14 @@ Do not change the current Steam anonymous path into an unauthenticated fallback.
 - GitHub Actions run \`#304\` for commit \`6e52ad0\` completed successfully: iOS Release build, smoke-test step, direct-download progress/cancellation checks, existing non-blocking public Steam probes, and unsigned IPA packaging all passed.
 - CI artifact: [WorkshopDownloader unsigned IPA](https://github.com/SX103057/111111111111111/actions/runs/47298619575/artifacts/15823372239). It expires on 2026-12-11.
 
-The descriptor HTTP client, CDN-token refresh/session, DIRECT task routing, Supply Station task handler registration, and UI selection are **not yet implemented**. The current changes establish the verified data contract and the reusable UGC engine boundary; they do not yet make the app able to download from Supply Station.
+The descriptor HTTP client, CDN-token refresh/session, DIRECT routing, Supply Station task handler registration, and a minimal STS2 details-page queue entry are now implemented. A task is queued with an automatic method marker; the returned descriptor chooses UGC or DIRECT at execution time. This is an implementation milestone, not yet a verified live download.
+
+Still outstanding:
+- Service-backed `/api/workshop/mods` and `/api/workshop/item` catalog integration.
+- Parsing and presenting `/api/workshop/versions` choices, plus the native Steam branch/version resolver equivalent.
+- Passing a selected branch/version through the task record and descriptor refresh path.
+- Live, ordinary STS2 descriptor/token interoperability and one full UGC and one DIRECT download test.
+- Installation and testing on a physical iPad.
 
 ## 9. Additional APK findings: version endpoint and Steam branch resolver
 
@@ -197,3 +204,38 @@ The embedded SteamWorkshopCatalog.searchSupplyStation sends appId, page, pageSiz
 - popular
 
 The Cat Station bridge's older stationSearch path additionally accepts a tag filter and clamps page/page-size before constructing its request. Its UI-facing sort aliases include most-subscribed, top-rated, most-voted, updated, newest, most-recent, last-updated, and relevance; those aliases should not be treated as proven server sort values without tracing their mapping branches and observing the service contract.
+
+## 10. Current implementation and CI verification — 2026-12-04
+
+Current branch head at this update: `55fda524519592278d66642c79a3aa3d1547edd3`.
+
+### Implemented in WorkshopDownloader-iOS
+
+- `SupplyStationModels.swift`: matches the APK's serialized descriptor, endpoint and token fields; validates app/item identity, mode-specific fields, 32-byte UGC key, HTTPS CDN origin, descriptor expiry and token origin/integer expiry.
+- `SupplyStationAPIClient.swift`: builds the APK-observed descriptor and CDN-token URLs on the fixed `workshop.apricityx.top` origin; caps JSON responses at 2 MiB and validates the decoded result.
+- `SupplyStationDownloadSession.swift`: a download-scoped actor which obtains Manifest and Chunk bytes from descriptor endpoints, refreshes host CDN tokens after HTTP 401/403, refreshes the descriptor once when needed, and rejects changed content identity. Temporary authorization remains in memory.
+- `SteamDepotResourceSource`: a new injection boundary in `SteamContentDirectoryClient`. The existing Steam anonymous authorization path remains unchanged; the Supply Station UGC path reuses the same manifest parser, chunk decoder, integrity checks and file writer.
+- `SupplyStationDownloadTaskHandler.swift`: registered by default for `.supplyStation`; descriptor `UGC` and `DIRECT` modes are routed separately. A Supply Station task can use `.other` as an automatic mode marker, and the descriptor determines the actual result method.
+- Direct download now supports a same-origin HTTPS-only redirect policy for signed URLs. The regular Steam path retains its existing redirect behavior.
+- STS2 item details now expose a separate “Use Spire Supply Station” queue action. Existing Steam anonymous buttons are unchanged. Failed Supply Station transfers clean their new output directory; direct failure also removes an empty directory.
+
+### CI run #317
+
+GitHub Actions run [#317](https://github.com/SX103057/111111111111111/actions/runs/47302979774) completed successfully on the branch head above:
+
+- Xcode iOS Release build: passed.
+- 53 smoke tests: passed.
+- Direct-download progress/cancellation local HTTP test: passed.
+- Steam content-server directory, PICS AppInfo, anonymous CM, STS2 manifest authorization probe, and Workshop browse/query probes: completed.
+- Unsigned IPA packaged and uploaded. Artifact ID `15824996773`, size `896333` bytes, expires `2026-12-11T09:06:33Z`.
+
+### Live Steam findings from run #317
+
+- Anonymous CM login succeeded for the sampled connections.
+- Manifest Request Code was rejected for all 5 eligible sampled STS2 Workshop items with `EResult=15` (`AccessDenied`). This is a Steam authorization result, not a transport failure.
+- Five browse sort modes returned distinct first-page orderings: `trending7Days`, `trending30Days`, `mostSubscribed`, `recentlyUpdated`, and `mostRecent`.
+- Workshop SSR responses exposed subscription, favorite, view, created/updated timestamps, preview, tags, short description and other item metadata. The `baselib` query test found full descriptions in the inspected details.
+
+The CI probes did not call the Supply Station descriptor or CDN-token API. No descriptor secrets, CDN queries, Depot Keys or Request Codes were collected from the Supply Station service, and no Workshop file was downloaded. Therefore the new Supply Station implementation is compile- and fixture-tested, but live end-to-end behavior remains unverified. It only proceeds when the service itself returns a valid descriptor; it does not turn a Steam AccessDenied response into Steam authorization.
+
+The unsigned IPA is available at [run #317 artifact](https://github.com/SX103057/111111111111111/actions/runs/47302979774/artifacts/15824996773). It has not been signed, installed or tested on a physical iPad.

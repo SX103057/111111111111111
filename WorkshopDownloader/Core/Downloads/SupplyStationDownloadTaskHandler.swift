@@ -142,7 +142,7 @@ struct SupplyStationDownloadTaskHandler: DownloadTaskSourceHandler {
 
     /// A Supply Station task may use .other as an auto mode: the descriptor decides UGC vs DIRECT.
     /// This method validates only stable task identity and performs no network requests.
-    static func validatedIdentity(
+    nonisolated static func validatedIdentity(
         for record: DownloadTaskRecord
     ) throws -> (appID: UInt32, publishedFileID: String) {
         guard record.source == .supplyStation,

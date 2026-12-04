@@ -369,9 +369,9 @@ struct ContentView: View {
             if let matchingSupplyStationTask {
                 taskFeedback(for: matchingSupplyStationTask)
             }
-            if let activeTask = [matchingTask, matchingSupplyStationTask]
+            if [matchingTask, matchingSupplyStationTask]
                 .compactMap({ $0 })
-                .first(where: { $0.status == .running }),
+                .contains(where: { $0.status == .running }),
                isDownloading, let downloadProgress {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(downloadProgress.phase.title)

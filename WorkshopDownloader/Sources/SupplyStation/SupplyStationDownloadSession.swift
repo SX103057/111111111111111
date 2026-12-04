@@ -1,6 +1,6 @@
 import Foundation
 
-enum SupplyStationDownloadError: LocalizedError {
+enum SupplyStationDownloadError: LocalizedError, Equatable {
     case unsupportedMode
     case invalidResourceIdentity
     case contentChanged

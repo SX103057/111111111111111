@@ -3857,19 +3857,18 @@ enum ManifestParserSmokeTests {
 
 
     private static func testSupplyStationDownloadSessionPaths() throws {
-        precondition(
-            try SupplyStationDownloadSession.manifestPath(
-                depotID: 1234,
-                manifestID: 987654321,
-                requestCode: 123456789
-            ) == "/depot/1234/manifest/987654321/5/123456789"
+        let manifestPath = try SupplyStationDownloadSession.manifestPath(
+            depotID: 1234,
+            manifestID: 987654321,
+            requestCode: 123456789
         )
-        precondition(
-            try SupplyStationDownloadSession.chunkPath(
-                depotID: 1234,
-                chunkIDHex: "abcdef0123456789abcdef0123456789abcdef01"
-            ) == "/depot/1234/chunk/ABCDEF0123456789ABCDEF0123456789ABCDEF01"
+        precondition(manifestPath == "/depot/1234/manifest/987654321/5/123456789")
+
+        let chunkPath = try SupplyStationDownloadSession.chunkPath(
+            depotID: 1234,
+            chunkIDHex: "abcdef0123456789abcdef0123456789abcdef01"
         )
+        precondition(chunkPath == "/depot/1234/chunk/ABCDEF0123456789ABCDEF0123456789ABCDEF01")
         do {
             _ = try SupplyStationDownloadSession.chunkPath(
                 depotID: 0,

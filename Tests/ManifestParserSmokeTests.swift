@@ -114,6 +114,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testSupplyStationAutomaticTaskMode") { try testSupplyStationAutomaticTaskMode() }
         try await runAsyncSmokeTest("testSupplyStationHandlerRejectsInvalidTasksBeforeNetwork") { try await testSupplyStationHandlerRejectsInvalidTasksBeforeNetwork() }
         try await runAsyncSmokeTest("testSupplyStationDirectHandlerEndToEndWithMockHTTP") { try await testSupplyStationDirectHandlerEndToEndWithMockHTTP() }
+        try await runAsyncSmokeTest("testSupplyStationDirectHandlerCleansUpFailedHTTPTransfer") { try await testSupplyStationDirectHandlerCleansUpFailedHTTPTransfer() }
 
         try runSmokeTest("testSteamCMRejectsMalformedInput") { try testSteamCMRejectsMalformedInput() }
         try runSmokeTest("testSteamCMMultiExpansion") { try testSteamCMMultiExpansion() }
@@ -4217,6 +4218,96 @@ enum ManifestParserSmokeTests {
             documentsDirectory: documents,
             fileManager: fileManager
         ) == savedURL, "history path did not resolve to the downloaded file")
+    }
+
+    @MainActor
+    private static func testSupplyStationDirectHandlerCleansUpFailedHTTPTransfer() async throws {
+        let fileManager = FileManager.default
+        let root = fileManager.temporaryDirectory
+            .appendingPathComponent("SupplyStation-DIRECT-Failure-\\(UUID().uuidString)", isDirectory: true)
+        let documents = root.appendingPathComponent("Documents", isDirectory: true)
+        let support = root.appendingPathComponent("ApplicationSupport", isDirectory: true)
+        defer { try? fileManager.removeItem(at: root) }
+
+        let descriptor = """
+        {
+          "mode": "DIRECT",
+          "appId": 2868840,
+          "publishedFileId": "1234567890",
+          "title": "Mock Failed Mod",
+          "fileName": "failed-mod.zip",
+          "fileSizeBytes": 24,
+          "contentVersion": "mock-failure-v1",
+          "directUrl": "https://workshop.apricityx.top/mock/failing-file",
+          "expiresAt": "2035-12-04T12:00:00Z"
+        }
+        """.data(using: .utf8)!
+
+        SupplyStationMockURLProtocol.lock.lock()
+        SupplyStationMockURLProtocol.responder = { request in
+            guard let url = request.url else { return (400, Data()) }
+            if url.path == "/api/downloads/browser/descriptor" {
+                return (200, descriptor)
+            }
+            if url.path == "/mock/failing-file" {
+                return (404, Data("not found".utf8))
+            }
+            return (404, Data())
+        }
+        SupplyStationMockURLProtocol.lock.unlock()
+        defer {
+            SupplyStationMockURLProtocol.lock.lock()
+            SupplyStationMockURLProtocol.responder = nil
+            SupplyStationMockURLProtocol.lock.unlock()
+        }
+
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [SupplyStationMockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+
+        let testFileManager = SupplyStationTestFileManager(documentsURL: documents)
+        let apiClient = SupplyStationAPIClient(session: session)
+        let downloadManager = DownloadManager(session: session, fileManager: testFileManager)
+        let historyStore = DownloadHistoryStore(
+            fileManager: fileManager,
+            directoryURL: support,
+            maximumEntries: 10
+        )
+        let handler = SupplyStationDownloadTaskHandler(
+            apiClient: apiClient,
+            downloadManager: downloadManager,
+            historyStore: historyStore,
+            fileManager: testFileManager
+        )
+        let record = DownloadTaskRecord(
+            id: UUID(),
+            queueOrder: 1,
+            source: .supplyStation,
+            sourceItemID: "1234567890",
+            title: "Queue title",
+            appID: "2868840",
+            publishedFileID: "1234567890",
+            method: .other,
+            createdAt: Date(),
+            updatedAt: Date(),
+            status: .queued,
+            attempt: 1,
+            errorMessage: nil
+        )
+
+        do {
+            _ = try await handler.execute(record) { _ in }
+            preconditionFailure("HTTP 404 DIRECT transfer was incorrectly accepted")
+        } catch {
+            // A failed transfer must not create a successful history entry or leave output files.
+        }
+
+        let entries = try historyStore.load()
+        precondition(entries.isEmpty, "failed DIRECT transfer was incorrectly recorded in history")
+        let downloads = documents.appendingPathComponent("Downloads", isDirectory: true)
+        let remaining = (try? fileManager.contentsOfDirectory(atPath: downloads.path)) ?? []
+        precondition(remaining.isEmpty, "failed DIRECT transfer left an output or staging directory")
     }
 
     private static func testSupplyStationAutomaticTaskMode() throws {

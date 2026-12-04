@@ -1,5 +1,29 @@
 import SwiftUI
 
+private enum WorkshopDiscoverySource: String, CaseIterable, Identifiable {
+    case steam
+    case supplyStation
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .steam: return "Steam"
+        case .supplyStation: return "尖塔补给站"
+        }
+    }
+}
+
+private extension SupplyStationCatalogSort {
+    var title: String {
+        switch self {
+        case .recent: return "最新发布"
+        case .updated: return "最近更新"
+        case .subscriptions: return "订阅最多"
+        case .popular: return "热门"
+        }
+    }
+}
+
 struct ContentView: View {
     @State private var appID = "2868840"
     @State private var publishedFileID = ""
@@ -10,6 +34,17 @@ struct ContentView: View {
     @State private var browseHasNextPage = false
     @State private var isBrowsing = false
     @State private var browseError: String?
+
+    @State private var discoverySource: WorkshopDiscoverySource = .steam
+    @State private var supplyStationQuery = ""
+    @State private var supplyStationSort: SupplyStationCatalogSort = .popular
+    @State private var supplyStationItems: [SupplyStationCatalogItem] = []
+    @State private var supplyStationPage = 1
+    @State private var supplyStationHasNextPage = false
+    @State private var isBrowsingSupplyStation = false
+    @State private var supplyStationError: String?
+    @State private var supplyStationDetails: SupplyStationCatalogItem?
+    @State private var isLookingUpSupplyStation = false
 
     @State private var itemDetails: SteamWorkshopItemDetails?
     @State private var statusMessage: String?
@@ -27,6 +62,7 @@ struct ContentView: View {
     @State private var didRestoreTaskState = false
 
     private let steamClient = SteamWorkshopClient()
+    private let supplyStationClient = SupplyStationAPIClient()
     private let taskExecutor: DownloadTaskExecutor
     private let historyStore = DownloadHistoryStore()
     private let taskStore = DownloadTaskStore()
@@ -44,11 +80,23 @@ struct ContentView: View {
                     .sheet(item: $itemDetails) { item in
                         NavigationStack {
                             ScrollView { itemCard(item).padding() }
-                                .navigationTitle("工坊条目")
+                                .navigationTitle("Steam 工坊条目")
                                 .navigationBarTitleDisplayMode(.inline)
                                 .toolbar {
                                     ToolbarItem(placement: .topBarTrailing) {
                                         Button("完成") { itemDetails = nil }
+                                    }
+                                }
+                        }
+                    }
+                    .sheet(item: $supplyStationDetails) { item in
+                        NavigationStack {
+                            ScrollView { supplyStationItemCard(item).padding() }
+                                .navigationTitle("补给站条目")
+                                .navigationBarTitleDisplayMode(.inline)
+                                .toolbar {
+                                    ToolbarItem(placement: .topBarTrailing) {
+                                        Button("完成") { supplyStationDetails = nil }
                                     }
                                 }
                         }
@@ -90,44 +138,87 @@ struct ContentView: View {
                 }
 
                 VStack(spacing: 12) {
+                    Picker("内容来源", selection: $discoverySource) {
+                        ForEach(WorkshopDiscoverySource.allCases) { source in
+                            Text(source.title).tag(source)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .onChange(of: discoverySource) { source in
+                        if source == .supplyStation && supplyStationItems.isEmpty {
+                            Task { await searchSupplyStation(reset: true) }
+                        }
+                    }
+
                     TextField("游戏 AppID（STS2：2868840）", text: $appID)
                         .keyboardType(.numberPad)
                         .textFieldStyle(.roundedBorder)
-                        .disabled(isBrowsing || isLookingUp)
+                        .disabled(isBrowsing || isLookingUp || isBrowsingSupplyStation || isLookingUpSupplyStation)
 
-                    TextField("粘贴工坊链接或 PublishedFileID", text: $publishedFileID)
+                    if discoverySource == .steam {
+                        Picker("Steam 排序", selection: $browseSort) {
+                            ForEach(SteamWorkshopBrowseSort.allCases) { option in
+                                Text(option.title).tag(option)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .disabled(isBrowsing)
+                        .onChange(of: browseSort) { _ in
+                            if !browseItems.isEmpty {
+                                Task { await searchWorkshop(reset: true) }
+                            }
+                        }
+
+                        HStack(spacing: 8) {
+                            TextField("搜索 Steam 公开工坊条目", text: $browseQuery)
+                                .textFieldStyle(.roundedBorder)
+                                .submitLabel(.search)
+                                .disabled(isBrowsing)
+                                .onSubmit { Task { await searchWorkshop(reset: true) } }
+                            Button {
+                                Task { await searchWorkshop(reset: true) }
+                            } label: {
+                                if isBrowsing { ProgressView() } else { Image(systemName: "magnifyingglass") }
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(isBrowsing || UInt32(appID) == nil)
+                        }
+                    } else {
+                        Picker("补给站排序", selection: $supplyStationSort) {
+                            ForEach(SupplyStationCatalogSort.allCases, id: \.rawValue) { option in
+                                Text(option.title).tag(option)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .disabled(isBrowsingSupplyStation)
+                        .onChange(of: supplyStationSort) { _ in
+                            if discoverySource == .supplyStation {
+                                Task { await searchSupplyStation(reset: true) }
+                            }
+                        }
+
+                        HStack(spacing: 8) {
+                            TextField("搜索补给站目录", text: $supplyStationQuery)
+                                .textFieldStyle(.roundedBorder)
+                                .submitLabel(.search)
+                                .disabled(isBrowsingSupplyStation)
+                                .onSubmit { Task { await searchSupplyStation(reset: true) } }
+                            Button {
+                                Task { await searchSupplyStation(reset: true) }
+                            } label: {
+                                if isBrowsingSupplyStation { ProgressView() } else { Image(systemName: "magnifyingglass") }
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(isBrowsingSupplyStation || UInt32(appID) == nil)
+                        }
+                    }
+
+                    TextField("Steam 工坊链接或 PublishedFileID（手动查询）", text: $publishedFileID)
                         .keyboardType(.URL)
                         .textFieldStyle(.roundedBorder)
                         .disabled(isLookingUp)
-
-                    Picker("排序", selection: $browseSort) {
-                        ForEach(SteamWorkshopBrowseSort.allCases) { option in
-                            Text(option.title).tag(option)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .disabled(isBrowsing)
-                    .onChange(of: browseSort) { _ in
-                        if !browseItems.isEmpty {
-                            Task { await searchWorkshop(reset: true) }
-                        }
-                    }
-
-                    HStack(spacing: 8) {
-                        TextField("搜索公开工坊条目（STS2）", text: $browseQuery)
-                            .textFieldStyle(.roundedBorder)
-                            .submitLabel(.search)
-                            .disabled(isBrowsing)
-                            .onSubmit { Task { await searchWorkshop(reset: true) } }
-                        Button {
-                            Task { await searchWorkshop(reset: true) }
-                        } label: {
-                            if isBrowsing { ProgressView() } else { Image(systemName: "magnifyingglass") }
-                        }
-                        .buttonStyle(.bordered)
-                        .disabled(isBrowsing || UInt32(appID) == nil)
-                    }
 
                     Button {
                         Task { await lookupItem() }
@@ -137,7 +228,7 @@ struct ContentView: View {
                                 ProgressView()
                                     .tint(.white)
                             }
-                            Text(isLookingUp ? "正在查询" : "查询条目")
+                            Text(isLookingUp ? "正在查询 Steam 条目" : "按 Steam ID 查询")
                         }
                         .frame(maxWidth: .infinity)
                     }
@@ -146,12 +237,12 @@ struct ContentView: View {
                 }
 
 
-                if let browseError {
+                if discoverySource == .steam, let browseError {
                     Text(browseError)
                         .font(.footnote)
                         .foregroundStyle(.red)
                 }
-                if !browseItems.isEmpty {
+                if discoverySource == .steam && !browseItems.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("公开工坊结果 · 第 \(browsePage) 页")
                             .font(.headline)
@@ -243,6 +334,22 @@ struct ContentView: View {
                     .padding(.top, 4)
                 }
 
+                if discoverySource == .supplyStation, let supplyStationError {
+                    Text(supplyStationError)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+
+                if discoverySource == .supplyStation && !supplyStationItems.isEmpty {
+                    supplyStationResultsSection
+                }
+
+                if discoverySource == .supplyStation && supplyStationItems.isEmpty && !isBrowsingSupplyStation && supplyStationError == nil {
+                    Text("选择补给站来源后，可搜索公开目录。列表字段由补给站提供；详情和下载也保持补给站来源。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
                 if let downloadProgress {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(downloadProgress.phase.title)
@@ -280,6 +387,203 @@ struct ContentView: View {
             }
             .padding()
         }
+    }
+
+    private var supplyStationResultsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("补给站结果 · 第 \(supplyStationPage) 页")
+                    .font(.headline)
+                Spacer()
+                if isBrowsingSupplyStation { ProgressView() }
+            }
+
+            ForEach(supplyStationItems) { item in
+                HStack(alignment: .top, spacing: 10) {
+                    if let previewURL = item.previewURL ?? item.imageURLs.first {
+                        AsyncImage(url: previewURL) { phase in
+                            if let image = phase.image {
+                                image.resizable().scaledToFill()
+                            } else {
+                                RoundedRectangle(cornerRadius: 8).fill(.quaternary)
+                                    .overlay(Image(systemName: "photo").foregroundStyle(.secondary))
+                            }
+                        }
+                        .frame(width: 76, height: 58)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                    } else {
+                        RoundedRectangle(cornerRadius: 8)
+                            .fill(.quaternary)
+                            .frame(width: 76, height: 58)
+                            .overlay(Image(systemName: "photo").foregroundStyle(.secondary))
+                    }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(item.title)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(2)
+                        Text("补给站提供 · AppID \(item.appID.map { String($0) } ?? "未知") · ID \(item.publishedFileID)")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        if !item.description.isEmpty {
+                            Text(item.description)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(3)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        if !item.tags.isEmpty {
+                            Text(item.tags.joined(separator: " · "))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                        }
+                        let metrics = [
+                            item.lifetimeSubscriptions.map { "累计订阅 \(NumberFormatter.localizedString(from: NSNumber(value: $0), number: .decimal))" },
+                            item.subscriptions.map { "订阅 \(NumberFormatter.localizedString(from: NSNumber(value: $0), number: .decimal))" },
+                            item.views.map { "浏览 \(NumberFormatter.localizedString(from: NSNumber(value: $0), number: .decimal))" }
+                        ].compactMap { $0 }
+                        if !metrics.isEmpty {
+                            Text(metrics.joined(separator: " · "))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
+                    Spacer(minLength: 4)
+                    Button("查看") {
+                        Task { await lookupSupplyStationItem(item) }
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(isBrowsingSupplyStation || isLookingUpSupplyStation)
+                }
+                .padding(.vertical, 4)
+            }
+
+            HStack(spacing: 12) {
+                Button {
+                    Task { await searchSupplyStation(page: supplyStationPage - 1) }
+                } label: {
+                    Label("上一页", systemImage: "chevron.left")
+                }
+                .buttonStyle(.bordered)
+                .disabled(isBrowsingSupplyStation || supplyStationPage <= 1)
+
+                Spacer(minLength: 8)
+                Text("第 \(supplyStationPage) 页")
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+
+                Button {
+                    Task { await searchSupplyStation(page: supplyStationPage + 1) }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(isBrowsingSupplyStation ? "加载中" : "下一页")
+                        Image(systemName: "chevron.right")
+                    }
+                }
+                .buttonStyle(.bordered)
+                .disabled(isBrowsingSupplyStation || !supplyStationHasNextPage)
+            }
+            .padding(.top, 8)
+            .overlay(alignment: .top) { Divider() }
+        }
+        .padding(.top, 4)
+    }
+
+    private func supplyStationItemCard(_ item: SupplyStationCatalogItem) -> some View {
+        let appIDString = item.appID.map { String($0) }
+        let matchingTask = downloadTasks.first {
+            $0.source == .supplyStation
+                && $0.appID == appIDString
+                && $0.publishedFileID == item.publishedFileID
+        }
+        let hasActiveTask = matchingTask?.status == .queued || matchingTask?.status == .running
+        return VStack(alignment: .leading, spacing: 12) {
+            Text(item.title)
+                .font(.title3.weight(.semibold))
+
+            Label("补给站提供 · 尚未通过 Steam 详情核对", systemImage: "info.circle")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+
+            Text("AppID \(appIDString ?? "未知") · ID \(item.publishedFileID)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            if let imageURL = item.previewURL ?? item.imageURLs.first {
+                AsyncImage(url: imageURL) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFit()
+                    } else {
+                        ProgressView()
+                    }
+                }
+                .frame(maxHeight: 220)
+            }
+
+            if let fileSize = item.fileSizeBytes, fileSize > 0 {
+                LabeledContent("补给站文件大小", value: ByteCountFormatter.string(fromByteCount: fileSize, countStyle: .file))
+            }
+            if let updatedAt = item.updatedAt {
+                LabeledContent("补给站更新时间", value: updatedAt)
+            }
+            if let contentVersion = item.contentVersion, !contentVersion.isEmpty {
+                LabeledContent("内容版本", value: contentVersion)
+            }
+            if let availability = item.availability, !availability.isEmpty {
+                LabeledContent("可用状态", value: availability)
+            }
+            if let message = item.availabilityMessage, !message.isEmpty {
+                Text(message)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            if !item.tags.isEmpty {
+                Text("标签：\(item.tags.joined(separator: " · "))")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("补给站简介原文")
+                    .font(.headline)
+                if item.description.isEmpty {
+                    Text("补给站未提供简介。")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text(item.description)
+                        .font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                }
+            }
+
+            Button {
+                startSupplyStationDownload(item)
+            } label: {
+                Label(
+                    hasActiveTask
+                        ? (matchingTask?.status == .running ? "补给站正在下载" : "补给站已加入队列")
+                        : (matchingTask?.status == .failed || matchingTask?.status == .cancelled || matchingTask?.status == .interrupted
+                            ? "再次使用补给站下载"
+                            : "使用补给站下载"),
+                    systemImage: hasActiveTask ? "arrow.down.circle.fill" : "arrow.down.circle"
+                )
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(hasActiveTask || item.appID == nil)
+
+            if let matchingTask {
+                taskFeedback(for: matchingTask)
+            }
+        }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
     }
 
     private func itemCard(_ item: SteamWorkshopItemDetails) -> some View {
@@ -996,6 +1300,78 @@ struct ContentView: View {
     }
 
     @MainActor
+    private func searchSupplyStation(reset: Bool) async {
+        await searchSupplyStation(page: reset ? 1 : supplyStationPage + 1)
+    }
+
+    @MainActor
+    private func searchSupplyStation(page targetPage: Int) async {
+        guard !isBrowsingSupplyStation else { return }
+        let normalizedAppID = appID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let numericAppID = UInt32(normalizedAppID), numericAppID > 0, targetPage > 0 else {
+            supplyStationError = "AppID 或页码无效。"
+            return
+        }
+        if targetPage == 1 {
+            supplyStationItems = []
+            supplyStationPage = 1
+            supplyStationHasNextPage = false
+        }
+        isBrowsingSupplyStation = true
+        supplyStationError = nil
+        defer { isBrowsingSupplyStation = false }
+
+        do {
+            let result = try await supplyStationClient.fetchCatalog(
+                appID: numericAppID,
+                page: targetPage,
+                pageSize: 30,
+                sort: supplyStationSort,
+                query: supplyStationQuery
+            )
+            supplyStationItems = result.items
+            supplyStationPage = result.page ?? targetPage
+            supplyStationHasNextPage = result.hasNextPage
+            if result.items.isEmpty {
+                supplyStationError = "补给站这一页没有返回可显示的条目。"
+            }
+        } catch {
+            supplyStationError = "补给站目录请求失败：\(error.localizedDescription)"
+            SteamDiagnosticLog.shared.append("Supply Station catalog failed: \(SteamDiagnosticLog.describe(error)).")
+        }
+    }
+
+    @MainActor
+    private func lookupSupplyStationItem(_ summary: SupplyStationCatalogItem) async {
+        guard !isLookingUpSupplyStation else { return }
+        guard let expectedAppID = UInt32(appID.trimmingCharacters(in: .whitespacesAndNewlines)),
+              expectedAppID > 0,
+              summary.appID == expectedAppID,
+              SupplyStationDescriptor.isPositiveDecimal(summary.publishedFileID) else {
+            supplyStationError = "补给站条目标识与当前 AppID 不匹配，已停止打开详情。"
+            return
+        }
+        isLookingUpSupplyStation = true
+        supplyStationError = nil
+        defer { isLookingUpSupplyStation = false }
+
+        do {
+            let detail = try await supplyStationClient.fetchCatalogItem(
+                appID: expectedAppID,
+                publishedFileID: summary.publishedFileID
+            )
+            guard detail.appID == expectedAppID,
+                  detail.publishedFileID == summary.publishedFileID else {
+                throw SupplyStationAPIError.invalidResponse
+            }
+            supplyStationDetails = detail
+        } catch {
+            supplyStationError = "补给站详情请求失败：\(error.localizedDescription)"
+            SteamDiagnosticLog.shared.append("Supply Station detail failed: \(SteamDiagnosticLog.describe(error)).")
+        }
+    }
+
+    @MainActor
     private func lookupItem(preferredSummary: String? = nil) async {
         // Ignore secondary entry points (such as a result-row tap) while a lookup is active.
         guard !isLookingUp else { return }
@@ -1034,6 +1410,23 @@ struct ContentView: View {
             SteamDiagnosticLog.shared.append("Lookup: failed: \(SteamDiagnosticLog.describe(error)).")
             statusMessage = error.localizedDescription
         }
+    }
+
+    @MainActor
+    private func startSupplyStationDownload(_ item: SupplyStationCatalogItem) {
+        guard let appID = item.appID, appID > 0,
+              SupplyStationDescriptor.isPositiveDecimal(item.publishedFileID) else {
+            statusMessage = "补给站条目标识无效，未创建下载任务。"
+            return
+        }
+        enqueueDownloadTask(
+            source: .supplyStation,
+            sourceItemID: item.publishedFileID,
+            title: item.title,
+            appID: String(appID),
+            publishedFileID: item.publishedFileID,
+            method: .other
+        )
     }
 
     @MainActor

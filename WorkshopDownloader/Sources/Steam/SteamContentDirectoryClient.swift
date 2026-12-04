@@ -703,13 +703,26 @@ extension SteamContentDirectoryClient {
             }
         } catch is CancellationError {
             throw CancellationError()
+        } catch let error as SteamCMProtocolError {
+            try Task.checkCancellation()
+            guard !error.blocksUnauthenticatedManifestFallback else {
+                SteamDiagnosticLog.shared.append(
+                    "SteamPipe: CM explicitly refused manifest authorization; stopping without an unauthenticated CDN fallback: \(SteamDiagnosticLog.describe(error))."
+                )
+                throw error
+            }
+            requestCode = nil
+            SteamDiagnosticLog.shared.append(
+                "SteamPipe: CM authorization could not be checked because of a transport/protocol availability failure; trying the public CDN path without a code."
+            )
         } catch {
             try Task.checkCancellation()
-            // Match the reference downloader's public fallback: the CDN still
-            // decides whether a manifest can be fetched without an authorization
-            // code. No request code or CDN token is synthesized by this client.
+            // Raw transport failures cannot establish that Steam granted or denied
+            // access. The CDN remains authoritative and any HTTP 401/403 is fatal.
             requestCode = nil
-            SteamDiagnosticLog.shared.append("SteamPipe: manifest request code unavailable; trying the public CDN manifest path without a code.")
+            SteamDiagnosticLog.shared.append(
+                "SteamPipe: CM authorization endpoint unavailable; trying the public CDN path without a code."
+            )
         }
 
         try Task.checkCancellation()

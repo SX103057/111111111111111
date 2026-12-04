@@ -3070,6 +3070,23 @@ enum ManifestParserSmokeTests {
         precondition(message.contains("匿名会话"))
         precondition(message.contains("AppID、DepotID、ManifestID"))
         precondition(message.contains("暂不可通过匿名 SteamPipe 下载"))
+        precondition(error.blocksUnauthenticatedManifestFallback)
+
+        precondition(
+            SteamCMProtocolError.anonymousLogonRejected(15, nil)
+                .blocksUnauthenticatedManifestFallback
+        )
+        precondition(
+            SteamCMProtocolError.manifestRequestCodeUnavailable
+                .blocksUnauthenticatedManifestFallback
+        )
+        precondition(
+            !SteamCMProtocolError.noCMServers.blocksUnauthenticatedManifestFallback
+        )
+        precondition(
+            !SteamCMProtocolError.cmAttemptsFailed(["connection timeout"])
+                .blocksUnauthenticatedManifestFallback
+        )
 
         let otherError = SteamCMProtocolError.serviceMethodRejected(
             "SomeOtherMethod",

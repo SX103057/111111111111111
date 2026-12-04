@@ -68,13 +68,15 @@ flowchart TD
 - 不要硬编码 CDN 域名作为永久唯一来源，也不要伪造 CDN token。
 
 公开目录 HTTP 查询可独立验证，但它并不等于 CM 授权或 manifest 访问已经成功。
-### 2.1 Manifest 请求码不可用时的公开 CDN 尝试
+### 2.1 CM 授权不可用时的公开 CDN 尝试边界
 
-获取 Manifest Request Code 失败（包括 CM 连接/请求失败或 Steam 未返回有效请求码）时，下载器可以再尝试一次不带请求码的公开 Manifest 路径：
+只有 CM 连接/网络传输不可用、无法取得可判断的服务端授权结果时，下载器才可以尝试一次不带请求码的公开 Manifest 路径：
 
 `/depot/{depotID}/manifest/{manifestID}/5`
 
-这只是尝试访问公开 CDN 资源，并不授予额外权限。Steam CDN 仍决定请求是否可访问；HTTP 401/403 必须作为授权拒绝处理。只有获得正数 Manifest Request Code 后，Manifest 请求才可以使用对应的官方 CDN Token 刷新流程。不得生成、猜测或伪造请求码，也不得把无请求码的 401/403 当成成功。
+若 Steam 已返回明确的服务端结果，则必须停止并保留原错误，不得换成无请求码 URL 继续请求。包括匿名 Logon 被拒绝、Manifest Request Code 服务方法返回 EResult 拒绝，以及服务端明确未授予有效请求码（`manifestRequestCodeUnavailable`）。尤其是 `EResult=15 (AccessDenied)`，不得再走无凭据 CDN 回退路径。
+
+对纯传输故障的无请求码尝试，不产生任何授权；Steam CDN 仍是最终访问控制点，HTTP 401/403 必须作为授权拒绝处理。只有获得正数 Manifest Request Code 后，Manifest 请求才可以使用对应的官方 CDN Token 刷新流程。不得生成、猜测、伪造或重用请求码/Token。
 
 ### 2.2 Depot Key 不可用时的严格降级
 

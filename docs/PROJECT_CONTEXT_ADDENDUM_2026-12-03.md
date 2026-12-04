@@ -120,3 +120,15 @@
 - Steam 商店：《Slay the Spire》AppID 646570：<https://store.steampowered.com/app/646570/>
 - Steam 商店：《Slay the Spire 2》AppID 2868840：<https://store.steampowered.com/app/2868840/Slay_the_Spire_2/>
 - SteamRE/DepotDownloader `ContentDownloader.cs` 中的 `AccountHasAccess`：<https://github.com/SteamRE/DepotDownloader/blob/master/DepotDownloader/ContentDownloader.cs>
+
+
+## Run 246 与 Manifest 回退安全边界复核（2026-12-04）
+
+- Run 246：<https://github.com/SX103057/111111111111111/actions/runs/47245346551>，应用代码 SHA `8e13a621a340135b0e33ce01f1ac9345659b4dbf`，整体 success。
+- Xcode iOS Release build 成功；42 项 smoke tests 通过；本地 HTTP 下载进度/取消/404/大小限制测试通过；未签名 IPA 打包成功。
+- Package `17906` 的匿名许可包 KeyValues 内容仍不能由当前解析器解析。该查询已降为 best-effort，不再阻断公开 AppInfo：STS2 `2868840` 成功解析 `workshopdepot=2868840`。
+- STS2 在线授权探测共检查 6 个公开条目：5 个条目具有可用 Manifest 信息，5 个均在 `ContentServerDirectory.GetManifestRequestCode#1` 收到 `EResult=15 (AccessDenied)`；另 1 个条目因详情结果异常且缺少 Manifest 字段而跳过。没有任何 STS2 Manifest Request Code 获批。
+- 正向对照 `646570 / 3677098410` 的匿名 CM、Manifest、Depot Key、VZstd 解码、文件组装和 SHA-1 校验仍成功。此对照不能证明 STS2 有权匿名访问。
+- 复核发现旧下载主流程对所有 Manifest Request Code 错误都无差别尝试无 code CDN URL。现已收紧：匿名 Logon 被拒绝、服务方法明确拒绝、未授予 Manifest Request Code 时 fail closed；只有 CM/网络传输不可用、无法取得服务端授权判断时才尝试公开 CDN 路径。HTTP 401/403 仍是拒绝，不请求或伪造授权。
+- 本轮新增回归断言覆盖显式拒绝与纯传输故障的分流。该代码修改尚待新的 Actions run 验证。
+- Run 246 未签名 IPA artifact：ID `15793921460`，802,785 bytes，ZIP SHA-256 `960f4f7ae3f6ac4e1a4e80035f57d05b3cb8743e562e945d8c8ea7c45fca38b2`；<https://github.com/SX103057/111111111111111/actions/runs/47245346551/artifacts/15793921460>；到期 2026-12-11 01:42:07 UTC。未在 iPad 真机安装验证。

@@ -71,6 +71,16 @@ enum SteamCMProtocolError: LocalizedError {
         }
     }
 
+    /// Explicit CM authorization responses must not fall through to an unauthenticated CDN URL.
+    var blocksUnauthenticatedManifestFallback: Bool {
+        switch self {
+        case .anonymousLogonRejected, .serviceMethodRejected(_, _, _), .manifestRequestCodeUnavailable:
+            return true
+        default:
+            return false
+        }
+    }
+
     private static func failureMessage(_ prefix: String, _ result: Int32, _ message: String?) -> String {
         let suffix = message?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return suffix.isEmpty ? "\(prefix) (EResult=\(result))." : "\(prefix) (EResult=\(result)): \(suffix)"

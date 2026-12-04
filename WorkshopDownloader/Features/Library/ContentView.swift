@@ -278,7 +278,7 @@ struct ContentView: View {
                                     Text(item.authorName.isEmpty ? "作者信息未提供" : item.authorName)
                                         .font(.caption).foregroundStyle(.secondary)
                                     if !item.description.isEmpty {
-                                        Text(item.description)
+                                        Text(SteamWorkshopBrowseParser.plainTextDescription(item.description))
                                             .font(.caption2)
                                             .foregroundStyle(.secondary)
                                             .fixedSize(horizontal: false, vertical: true)

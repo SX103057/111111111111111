@@ -223,6 +223,10 @@ struct DownloadTaskExecutor {
         self.handlers = registered
     }
 
+    func supports(source: WorkshopSourceKind) -> Bool {
+        handlers[source] != nil
+    }
+
     func execute(
         _ record: DownloadTaskRecord,
         progress: @escaping @MainActor @Sendable (WorkshopDownloadProgress) -> Void

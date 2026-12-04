@@ -5,12 +5,12 @@
 ## 当前开发状态
 
 - 当前开发分支：`feat/pics-workshop-depot-integrated`
-- 当前应用代码提交：`62d10d24861bcce552c6eda2d96486394126cfb9`（详情弹窗内显示排队/运行/失败/取消状态、下载阶段与进度条，并提供弹窗内取消操作）。
-- 最新 CI：[Run 214](https://github.com/SX103057/111111111111111/actions/runs/47061548105)，结果 **success**。
-- Run 214：Xcode iOS Release 构建成功；42 项 smoke tests 全部通过；本地 HTTP 直接下载进度/取消/错误状态/大小限制测试通过；未签名 IPA 打包上传成功。
-- 最新 IPA artifact：[`15697621912`](https://github.com/SX103057/111111111111111/actions/runs/47061548105/artifacts/15697621912)，artifact ZIP 761,537 bytes；SHA-256：`f50a2d33962710f58b824f1a0fea6f0851e563bee87d281c53c498a162118dc7`。**这是未签名 IPA，不代表已在 iPad 安装或实测。**
-- Run 213（`47060630828`）也已成功：修复 SwiftUI 详情卡片编译错误；失败/取消/中断任务可删除；42 项 smoke tests 通过。
-- STS2 在线浏览探测：五种排序均成功返回 30 项并支持下一页，前十项顺序各不相同；`lifetime_subscriptions` 在“最多订阅”SSR 结果中按降序排列。
+- 当前分支最新提交：`b465c8495e437390a57db46889c3393ac1ada534`（校正“最多订阅”排序的在线验证指标，使用与该排序一致的 `lifetime_subscriptions`）。
+- 最新 CI：[Run 269](https://github.com/SX103057/111111111111111/actions/runs/47260701901)，结果 **success**。
+- Run 269：Xcode iOS Release 构建成功；42 项 smoke tests 全部通过；直接下载进度/取消测试通过；Steam 在线探测步骤完成；未签名 IPA 打包并上传成功。
+- 最新 IPA artifact：[`15806093609`](https://github.com/SX103057/111111111111111/actions/runs/47260701901/artifacts/15806093609)，artifact ZIP 808,392 bytes。**这是未签名 IPA，不代表已在 iPad 安装或实测。**
+- Run 268（`47259869147`）也已成功；Run 267 的测试失败源于错误提示文案与测试断言不一致，已修正文案并通过后续 CI。
+- STS2 在线浏览探测：五种排序均成功返回 30 项并支持下一页，前十项顺序各不相同；“最多订阅”排序对应的 `lifetime_subscriptions` 指标在 30 项结果中按降序排列。最近更新和最新发布的时间字段仍需进一步核验，不能仅凭接口返回结果宣称全页严格排序。
 - STS2 匿名 Manifest Request Code 仍返回 `EResult=15 (AccessDenied)`；没有获取 STS2 manifest/chunks。浏览成功不代表下载授权成功。
 - PR [#2](https://github.com/SX103057/111111111111111/pull/2) 仍为 Draft / Open，尚未合并。
 - 仓库当前 GitHub 元数据为 **Public**（`private=false`）。如原本希望保持私有，请在 GitHub 仓库设置中自行确认可见性，并检查提交历史与 Actions 日志中没有密钥、账号数据或私人日志。

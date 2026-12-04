@@ -485,7 +485,7 @@ struct ContentView: View {
                             }
                             if task.status == .failed || task.status == .cancelled || task.status == .interrupted {
                                 HStack(spacing: 16) {
-                                    if task.source == .steamAnonymous {
+                                    if taskExecutor.supports(source: task.source) {
                                         Button(task.failureKind == .steamAuthorizationDenied ? "重新检查授权" : "从头重试") {
                                             retryDownloadTask(task)
                                         }

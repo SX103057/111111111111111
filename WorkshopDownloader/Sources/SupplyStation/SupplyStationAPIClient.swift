@@ -173,7 +173,7 @@ struct SupplyStationAPIClient {
         case DecodingError.typeMismatch(let type, let context):
             return .invalidDescriptorResponse(path: path(context.codingPath), reason: "type_mismatch_\(String(describing: type))")
         case DecodingError.valueNotFound(let type, let context):
-            return .invalidDescriptorResponse(path: path(context.codingPath), reason: "value_missing_\\(String(describing: type))")
+            return .invalidDescriptorResponse(path: path(context.codingPath), reason: "value_missing_\(String(describing: type))")
         case DecodingError.dataCorrupted(let context):
             return .invalidDescriptorResponse(path: path(context.codingPath), reason: "data_corrupted")
         default:

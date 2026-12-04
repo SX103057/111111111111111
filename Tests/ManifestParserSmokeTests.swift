@@ -46,6 +46,8 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testDiagnosticLogRedaction") { try testDiagnosticLogRedaction() }
         try runSmokeTest("testSupplyStationDescriptorFixtures") { try testSupplyStationDescriptorFixtures() }
         try runSmokeTest("testDirectDownloadRedirectPolicy") { try testDirectDownloadRedirectPolicy() }
+        try runSmokeTest("testSupplyStationAPIRequestURLs") { try testSupplyStationAPIRequestURLs() }
+        try runSmokeTest("testSupplyStationTokenIntegerExpiry") { try testSupplyStationTokenIntegerExpiry() }
 
         try runSmokeTest("testSteamCMRejectsMalformedInput") { try testSteamCMRejectsMalformedInput() }
         try runSmokeTest("testSteamCMMultiExpansion") { try testSteamCMMultiExpansion() }
@@ -53,7 +55,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testManifestZIPRejectsCorruptCRC") { try testManifestZIPRejectsCorruptCRC() }
         try runSmokeTest("testManifestZIPRejectsMultipleEntries") { try testManifestZIPRejectsMultipleEntries() }
 
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, diagnostic redaction and ZIP: 47 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, diagnostic redaction and ZIP: 49 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -3758,6 +3760,97 @@ enum ManifestParserSmokeTests {
         precondition(!policy.allowsRedirect(from: source, to: alternatePort))
         precondition(!policy.acceptsInitialURL(downgrade))
         precondition(DownloadRedirectPolicy.allowAny.allowsRedirect(from: source, to: crossOrigin))
+    }
+
+
+    private static func testSupplyStationAPIRequestURLs() throws {
+        let descriptorURL = try SupplyStationAPIClient.descriptorURL(
+            appID: 2868840,
+            publishedFileID: "1234567890",
+            gameBranch: "public-beta",
+            selectedManifestID: 987654321
+        )
+        let descriptor = URLComponents(url: descriptorURL, resolvingAgainstBaseURL: false)!
+        let descriptorItems = Dictionary(
+            uniqueKeysWithValues: (descriptor.queryItems ?? []).map { ($0.name, $0.value ?? "") }
+        )
+        precondition(descriptor.scheme == "https")
+        precondition(descriptor.host == "workshop.apricityx.top")
+        precondition(descriptor.path == "/api/downloads/browser/descriptor")
+        precondition(descriptorItems["appId"] == "2868840")
+        precondition(descriptorItems["publishedFileId"] == "1234567890")
+        precondition(descriptorItems["refresh"] == "true")
+        precondition(descriptorItems["gameBranch"] == "public-beta")
+        precondition(descriptorItems["versionId"] == "manifest:987654321")
+
+        let defaultURL = try SupplyStationAPIClient.descriptorURL(
+            appID: 2868840,
+            publishedFileID: "1234567890",
+            gameBranch: "supply-station-default",
+            selectedManifestID: nil
+        )
+        let defaultComponents = URLComponents(url: defaultURL, resolvingAgainstBaseURL: false)!
+        let defaultNames = Set((defaultComponents.queryItems ?? []).map(\.name))
+        precondition(!defaultNames.contains("gameBranch"))
+        precondition(!defaultNames.contains("versionId"))
+
+        let tokenURL = try SupplyStationAPIClient.cdnTokenURL(
+            endpointOrigin: "https://CDN.example.invalid",
+            refresh: true
+        )
+        let tokenComponents = URLComponents(url: tokenURL, resolvingAgainstBaseURL: false)!
+        let tokenItems = Dictionary(
+            uniqueKeysWithValues: (tokenComponents.queryItems ?? []).map { ($0.name, $0.value ?? "") }
+        )
+        precondition(tokenComponents.path == "/api/downloads/browser/cdn/token")
+        precondition(tokenItems["host"] == "cdn.example.invalid")
+        precondition(tokenItems["refresh"] == "true")
+
+        do {
+            _ = try SupplyStationAPIClient.descriptorURL(
+                appID: 2868840,
+                publishedFileID: "abc",
+                gameBranch: nil,
+                selectedManifestID: nil
+            )
+            preconditionFailure("non-decimal PublishedFileID was accepted")
+        } catch SupplyStationAPIError.invalidRequest {
+            // Expected.
+        }
+    }
+
+    private static func testSupplyStationTokenIntegerExpiry() throws {
+        let endpoint = try SupplyStationEndpoint(
+            origin: "https://cdn.example.invalid",
+            query: "ticket=fake"
+        ).validated()
+        let now = Date(timeIntervalSince1970: 1_796_385_000)
+
+        do {
+            _ = try SupplyStationToken(
+                origin: endpoint.origin,
+                query: "ticket=fake&expiration_time=1796385600.5"
+            ).validated(for: endpoint, now: now)
+            preconditionFailure("fractional expiration_time was accepted")
+        } catch SupplyStationDescriptorError.invalidToken {
+            // Expected.
+        }
+
+        do {
+            _ = try SupplyStationToken(
+                origin: endpoint.origin,
+                query: "ticket=fake&expiration_time=9223372036854775808"
+            ).validated(for: endpoint, now: now)
+            preconditionFailure("out-of-range expiration_time was accepted")
+        } catch SupplyStationDescriptorError.invalidToken {
+            // Expected.
+        }
+
+        let valid = try SupplyStationToken(
+            origin: endpoint.origin,
+            query: "ticket=fake&expiration_time=1796385600"
+        ).validated(for: endpoint, now: now)
+        precondition(valid.expiresAt.timeIntervalSince1970 == 1_796_385_600)
     }
 
     private static func encodeVarint(_ value: UInt64) -> [UInt8] {

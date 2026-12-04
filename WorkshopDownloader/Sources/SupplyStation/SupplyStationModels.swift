@@ -206,11 +206,12 @@ struct SupplyStationToken: Decodable, Equatable {
         }
         let components = URLComponents(string: "https://query.invalid/?\(tokenEndpoint.query)")
         guard let expiryText = components?.queryItems?.first(where: { $0.name == "expiration_time" })?.value,
-              let expirySeconds = TimeInterval(expiryText),
-              expirySeconds.isFinite else {
+              !expiryText.isEmpty,
+              expiryText.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }),
+              let expirySeconds = Int64(expiryText) else {
             throw SupplyStationDescriptorError.invalidToken
         }
-        let expiry = Date(timeIntervalSince1970: expirySeconds)
+        let expiry = Date(timeIntervalSince1970: TimeInterval(expirySeconds))
         guard expiry > now else {
             throw SupplyStationDescriptorError.tokenExpired
         }

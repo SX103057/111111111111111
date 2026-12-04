@@ -808,6 +808,35 @@ enum ManifestParserSmokeTests {
         precondition(taskAfterCancellation?.id == firstAttempt.id, "cancelling the active task discarded the next queued task")
 
 
+        let multiSourceStore = DownloadTaskStore(
+            fileManager: fileManager,
+            directoryURL: root.appendingPathComponent("MultiSource", isDirectory: true),
+            maximumEntries: 10
+        )
+        let stationTask = try multiSourceStore.enqueue(
+            source: .supplyStation,
+            sourceItemID: "station-item-42",
+            title: "Supply Station task",
+            method: .other
+        )
+        let importedTask = try multiSourceStore.enqueue(
+            source: .importedFile,
+            sourceItemID: "local-import-7",
+            title: "Imported file task",
+            method: .other
+        )
+        precondition(stationTask.appID == nil && stationTask.publishedFileID == nil)
+        precondition(importedTask.appID == nil && importedTask.publishedFileID == nil)
+        for task in [stationTask, importedTask] {
+            _ = try multiSourceStore.transition(id: task.id, to: .running)
+            _ = try multiSourceStore.transition(id: task.id, to: .failed, errorMessage: "source test failure")
+            let retried = try multiSourceStore.transition(id: task.id, to: .queued)
+            precondition(retried.source == task.source && retried.attempt == 2)
+        }
+        let persistedSources = try multiSourceStore.load()
+        precondition(persistedSources.contains { $0.id == stationTask.id && $0.source == .supplyStation })
+        precondition(persistedSources.contains { $0.id == importedTask.id && $0.source == .importedFile })
+
         let legacySupport = root.appendingPathComponent("LegacySupport", isDirectory: true)
         try fileManager.createDirectory(at: legacySupport, withIntermediateDirectories: true)
         let legacyJSON = """

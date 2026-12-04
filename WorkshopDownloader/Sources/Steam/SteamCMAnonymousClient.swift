@@ -325,6 +325,15 @@ struct SteamCMAnonymousClient: Sendable {
                     if let packageBuffer = packageResult.packageInfoBuffer,
                        !packageResult.missingToken,
                        !packageResult.unknownPackageID {
+                        let prefixHex = packageBuffer.prefix(32)
+                            .map { String(format: "%02X", $0) }
+                            .joined(separator: " ")
+                        let formatHint = packageBuffer.starts(with: Data([0x56, 0x42, 0x4B, 0x56]))
+                            ? "VBKV"
+                            : "non-VBKV"
+                        diagnosticLog(
+                            "Anonymous package payload diagnostic: packageID=\(anonymousPackageID), bytes=\(packageBuffer.count), formatHint=\(formatHint), prefixHex=\(prefixHex)."
+                        )
                         let membership = try SteamAppInfoParser.anonymousPackageAccess(
                             from: packageBuffer,
                             appID: appID,

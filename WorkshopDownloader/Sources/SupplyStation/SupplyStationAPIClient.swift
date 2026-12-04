@@ -14,7 +14,7 @@ enum SupplyStationAPIError: LocalizedError {
         case .invalidResponse:
             return "尖塔补给站返回的数据格式无效。"
         case .invalidDescriptorResponse(let path, let reason):
-            return "尖塔补给站下载描述符字段解析失败：\\(path)（\\(reason)）。"
+            return "尖塔补给站下载描述符字段解析失败：\(path)（\(reason)）。"
         case .httpStatus(let status):
             return "尖塔补给站返回 HTTP 状态码：\(status)。"
         case .responseTooLarge(let size):
@@ -164,14 +164,14 @@ struct SupplyStationAPIClient {
 
     private static func descriptorDecodingError(_ error: Error) -> SupplyStationAPIError {
         func path(_ codingPath: [CodingKey]) -> String {
-            codingPath.map(\\.stringValue).joined(separator: ".")
+            codingPath.map(\.stringValue).joined(separator: ".")
         }
         switch error {
         case DecodingError.keyNotFound(let key, let context):
-            let location = (context.codingPath + [key]).map(\\.stringValue).joined(separator: ".")
+            let location = (context.codingPath + [key]).map(\.stringValue).joined(separator: ".")
             return .invalidDescriptorResponse(path: location, reason: "missing_key")
         case DecodingError.typeMismatch(let type, let context):
-            return .invalidDescriptorResponse(path: path(context.codingPath), reason: "type_mismatch_\\(String(describing: type))")
+            return .invalidDescriptorResponse(path: path(context.codingPath), reason: "type_mismatch_\(String(describing: type))")
         case DecodingError.valueNotFound(let type, let context):
             return .invalidDescriptorResponse(path: path(context.codingPath), reason: "value_missing_\\(String(describing: type))")
         case DecodingError.dataCorrupted(let context):

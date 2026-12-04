@@ -339,7 +339,8 @@ struct SteamCMAnonymousClient: Sendable {
                             "Anonymous package payload diagnostic: packageID=\(anonymousPackageID), bytes=\(packageBuffer.count), formatHint=\(formatHint), prefixHex=\(prefixHex)."
                         )
                         let membership = try SteamAppInfoParser.anonymousPackageAccess(
-                            from: packageBuffer,
+                            fromPICSBuffer: packageBuffer,
+                            packageID: anonymousPackageID,
                             appID: appID,
                             depotID: appID
                         )

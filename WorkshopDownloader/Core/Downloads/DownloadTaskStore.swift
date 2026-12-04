@@ -4,23 +4,6 @@ enum DownloadTaskFailureKind: String, Codable, Equatable {
     case steamAuthorizationDenied
 }
 
-/// Resolves the execution path from the persisted source before any source-specific lookup.
-enum DownloadTaskSourceRoute: Equatable {
-    case steamAnonymous
-    case unavailable(WorkshopSourceKind)
-}
-
-enum DownloadTaskSourceRouter {
-    static func route(for source: WorkshopSourceKind) -> DownloadTaskSourceRoute {
-        switch source {
-        case .steamAnonymous:
-            return .steamAnonymous
-        case .supplyStation, .importedFile:
-            return .unavailable(source)
-        }
-    }
-}
-
 enum DownloadTaskStatus: String, Codable, CaseIterable {
     case queued
     case running

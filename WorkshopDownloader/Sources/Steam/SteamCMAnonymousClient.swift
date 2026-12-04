@@ -83,7 +83,8 @@ struct SteamCMAnonymousClient: Sendable {
         }
 
         var failures: [String] = []
-        for (index, endpoint) in servers.prefix(maximumCMServers).enumerated() {
+        let candidates = Self.serviceConnectionCandidates(from: servers, maximumPrimary: maximumCMServers)
+        for (index, endpoint) in candidates.enumerated() {
             try Task.checkCancellation()
             do {
                 let response = try await performServiceMethod(
@@ -144,7 +145,8 @@ struct SteamCMAnonymousClient: Sendable {
         }
 
         var failures: [String] = []
-        for (index, endpoint) in servers.prefix(maximumCMServers).enumerated() {
+        let candidates = Self.serviceConnectionCandidates(from: servers, maximumPrimary: maximumCMServers)
+        for (index, endpoint) in candidates.enumerated() {
             try Task.checkCancellation()
             do {
                 let buffer = try await requestPICSAppInfoBuffer(
@@ -637,7 +639,7 @@ struct SteamCMAnonymousClient: Sendable {
             throw SteamCMProtocolError.noCMServers
         }
 
-        let candidates = Array(servers.prefix(maximumCMServers))
+        let candidates = Self.serviceConnectionCandidates(from: servers, maximumPrimary: maximumCMServers)
         diagnosticLog("CM directory returned \(servers.count) WebSocket endpoints; probing \(candidates.count) candidates.")
         var attemptFailures: [String] = []
         for (index, endpoint) in candidates.enumerated() {
@@ -675,6 +677,44 @@ struct SteamCMAnonymousClient: Sendable {
             throw SteamCMProtocolError.cmAttemptsFailed(attemptFailures)
         }
         throw SteamCMProtocolError.noCMServers
+    }
+
+    /// Keeps Steam's directory-provided endpoints first, then retries the same trusted
+    /// hosts on the standard secure WebSocket port. Some CM hosts reject their listed
+    /// regional port from certain networks while accepting WSS on 443.
+    static func serviceConnectionCandidates(
+        from endpoints: [String],
+        maximumPrimary: Int = 5
+    ) -> [String] {
+        let primary = Array(endpoints.prefix(max(0, maximumPrimary)))
+        var candidates = primary
+        var seen = Set(primary.map { $0.lowercased() })
+
+        for endpoint in primary {
+            guard let components = URLComponents(string: "wss://\\(endpoint)/cmsocket/"),
+                  components.scheme == "wss",
+                  let host = components.host,
+                  !host.isEmpty,
+                  components.user == nil,
+                  components.password == nil,
+                  components.query == nil,
+                  components.fragment == nil,
+                  components.path == "/cmsocket/",
+                  components.port != 443 else {
+                continue
+            }
+
+            var secureFallback = components
+            secureFallback.port = 443
+            guard let fallbackURL = secureFallback.url else { continue }
+            let fallback = fallbackURL.absoluteString
+                .replacingOccurrences(of: "wss://", with: "")
+                .replacingOccurrences(of: "/cmsocket/", with: "")
+            if seen.insert(fallback.lowercased()).inserted {
+                candidates.append(fallback)
+            }
+        }
+        return candidates
     }
 
     private func loadCMServers() async throws -> [String] {

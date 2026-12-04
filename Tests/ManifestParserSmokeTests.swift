@@ -19,7 +19,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testDepotDownloadProgressValues") { try testDepotDownloadProgressValues() }
         try runSmokeTest("testDownloadHistoryStore") { try testDownloadHistoryStore() }
         try runSmokeTest("testDownloadTaskStore") { try testDownloadTaskStore() }
-        try runSmokeTest("testDownloadTaskSourceRouting") { try testDownloadTaskSourceRouting() }
+        try await runAsyncSmokeTest("testDownloadTaskExecutorRegistry") { try await testDownloadTaskExecutorRegistry() }
         try runSmokeTest("testDownloadTaskExecutionErrors") { try testDownloadTaskExecutionErrors() }
         try runSmokeTest("testWorkshopLocalizedDescriptionFallback") { try testWorkshopLocalizedDescriptionFallback() }
         try runSmokeTest("testSteamWorkshopItemInputParsing") { try testSteamWorkshopItemInputParsing() }
@@ -100,10 +100,65 @@ enum ManifestParserSmokeTests {
         FileHandle.standardError.write(Data(("SMOKE PASS: " + name + "\n").utf8))
     }
 
-    private static func testDownloadTaskSourceRouting() throws {
-        precondition(DownloadTaskSourceRouter.route(for: .steamAnonymous) == .steamAnonymous)
-        precondition(DownloadTaskSourceRouter.route(for: .supplyStation) == .unavailable(.supplyStation))
-        precondition(DownloadTaskSourceRouter.route(for: .importedFile) == .unavailable(.importedFile))
+    private static func runAsyncSmokeTest(_ name: String, _ body: () async throws -> Void) async throws {
+        FileHandle.standardError.write(Data(("SMOKE START: " + name + "\n").utf8))
+        try await body()
+        FileHandle.standardError.write(Data(("SMOKE PASS: " + name + "\n").utf8))
+    }
+
+    @MainActor
+    private static func testDownloadTaskExecutorRegistry() async throws {
+        let record = DownloadTaskRecord(
+            id: UUID(),
+            queueOrder: 1,
+            source: .supplyStation,
+            sourceItemID: "station-item",
+            title: "Registry test",
+            appID: nil,
+            publishedFileID: nil,
+            method: .other,
+            createdAt: Date(),
+            updatedAt: Date(),
+            status: .queued,
+            attempt: 1,
+            errorMessage: nil
+        )
+
+        do {
+            _ = try await DownloadTaskExecutor().execute(record) { _ in }
+            preconditionFailure("unregistered Supply Station source was accepted")
+        } catch let error as DownloadTaskExecutionError {
+            guard case .sourceUnavailable(.supplyStation) = error else {
+                preconditionFailure("unregistered source produced the wrong error")
+            }
+        }
+
+        let stubResult = DownloadTaskExecutionResult(
+            fileURLs: [],
+            method: .other,
+            statusMessage: "stub handler selected"
+        )
+        let registry = DownloadTaskExecutor(
+            handlers: [StubDownloadTaskSourceHandler(result: stubResult)]
+        )
+        let dispatched = try await registry.execute(record) { _ in }
+        precondition(dispatched.statusMessage == "stub handler selected")
+    }
+
+    @MainActor
+    private struct StubDownloadTaskSourceHandler: DownloadTaskSourceHandler {
+        let result: DownloadTaskExecutionResult
+        var sourceKind: WorkshopSourceKind { .supplyStation }
+
+        func execute(
+            _ record: DownloadTaskRecord,
+            progress: @escaping @MainActor @Sendable (WorkshopDownloadProgress) -> Void
+        ) async throws -> DownloadTaskExecutionResult {
+            guard record.source == sourceKind else {
+                throw DownloadTaskExecutionError.invalidTask
+            }
+            return result
+        }
     }
 
     private static func testDownloadTaskExecutionErrors() throws {

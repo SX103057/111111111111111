@@ -808,13 +808,33 @@ struct ContentView: View {
         for item: SteamWorkshopItemDetails,
         method: DownloadHistoryMethod
     ) {
+        enqueueDownloadTask(
+            source: .steamAnonymous,
+            sourceItemID: item.publishedFileID,
+            title: item.title,
+            appID: item.appID,
+            publishedFileID: item.publishedFileID,
+            method: method
+        )
+    }
+
+    /// Shared queue entry point for Steam, third-party sources, and imported files.
+    /// Source-specific identifiers stay opaque and no temporary download URLs are persisted.
+    private func enqueueDownloadTask(
+        source: WorkshopSourceKind,
+        sourceItemID: String,
+        title: String,
+        appID: String? = nil,
+        publishedFileID: String? = nil,
+        method: DownloadHistoryMethod
+    ) {
         do {
             _ = try taskStore.enqueue(
-                source: .steamAnonymous,
-                sourceItemID: item.publishedFileID,
-                title: item.title,
-                appID: item.appID,
-                publishedFileID: item.publishedFileID,
+                source: source,
+                sourceItemID: sourceItemID,
+                title: title,
+                appID: appID,
+                publishedFileID: publishedFileID,
                 method: method
             )
             downloadTasks = try taskStore.load()

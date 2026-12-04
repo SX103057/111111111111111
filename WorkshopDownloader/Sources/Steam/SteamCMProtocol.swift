@@ -71,6 +71,18 @@ enum SteamCMProtocolError: LocalizedError {
         }
     }
 
+    /// True only for Steam's explicit AccessDenied response to manifest authorization.
+    var isManifestAccessDenied: Bool {
+        guard case .serviceMethodRejected(
+            "ContentServerDirectory.GetManifestRequestCode#1",
+            15,
+            _
+        ) = self else {
+            return false
+        }
+        return true
+    }
+
     /// Explicit CM authorization responses must not fall through to an unauthenticated CDN URL.
     var blocksUnauthenticatedManifestFallback: Bool {
         switch self {

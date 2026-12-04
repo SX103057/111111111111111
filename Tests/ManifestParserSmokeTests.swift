@@ -3,49 +3,50 @@ import Foundation
 @main
 enum ManifestParserSmokeTests {
     static func main() async throws {
-        try testValidManifestAndUnknownFields()
-        try testSteamAES256ECBVector()
-        try testVZstdDecompressionAndAdler32()
-        try testVZstdRejectsCorruptionAndWrongLength()
-        try testVZipDecompressionAndAdler32()
-        try testVZipRejectsCorruptionAndWrongLength()
-        try testRawChunkDecodeAndChecksum()
-        try testEncryptedManifestFilenameDecryption()
-        try testFileAssemblyAndSHA1()
-        try testFileAssemblyRejectsInvalidChunks()
-        try testVerifiedFileWriterAndCollisionProtection()
-        try testTransactionalDepotWriter()
-        try testDiskBackedDepotWriter()
-        try testDepotDownloadProgressValues()
-        try testDownloadHistoryStore()
-        try testDownloadTaskStore()
-        try testWorkshopLocalizedDescriptionFallback()
-        try testSteamWorkshopItemInputParsing()
-        try testSteamAppInfoWorkshopDepotParser()
-        try testSteamPICSRequestAndResponseParsing()
-        try testUnsafePathsAreRejected()
-        try testTruncatedManifestIsRejected()
-        try testCDNManifestCandidateURLs()
-        try testCDNDirectoryResponseDecoding()
-        try testCDNAuthQueryPreserved()
-        try testSteamCMPacketRoundTripAndAnonymousFields()
-        try testSteamDepotKeyRequestPacket()
-        try testManifestAccessDeniedMessage()
-        try testWorkshopBrowseParserLegacyHTML()
-        try testWorkshopBrowseParserValveSSR()
-        try testWorkshopBrowseParserPaginationBoundaries()
-        try testWorkshopDescriptionBBCodeFormatting()
-        try testWorkshopBrowseParserTags()
-        try testWorkshopBrowseSortParameters()
-        try testWorkshopDescriptionHTMLFormatting()
-        try testWorkshopOutputDirectoryName()
-        try testDiagnosticLogRedaction()
+        try runSmokeTest("testValidManifestAndUnknownFields") { try testValidManifestAndUnknownFields() }
+        try runSmokeTest("testSteamAES256ECBVector") { try testSteamAES256ECBVector() }
+        try runSmokeTest("testVZstdDecompressionAndAdler32") { try testVZstdDecompressionAndAdler32() }
+        try runSmokeTest("testVZstdRejectsCorruptionAndWrongLength") { try testVZstdRejectsCorruptionAndWrongLength() }
+        try runSmokeTest("testVZipDecompressionAndAdler32") { try testVZipDecompressionAndAdler32() }
+        try runSmokeTest("testVZipRejectsCorruptionAndWrongLength") { try testVZipRejectsCorruptionAndWrongLength() }
+        try runSmokeTest("testRawChunkDecodeAndChecksum") { try testRawChunkDecodeAndChecksum() }
+        try runSmokeTest("testEncryptedManifestFilenameDecryption") { try testEncryptedManifestFilenameDecryption() }
+        try runSmokeTest("testFileAssemblyAndSHA1") { try testFileAssemblyAndSHA1() }
+        try runSmokeTest("testFileAssemblyRejectsInvalidChunks") { try testFileAssemblyRejectsInvalidChunks() }
+        try runSmokeTest("testVerifiedFileWriterAndCollisionProtection") { try testVerifiedFileWriterAndCollisionProtection() }
+        try runSmokeTest("testTransactionalDepotWriter") { try testTransactionalDepotWriter() }
+        try runSmokeTest("testDiskBackedDepotWriter") { try testDiskBackedDepotWriter() }
+        try runSmokeTest("testDepotDownloadProgressValues") { try testDepotDownloadProgressValues() }
+        try runSmokeTest("testDownloadHistoryStore") { try testDownloadHistoryStore() }
+        try runSmokeTest("testDownloadTaskStore") { try testDownloadTaskStore() }
+        try runSmokeTest("testWorkshopLocalizedDescriptionFallback") { try testWorkshopLocalizedDescriptionFallback() }
+        try runSmokeTest("testSteamWorkshopItemInputParsing") { try testSteamWorkshopItemInputParsing() }
+        try runSmokeTest("testSteamAppInfoWorkshopDepotParser") { try testSteamAppInfoWorkshopDepotParser() }
+        try runSmokeTest("testSteamPICSRequestAndResponseParsing") { try testSteamPICSRequestAndResponseParsing() }
+        try runSmokeTest("testUnsafePathsAreRejected") { try testUnsafePathsAreRejected() }
+        try runSmokeTest("testTruncatedManifestIsRejected") { try testTruncatedManifestIsRejected() }
+        try runSmokeTest("testCDNManifestCandidateURLs") { try testCDNManifestCandidateURLs() }
+        try runSmokeTest("testCDNDirectoryResponseDecoding") { try testCDNDirectoryResponseDecoding() }
+        try runSmokeTest("testCDNAuthQueryPreserved") { try testCDNAuthQueryPreserved() }
+        try runSmokeTest("testSteamCMPacketRoundTripAndAnonymousFields") { try testSteamCMPacketRoundTripAndAnonymousFields() }
+        try runSmokeTest("testSteamDepotKeyRequestPacket") { try testSteamDepotKeyRequestPacket() }
+        try runSmokeTest("testManifestAccessDeniedMessage") { try testManifestAccessDeniedMessage() }
+        try runSmokeTest("testWorkshopBrowseParserLegacyHTML") { try testWorkshopBrowseParserLegacyHTML() }
+        try runSmokeTest("testWorkshopBrowseParserValveSSR") { try testWorkshopBrowseParserValveSSR() }
+        try runSmokeTest("testWorkshopBrowseParserPaginationBoundaries") { try testWorkshopBrowseParserPaginationBoundaries() }
+        try runSmokeTest("testWorkshopDescriptionBBCodeFormatting") { try testWorkshopDescriptionBBCodeFormatting() }
+        try runSmokeTest("testWorkshopBrowseParserTags") { try testWorkshopBrowseParserTags() }
+        try runSmokeTest("testWorkshopBrowseSortParameters") { try testWorkshopBrowseSortParameters() }
+        try runSmokeTest("testWorkshopDescriptionHTMLFormatting") { try testWorkshopDescriptionHTMLFormatting() }
+        try runSmokeTest("testWorkshopOutputDirectoryName") { try testWorkshopOutputDirectoryName() }
+        try runSmokeTest("testDiagnosticLogRedaction") { try testDiagnosticLogRedaction() }
 
-        try testSteamCMRejectsMalformedInput()
-        try testSteamCMMultiExpansion()
-        try testManifestZIPStoredAndDeflated()
-        try testManifestZIPRejectsCorruptCRC()
-        try testManifestZIPRejectsMultipleEntries()
+        try runSmokeTest("testSteamCMRejectsMalformedInput") { try testSteamCMRejectsMalformedInput() }
+        try runSmokeTest("testSteamCMMultiExpansion") { try testSteamCMMultiExpansion() }
+        try runSmokeTest("testManifestZIPStoredAndDeflated") { try testManifestZIPStoredAndDeflated() }
+        try runSmokeTest("testManifestZIPRejectsCorruptCRC") { try testManifestZIPRejectsCorruptCRC() }
+        try runSmokeTest("testManifestZIPRejectsMultipleEntries") { try testManifestZIPRejectsMultipleEntries() }
+
         print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, diagnostic redaction and ZIP: 42 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
@@ -89,6 +90,12 @@ enum ManifestParserSmokeTests {
 
 
 
+
+    private static func runSmokeTest(_ name: String, _ body: () throws -> Void) throws {
+        FileHandle.standardError.write(Data("SMOKE START: \\(name)\\n".utf8))
+        try body()
+        FileHandle.standardError.write(Data("SMOKE PASS: \\(name)\\n".utf8))
+    }
 
     private static func testDiagnosticLogRedaction() throws {
         let cases: [(input: String, secrets: [String])] = [

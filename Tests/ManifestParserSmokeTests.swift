@@ -417,8 +417,9 @@ enum ManifestParserSmokeTests {
             precondition(expected == Int64(payloadSize - 1))
             precondition(actual == Int64(payloadSize))
         }
+        let stagingFilesAfterMismatch = try directDownloadStagingFiles()
         precondition(
-            try directDownloadStagingFiles() == stagingFilesBeforeMismatch,
+            stagingFilesAfterMismatch == stagingFilesBeforeMismatch,
             "DIRECT size mismatch left a staging file behind"
         )
         print("DIRECT DOWNLOAD progress, payload and declared-size verification succeeded: bytes=\(received.count)")

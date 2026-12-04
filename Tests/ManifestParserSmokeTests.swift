@@ -50,6 +50,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testSupplyStationTokenIntegerExpiry") { try testSupplyStationTokenIntegerExpiry() }
         try runSmokeTest("testSupplyStationDownloadSessionPaths") { try testSupplyStationDownloadSessionPaths() }
         try runSmokeTest("testSupplyStationDescriptorRefreshIdentity") { try testSupplyStationDescriptorRefreshIdentity() }
+        try runSmokeTest("testSupplyStationTokenCacheExpiry") { try testSupplyStationTokenCacheExpiry() }
 
         try runSmokeTest("testSteamCMRejectsMalformedInput") { try testSteamCMRejectsMalformedInput() }
         try runSmokeTest("testSteamCMMultiExpansion") { try testSteamCMMultiExpansion() }
@@ -57,7 +58,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testManifestZIPRejectsCorruptCRC") { try testManifestZIPRejectsCorruptCRC() }
         try runSmokeTest("testManifestZIPRejectsMultipleEntries") { try testManifestZIPRejectsMultipleEntries() }
 
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, diagnostic redaction and ZIP: 51 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, diagnostic redaction and ZIP: 52 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -3930,6 +3931,48 @@ enum ManifestParserSmokeTests {
         precondition(SupplyStationDownloadSession.hasSameContentIdentity(original, changedVersion) == false)
         precondition(SupplyStationDownloadSession.hasSameContentIdentity(original, changedKey) == false)
         precondition(SupplyStationDownloadSession.hasSameContentIdentity(original, original))
+    }
+
+
+    private static func testSupplyStationTokenCacheExpiry() throws {
+        let endpoint = try SupplyStationEndpoint(
+            origin: "https://cdn.example.invalid",
+            query: "ticket=descriptor"
+        ).validated()
+        let now = Date(timeIntervalSince1970: 1_796_385_000)
+        let reusable = try SupplyStationToken(
+            origin: endpoint.origin,
+            query: "ticket=cache&expiration_time=1796385600"
+        ).validated(for: endpoint, now: now)
+        let expired = ValidatedSupplyStationToken(
+            origin: endpoint.origin,
+            query: "ticket=old&expiration_time=1796384000",
+            expiresAt: Date(timeIntervalSince1970: 1_796_384_000)
+        )
+        precondition(
+            SupplyStationDownloadSession.query(
+                using: reusable,
+                fallback: endpoint.query,
+                now: now,
+                safetyWindow: 5
+            ) == reusable.query
+        )
+        precondition(
+            SupplyStationDownloadSession.query(
+                using: expired,
+                fallback: endpoint.query,
+                now: now,
+                safetyWindow: 5
+            ) == endpoint.query
+        )
+        precondition(
+            SupplyStationDownloadSession.query(
+                using: nil,
+                fallback: endpoint.query,
+                now: now,
+                safetyWindow: 5
+            ) == endpoint.query
+        )
     }
 
     private static func encodeVarint(_ value: UInt64) -> [UInt8] {

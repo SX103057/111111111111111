@@ -98,14 +98,19 @@ struct SupplyStationDownloadTaskHandler: DownloadTaskSourceHandler {
             let resourceSource = try await session.makeResourceSource()
             try Task.checkCancellation()
             progress(.init(phase: .resolvingWorkshopDepot))
-            fileURLs = try await SteamContentDirectoryClient().downloadAndSaveDepot(
-                appID: appID,
-                depotID: depotID,
-                manifestID: manifestID,
-                to: outputDirectory,
-                resourceSource: resourceSource,
-                progress: progress
-            )
+            do {
+                fileURLs = try await SteamContentDirectoryClient().downloadAndSaveDepot(
+                    appID: appID,
+                    depotID: depotID,
+                    manifestID: manifestID,
+                    to: outputDirectory,
+                    resourceSource: resourceSource,
+                    progress: progress
+                )
+            } catch {
+                try? fileManager.removeItem(at: outputDirectory)
+                throw error
+            }
             completionMessage = "补给站 UGC 下载完成，已保存 \(fileURLs.count) 个文件。目录：Downloads/\(outputDirectoryName)"
 
         }

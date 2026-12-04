@@ -150,6 +150,19 @@ actor SupplyStationDownloadSession {
             && lhs.depotKeyBase64 == rhs.depotKeyBase64
     }
 
+    static func query(
+        using token: ValidatedSupplyStationToken?,
+        fallback: String,
+        now: Date,
+        safetyWindow: TimeInterval
+    ) -> String {
+        guard let token,
+              token.expiresAt.timeIntervalSince(now) > max(0, safetyWindow) else {
+            return fallback
+        }
+        return token.query
+    }
+
     private func fetchBytes(path: String, maximumBytes: Int) async throws -> Data {
         try await fetchBytes(path: path, maximumBytes: maximumBytes, allowDescriptorRefresh: true)
     }
@@ -167,7 +180,16 @@ actor SupplyStationDownloadSession {
         var lastError: Error?
         for endpoint in currentDescriptor.endpoints {
             let host = Self.host(for: endpoint.origin)
-            let query = cachedTokens[host]?.query ?? endpoint.query
+            let cachedToken = cachedTokens[host]
+            let query = Self.query(
+                using: cachedToken,
+                fallback: endpoint.query,
+                now: Date(),
+                safetyWindow: refreshSafetyWindow
+            )
+            if cachedToken != nil && query == endpoint.query {
+                cachedTokens.removeValue(forKey: host)
+            }
             do {
                 let result = try await requestBytes(endpoint: endpoint,path:path,query:query,maximumBytes:maximumBytes)
                 if (200..<300).contains(result.status) { return result.data }

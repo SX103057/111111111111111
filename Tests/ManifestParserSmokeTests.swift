@@ -92,9 +92,9 @@ enum ManifestParserSmokeTests {
 
 
     private static func runSmokeTest(_ name: String, _ body: () throws -> Void) throws {
-        FileHandle.standardError.write(Data("SMOKE START: \\(name)\\n".utf8))
+        FileHandle.standardError.write(Data(("SMOKE START: " + name + "\n").utf8))
         try body()
-        FileHandle.standardError.write(Data("SMOKE PASS: \\(name)\\n".utf8))
+        FileHandle.standardError.write(Data(("SMOKE PASS: " + name + "\n").utf8))
     }
 
     private static func testDiagnosticLogRedaction() throws {

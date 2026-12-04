@@ -142,6 +142,9 @@ enum ManifestParserSmokeTests {
         if CommandLine.arguments.contains("--live-supply-station-catalog-probe") {
             await runLiveSupplyStationCatalogProbe()
         }
+        if CommandLine.arguments.contains("--live-supply-station-descriptor-probe") {
+            await runLiveSupplyStationDescriptorProbe()
+        }
         if let value = argumentValue(after: "--bounded-response-probe"),
            let url = URL(string: value) {
             try await runBoundedResponseProbe(url)
@@ -4527,6 +4530,36 @@ enum ManifestParserSmokeTests {
             }
         } catch {
             print("LIVE SUPPLY STATION catalog probe failed: \(error.localizedDescription)")
+        }
+    }
+
+    private static func runLiveSupplyStationDescriptorProbe() async {
+        let client = SupplyStationAPIClient()
+        do {
+            let page = try await client.fetchCatalog(
+                appID: 2868840,
+                page: 1,
+                pageSize: 30,
+                sort: .popular
+            )
+            guard let item = page.items.first else {
+                print("LIVE SUPPLY STATION descriptor probe: no catalog item available.")
+                return
+            }
+            do {
+                let descriptor = try await client.fetchDescriptor(
+                    appID: 2868840,
+                    publishedFileID: item.publishedFileID
+                )
+                let mode = descriptor.mode == .direct ? "DIRECT" : "UGC"
+                print(
+                    "LIVE SUPPLY STATION descriptor: appID=2868840, itemIdentityMatched=true, mode=\(mode), fileSizePresent=\(descriptor.source.fileSizeBytes != nil), directURLPresent=\(descriptor.directURL != nil), manifestPresent=\(descriptor.manifestID != nil), depotPresent=\(descriptor.depotID != nil), endpointCount=\(descriptor.endpoints.count)."
+                )
+            } catch {
+                print("LIVE SUPPLY STATION descriptor probe unavailable for public catalog sample: \(error.localizedDescription)")
+            }
+        } catch {
+            print("LIVE SUPPLY STATION descriptor probe catalog lookup failed: \(error.localizedDescription)")
         }
     }
 

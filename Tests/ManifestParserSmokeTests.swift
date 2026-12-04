@@ -29,6 +29,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testCDNDirectoryResponseDecoding") { try testCDNDirectoryResponseDecoding() }
         try runSmokeTest("testCDNAuthQueryPreserved") { try testCDNAuthQueryPreserved() }
         try runSmokeTest("testSteamCMPacketRoundTripAndAnonymousFields") { try testSteamCMPacketRoundTripAndAnonymousFields() }
+        try runSmokeTest("testSteamCMServiceConnectionCandidates") { try testSteamCMServiceConnectionCandidates() }
         try runSmokeTest("testSteamDepotKeyRequestPacket") { try testSteamDepotKeyRequestPacket() }
         try runSmokeTest("testManifestAccessDeniedMessage") { try testManifestAccessDeniedMessage() }
         try runSmokeTest("testWorkshopBrowseParserLegacyHTML") { try testWorkshopBrowseParserLegacyHTML() }
@@ -2946,6 +2947,36 @@ enum ManifestParserSmokeTests {
             URLComponents(url: urls[0], resolvingAgainstBaseURL: false)?.percentEncodedQuery
                 == "token=sample%2Fvalue&expires=123"
         )
+    }
+
+    private static func testSteamCMServiceConnectionCandidates() throws {
+        let candidates = SteamCMAnonymousClient.serviceConnectionCandidates(
+            from: [
+                "cmp2-tyo3.steamserver.net:27020",
+                "cmp1-hkg1.steamserver.net:443",
+                "cmp3-hkg1.steamserver.net:27025"
+            ],
+            maximumPrimary: 3
+        )
+        precondition(candidates == [
+            "cmp2-tyo3.steamserver.net:27020",
+            "cmp1-hkg1.steamserver.net:443",
+            "cmp3-hkg1.steamserver.net:27025",
+            "cmp2-tyo3.steamserver.net:443",
+            "cmp3-hkg1.steamserver.net:443"
+        ])
+
+        let limited = SteamCMAnonymousClient.serviceConnectionCandidates(
+            from: [
+                "cmp2-tyo3.steamserver.net:27020",
+                "cmp1-hkg1.steamserver.net:27025"
+            ],
+            maximumPrimary: 1
+        )
+        precondition(limited == [
+            "cmp2-tyo3.steamserver.net:27020",
+            "cmp2-tyo3.steamserver.net:443"
+        ])
     }
 
     private static func testSteamCMPacketRoundTripAndAnonymousFields() throws {

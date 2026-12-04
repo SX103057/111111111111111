@@ -29,10 +29,21 @@ enum DownloadTaskExecutionError: LocalizedError {
     }
 }
 
-/// Owns source-specific resolution, transfer, and completed-history persistence.
-/// The UI supplies only a progress callback and consumes the resulting file URLs.
+/// A source handler owns resolving, transferring, and recording a task for one source.
 @MainActor
-struct DownloadTaskExecutor {
+protocol DownloadTaskSourceHandler {
+    var sourceKind: WorkshopSourceKind { get }
+
+    func execute(
+        _ record: DownloadTaskRecord,
+        progress: @escaping @MainActor @Sendable (WorkshopDownloadProgress) -> Void
+    ) async throws -> DownloadTaskExecutionResult
+}
+
+/// Executes Steam anonymous tasks. It never accepts records from another source.
+@MainActor
+struct SteamAnonymousDownloadTaskHandler: DownloadTaskSourceHandler {
+    var sourceKind: WorkshopSourceKind { .steamAnonymous }
     private let steamClient: SteamWorkshopClient
     private let downloadManager: DownloadManager
     private let historyStore: DownloadHistoryStore
@@ -54,19 +65,11 @@ struct DownloadTaskExecutor {
         _ record: DownloadTaskRecord,
         progress: @escaping @MainActor @Sendable (WorkshopDownloadProgress) -> Void
     ) async throws -> DownloadTaskExecutionResult {
-        let appID: String
-        let publishedFileID: String
-        switch DownloadTaskSourceRouter.route(for: record.source) {
-        case .steamAnonymous:
-            guard let storedAppID = record.appID,
-                  let storedPublishedFileID = record.publishedFileID,
-                  record.sourceItemID == storedPublishedFileID else {
-                throw DownloadTaskExecutionError.invalidTask
-            }
-            appID = storedAppID
-            publishedFileID = storedPublishedFileID
-        case .unavailable(let source):
-            throw DownloadTaskExecutionError.sourceUnavailable(source)
+        guard record.source == sourceKind,
+              let appID = record.appID,
+              let publishedFileID = record.publishedFileID,
+              record.sourceItemID == publishedFileID else {
+            throw DownloadTaskExecutionError.invalidTask
         }
 
         progress(.init(phase: .resolvingItemDetails))
@@ -203,5 +206,30 @@ struct DownloadTaskExecutor {
         } catch {
             return error.localizedDescription
         }
+    }
+}
+
+/// Dispatches persisted tasks to the first registered handler for their source kind.
+/// Unregistered sources fail explicitly and are never sent to the Steam handler.
+@MainActor
+struct DownloadTaskExecutor {
+    private let handlers: [WorkshopSourceKind: any DownloadTaskSourceHandler]
+
+    init(handlers: [any DownloadTaskSourceHandler] = [SteamAnonymousDownloadTaskHandler()]) {
+        var registered: [WorkshopSourceKind: any DownloadTaskSourceHandler] = [:]
+        for handler in handlers where registered[handler.sourceKind] == nil {
+            registered[handler.sourceKind] = handler
+        }
+        self.handlers = registered
+    }
+
+    func execute(
+        _ record: DownloadTaskRecord,
+        progress: @escaping @MainActor @Sendable (WorkshopDownloadProgress) -> Void
+    ) async throws -> DownloadTaskExecutionResult {
+        guard let handler = handlers[record.source] else {
+            throw DownloadTaskExecutionError.sourceUnavailable(record.source)
+        }
+        return try await handler.execute(record, progress: progress)
     }
 }

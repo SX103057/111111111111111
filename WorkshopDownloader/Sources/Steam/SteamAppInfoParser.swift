@@ -34,6 +34,7 @@ enum SteamAppInfoParser {
     private enum Node {
         case scalar(String)
         case object([String: Node])
+        case opaque
     }
 
     private enum Token {
@@ -226,8 +227,13 @@ enum SteamAppInfoParser {
                 case 3:
                     let bits = try readUInt32()
                     values[normalizedKey] = .scalar(String(Float(bitPattern: bits)))
+                case 5:
+                    values[normalizedKey] = .scalar(try readWideString())
                 case 7:
                     values[normalizedKey] = .scalar(String(try readUInt64()))
+                case 9:
+                    try skipBinaryBlob()
+                    values[normalizedKey] = .opaque
                 case 10:
                     values[normalizedKey] = .scalar(String(Int64(bitPattern: try readUInt64())))
                 default:
@@ -255,6 +261,44 @@ enum SteamAppInfoParser {
                 throw SteamAppInfoParserError.invalidUTF8
             }
             return string
+        }
+
+        private mutating func readWideString() throws -> String {
+            // Steam KV1 stores a UTF-16LE code-unit count that includes the
+            // trailing NUL. Keep the byte and decoded-string lengths bounded.
+            let codeUnitCount = Int(try readInt32())
+            guard codeUnitCount >= 0,
+                  codeUnitCount <= maximumTokenLength / 2 + 1 else {
+                throw SteamAppInfoParserError.malformedKeyValues
+            }
+            let (byteCount, overflow) = codeUnitCount.multipliedReportingOverflow(by: 2)
+            guard !overflow, offset <= bytes.count, byteCount <= bytes.count - offset else {
+                throw SteamAppInfoParserError.malformedKeyValues
+            }
+            let encoded = Data(bytes[offset..<(offset + byteCount)])
+            offset += byteCount
+            guard let decoded = String(data: encoded, encoding: .utf16LittleEndian) else {
+                throw SteamAppInfoParserError.malformedKeyValues
+            }
+            let value: String
+            if let terminator = decoded.firstIndex(of: "\0") {
+                value = String(decoded[..<terminator])
+            } else {
+                value = decoded
+            }
+            guard value.utf8.count <= maximumTokenLength else {
+                throw SteamAppInfoParserError.malformedKeyValues
+            }
+            return value
+        }
+
+        private mutating func skipBinaryBlob() throws {
+            // BinaryBlob is a UInt32 byte length followed by uninterpreted data.
+            let length = Int(try readUInt32())
+            guard offset <= bytes.count, length <= bytes.count - offset else {
+                throw SteamAppInfoParserError.malformedKeyValues
+            }
+            offset += length
         }
 
         private mutating func readInt32() throws -> Int32 {

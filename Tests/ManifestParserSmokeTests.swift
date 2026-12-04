@@ -818,6 +818,22 @@ enum ManifestParserSmokeTests {
             data.append(contentsOf: value.utf8)
             data.append(0)
         }
+        func appendBinaryWideString(_ key: String, _ value: String, to data: inout Data) {
+            data.append(5)
+            appendBinaryKey(key, to: &data)
+            let codeUnits = Array(value.utf16) + [0]
+            appendUInt32LE(UInt32(codeUnits.count), to: &data)
+            for codeUnit in codeUnits {
+                var littleEndian = codeUnit.littleEndian
+                withUnsafeBytes(of: &littleEndian) { data.append(contentsOf: $0) }
+            }
+        }
+        func appendBinaryBlob(_ key: String, _ value: [UInt8], to data: inout Data) {
+            data.append(9)
+            appendBinaryKey(key, to: &data)
+            appendUInt32LE(UInt32(value.count), to: &data)
+            data.append(contentsOf: value)
+        }
         func appendBinaryObjectStart(_ key: String, to data: inout Data) {
             data.append(0)
             appendBinaryKey(key, to: &data)
@@ -909,6 +925,9 @@ enum ManifestParserSmokeTests {
         appendBinaryInt32("0", 646570, to: &binaryPackageInfo)
         appendBinaryInt32("1", 2868840, to: &binaryPackageInfo)
         appendBinaryObjectEnd(to: &binaryPackageInfo)
+        // Unrelated but valid KV1 node types must not invalidate package IDs.
+        appendBinaryWideString("diagnostic_name", "Anonymous package", to: &binaryPackageInfo)
+        appendBinaryBlob("opaque_metadata", [0x00, 0xFF, 0x10, 0x80], to: &binaryPackageInfo)
         appendBinaryObjectEnd(to: &binaryPackageInfo)
         let binaryPackageAccess = try SteamAppInfoParser.anonymousPackageAccess(
             from: binaryPackageInfo,
@@ -919,6 +938,23 @@ enum ManifestParserSmokeTests {
         precondition(binaryPackageAccess.containsDepotID)
         precondition(binaryPackageAccess.appIDCount == 2)
         precondition(binaryPackageAccess.depotIDCount == 2)
+
+        var truncatedBlob = Data()
+        truncatedBlob.append(9)
+        appendBinaryKey("payload", to: &truncatedBlob)
+        appendUInt32LE(4, to: &truncatedBlob)
+        truncatedBlob.append(contentsOf: [0xAA, 0xBB])
+        truncatedBlob.append(8)
+        do {
+            _ = try SteamAppInfoParser.anonymousPackageAccess(
+                from: truncatedBlob,
+                appID: 2868840,
+                depotID: 2868840
+            )
+            preconditionFailure("truncated binary blobs must be rejected")
+        } catch SteamAppInfoParserError.malformedKeyValues {
+            // Expected.
+        }
 
         let malformedFreeToDownload = """
         "appinfo" { "common" { "FreeToDownload" "sometimes" } }

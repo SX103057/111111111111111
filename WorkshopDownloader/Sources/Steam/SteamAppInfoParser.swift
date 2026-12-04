@@ -157,16 +157,33 @@ enum SteamAppInfoParser {
             return try parser.parse()
         }
 
-        let first = buffer.first { byte in
+        let firstNonWhitespace = buffer.first { byte in
             byte != 0x20 && byte != 0x09 && byte != 0x0A && byte != 0x0D
         }
         // Text KeyValues normally starts with a quote, a comment, or an
         // unquoted UTF-8 key. Bare binary KeyValues starts with a defined type
-        // byte. Treat unknown leading bytes as text so invalid UTF-8 is reported
-        // as invalidUTF8 instead of being misclassified as a binary node.
+        // byte. Types 9 (BinaryBlob) and 10 (Int64) overlap ASCII TAB/LF, so
+        // validate their following NUL-terminated key before treating them as
+        // binary; otherwise leading text whitespace must remain text.
         let binaryTypeBytes: Set<UInt8> = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
-        let startsWithText = first == 0x22 || first == 0x2F
-        let startsWithKnownBinaryType = first.map(binaryTypeBytes.contains) ?? false
+        let firstByte = buffer.first
+        let isWhitespaceBinaryType = firstByte == 0x09 || firstByte == 0x0A
+        let hasBinaryLikeKeyAfterWhitespaceType: Bool
+        if isWhitespaceBinaryType {
+            let keyBytes = buffer.dropFirst().prefix { $0 != 0 }
+            let keyIsPlain = !keyBytes.isEmpty
+                && keyBytes.count <= maximumTokenLength
+                && keyBytes.allSatisfy { byte in
+                    byte >= 0x21 && byte != 0x22 && byte != 0x2F && byte != 0x7B && byte != 0x7D
+                }
+            hasBinaryLikeKeyAfterWhitespaceType = keyIsPlain
+                && String(data: Data(keyBytes), encoding: .utf8) != nil
+        } else {
+            hasBinaryLikeKeyAfterWhitespaceType = false
+        }
+        let startsWithText = firstNonWhitespace == 0x22 || firstNonWhitespace == 0x2F
+        let startsWithKnownBinaryType = firstByte.map(binaryTypeBytes.contains) == true
+            && (!isWhitespaceBinaryType || hasBinaryLikeKeyAfterWhitespaceType)
         if startsWithText || !startsWithKnownBinaryType {
             var payload = buffer
             if payload.last == 0 { payload.removeLast() }

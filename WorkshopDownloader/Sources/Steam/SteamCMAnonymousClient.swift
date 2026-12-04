@@ -306,39 +306,46 @@ struct SteamCMAnonymousClient: Sendable {
             guard let buffer = result.appInfoBuffer, !buffer.isEmpty else {
                 throw SteamCMProtocolError.picsAppInfoUnavailable(appID)
             }
-            // Limit the anonymous-package comparison to the two known control apps.
+            // This package lookup is diagnostic only; it must not block public AppInfo.
             if appID == 646570 || appID == 2868840 {
-                // Read anonymous-license package metadata for diagnostics only.
                 let anonymousPackageID: UInt32 = 17906
-                nextJobID += 1
-                diagnosticLog("PICS candidate \(candidateNumber): requesting anonymous package metadata packageID=\(anonymousPackageID).")
-                let packageBodies = try await sendPICSPackageInfoRequest(
-                    packageID: anonymousPackageID,
-                    jobID: nextJobID,
-                    socket: socket,
-                    sessionContext: sessionContext
-                )
-                let packageResult = try SteamPICSPayloadParser.packageInfo(
-                    responseBodies: packageBodies,
-                    requestedPackageID: anonymousPackageID
-                )
-                if let packageBuffer = packageResult.packageInfoBuffer,
-                   !packageResult.missingToken,
-                   !packageResult.unknownPackageID {
-                    let membership = try SteamAppInfoParser.anonymousPackageAccess(
-                        from: packageBuffer,
-                        appID: appID,
-                        depotID: appID
+                do {
+                    nextJobID += 1
+                    diagnosticLog("PICS candidate \(candidateNumber): requesting anonymous package metadata packageID=\(anonymousPackageID).")
+                    let packageBodies = try await sendPICSPackageInfoRequest(
+                        packageID: anonymousPackageID,
+                        jobID: nextJobID,
+                        socket: socket,
+                        sessionContext: sessionContext
                     )
-                    diagnosticLog(
-                        "Anonymous package metadata: packageID=\(anonymousPackageID), appID=\(appID), containsAppID=\(membership.containsAppID), containsDepotID=\(membership.containsDepotID), appIDCount=\(membership.appIDCount), depotIDCount=\(membership.depotIDCount)."
+                    let packageResult = try SteamPICSPayloadParser.packageInfo(
+                        responseBodies: packageBodies,
+                        requestedPackageID: anonymousPackageID
                     )
-                } else {
+                    if let packageBuffer = packageResult.packageInfoBuffer,
+                       !packageResult.missingToken,
+                       !packageResult.unknownPackageID {
+                        let membership = try SteamAppInfoParser.anonymousPackageAccess(
+                            from: packageBuffer,
+                            appID: appID,
+                            depotID: appID
+                        )
+                        diagnosticLog(
+                            "Anonymous package metadata: packageID=\(anonymousPackageID), appID=\(appID), containsAppID=\(membership.containsAppID), containsDepotID=\(membership.containsDepotID), appIDCount=\(membership.appIDCount), depotIDCount=\(membership.depotIDCount)."
+                        )
+                    } else {
+                        diagnosticLog(
+                            "Anonymous package metadata unavailable: packageID=\(anonymousPackageID), missingToken=\(packageResult.missingToken), unknownPackageID=\(packageResult.unknownPackageID), bufferPresent=\(packageResult.packageInfoBuffer != nil)."
+                        )
+                    }
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    if Task.isCancelled { throw CancellationError() }
                     diagnosticLog(
-                        "Anonymous package metadata unavailable: packageID=\(anonymousPackageID), missingToken=\(packageResult.missingToken), unknownPackageID=\(packageResult.unknownPackageID), bufferPresent=\(packageResult.packageInfoBuffer != nil)."
+                        "Anonymous package metadata diagnostic unavailable: packageID=\(anonymousPackageID), appID=\(appID), error=\(SteamDiagnosticLog.describe(error))."
                     )
                 }
-    
             }
             try Task.checkCancellation()
             return buffer

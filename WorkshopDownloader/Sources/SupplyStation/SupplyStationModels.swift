@@ -156,9 +156,10 @@ struct SupplyStationDescriptor: Decodable, Equatable {
 
 struct SupplyStationEndpoint: Decodable, Equatable {
     let origin: String
-    let query: String
+    let query: String?
 
     func validated() throws -> ValidatedSupplyStationEndpoint {
+        let rawQueryValue = query ?? ""
         guard let components = URLComponents(string: origin),
               components.scheme?.lowercased() == "https",
               let host = components.host,
@@ -169,13 +170,13 @@ struct SupplyStationEndpoint: Decodable, Equatable {
               components.percentEncodedPath.isEmpty || components.percentEncodedPath == "/",
               components.query == nil,
               components.fragment == nil,
-              !query.contains("\r"),
-              !query.contains("\n"),
-              !query.contains("#") else {
+              !rawQueryValue.contains("\r"),
+              !rawQueryValue.contains("\n"),
+              !rawQueryValue.contains("#") else {
             throw SupplyStationDescriptorError.invalidEndpoint
         }
 
-        let rawQuery = query.hasPrefix("?") ? String(query.dropFirst()) : query
+        let rawQuery = rawQueryValue.hasPrefix("?") ? String(rawQueryValue.dropFirst()) : rawQueryValue
         let queryComponents = URLComponents(string: "https://query.invalid/?\(rawQuery)")
         guard queryComponents != nil,
               queryComponents?.fragment == nil,

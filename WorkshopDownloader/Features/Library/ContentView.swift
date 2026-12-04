@@ -27,7 +27,7 @@ struct ContentView: View {
     @State private var didRestoreTaskState = false
 
     private let steamClient = SteamWorkshopClient()
-    private let downloadManager = DownloadManager()
+    private let taskExecutor = DownloadTaskExecutor()
     private let historyStore = DownloadHistoryStore()
     private let taskStore = DownloadTaskStore()
 
@@ -761,40 +761,20 @@ struct ContentView: View {
             downloadTasks = try taskStore.load()
             taskStoreError = nil
 
-            let appID: String
-            let publishedFileID: String
-            switch DownloadTaskSourceRouter.route(for: record.source) {
-            case .steamAnonymous:
-                guard let storedAppID = record.appID,
-                      let storedPublishedFileID = record.publishedFileID else {
-                    throw DownloadRetryError.invalidTask
-                }
-                appID = storedAppID
-                publishedFileID = storedPublishedFileID
-            case .unavailable(let source):
-                throw DownloadRetryError.sourceUnavailable(source)
+            let result = try await taskExecutor.execute(record) { value in
+                downloadProgress = value
             }
-
-            let item = try await steamClient.fetchDetails(
-                appID: appID,
-                publishedFileID: publishedFileID
-            )
             try Task.checkCancellation()
 
-            switch record.method {
-            case .directFile:
-                guard item.fileURL != nil else {
-                    throw DownloadRetryError.directFileUnavailable
-                }
-                await downloadItem(item, taskID: record.id)
-            case .steamPipe:
-                guard item.manifestID != nil, item.consumerAppID != nil else {
-                    throw DownloadRetryError.steamPipeUnavailable
-                }
-                await downloadWorkshopDepot(item, taskID: record.id)
-            case .other:
-                throw DownloadRetryError.unsupportedMethod
+            if result.method == .directFile {
+                downloadedURL = result.fileURLs.first
+                downloadedDepotURLs = []
+            } else {
+                downloadedURL = nil
+                downloadedDepotURLs = result.fileURLs
             }
+            updateDownloadTask(record.id, status: .completed)
+            statusMessage = result.statusMessage
         } catch {
             let wasCancelled = Task.isCancelled
                 || error is CancellationError
@@ -803,8 +783,19 @@ struct ContentView: View {
                 updateDownloadTask(record.id, status: .cancelled)
                 statusMessage = "当前任务已取消；后续排队任务将继续。"
             } else {
-                updateDownloadTask(record.id, status: .failed, errorMessage: error.localizedDescription)
-                statusMessage = "任务失败：\(error.localizedDescription)"
+                let failureKind: DownloadTaskFailureKind? =
+                    (error as? SteamCMProtocolError)?.isManifestAccessDenied == true
+                    ? .steamAuthorizationDenied
+                    : nil
+                updateDownloadTask(
+                    record.id,
+                    status: .failed,
+                    errorMessage: error.localizedDescription,
+                    failureKind: failureKind
+                )
+                statusMessage = record.source == .steamAnonymous && record.method == .steamPipe
+                    ? "SteamPipe 下载失败：\\(error.localizedDescription)"
+                    : "任务失败：\\(error.localizedDescription)"
             }
             downloadProgress = nil
         }
@@ -863,40 +854,7 @@ struct ContentView: View {
         }
     }
 
-    private func recordCompletedDownload(
-        source: WorkshopSourceKind,
-        sourceItemID: String,
-        title: String,
-        appID: String?,
-        publishedFileID: String?,
-        method: DownloadHistoryMethod,
-        fileURLs: [URL]
-    ) -> String? {
-        do {
-            let documentsDirectory = try FileManager.default.url(
-                for: .documentDirectory,
-                in: .userDomainMask,
-                appropriateFor: nil,
-                create: true
-            )
-            downloadHistory = try historyStore.record(
-                source: source,
-                sourceItemID: sourceItemID,
-                title: title,
-                appID: appID,
-                publishedFileID: publishedFileID,
-                method: method,
-                fileURLs: fileURLs,
-                documentsDirectory: documentsDirectory
-            )
-            historyLoadError = nil
-            return nil
-        } catch {
-            return error.localizedDescription
-        }
-    }
-
-    private func deleteDownloadHistory(_ entry: DownloadHistoryEntry) {
+        private func deleteDownloadHistory(_ entry: DownloadHistoryEntry) {
         guard let documentsDirectory = try? FileManager.default.url(
             for: .documentDirectory,
             in: .userDomainMask,
@@ -1017,202 +975,13 @@ struct ContentView: View {
     }
 
     @MainActor
-    private func downloadWorkshopDepot(
-        _ item: SteamWorkshopItemDetails,
-        taskID: UUID
-    ) async {
-        guard let consumerAppID = item.consumerAppID,
-              let manifestID = item.manifestID else {
-            updateDownloadTask(taskID, status: .failed, errorMessage: "Steam 返回的 UGC 标识不完整。")
-            statusMessage = "Steam 返回的 UGC 标识不完整，无法开始下载。"
-            return
-        }
-
-        let requestedAppID = UInt32(item.appID)
-        let appIDMatchesConsumer = requestedAppID != nil && requestedAppID == consumerAppID
-        SteamDiagnosticLog.shared.append(
-            "SteamPipe task: starting PublishedFileID=\(item.publishedFileID), requestedAppID=\(item.appID), consumerAppID=\(consumerAppID), appIDMatchesConsumer=\(appIDMatchesConsumer), manifestID=\(manifestID)."
-        )
-        downloadProgress = WorkshopDownloadProgress(phase: .resolvingWorkshopDepot)
-        downloadedURL = nil
-        downloadedDepotURLs = []
-        do {
-            SteamDiagnosticLog.shared.append("SteamPipe task: resolving Workshop depot through public AppInfo.")
-            let resolvedWorkshopDepotID = try await SteamCMAnonymousClient()
-                .requestWorkshopDepotID(appID: consumerAppID)
-            let workshopDepotID = resolvedWorkshopDepotID ?? consumerAppID
-            SteamDiagnosticLog.shared.append(
-                "SteamPipe UGC request mapping: requestedAppID=\(item.appID), consumerAppID=\(consumerAppID), resolvedWorkshopDepotID=\(resolvedWorkshopDepotID.map(String.init) ?? "fallback"), effectiveDepotID=\(workshopDepotID), manifestID=\(manifestID), appIDMatchesConsumer=\(appIDMatchesConsumer), depotMatchesConsumer=\(workshopDepotID == consumerAppID)."
-            )
-            if let resolvedWorkshopDepotID {
-                statusMessage = "Steam AppInfo 已确认 Workshop depot ID：\(resolvedWorkshopDepotID)。"
-            } else {
-                statusMessage = "Steam AppInfo 未设置 workshopdepot，使用 consumer_app_id 作为 depot ID。"
-            }
-
-            let documentsDirectory = try FileManager.default.url(
-                for: .documentDirectory,
-                in: .userDomainMask,
-                appropriateFor: nil,
-                create: true
-            )
-            let downloadsDirectory = documentsDirectory.appendingPathComponent("Downloads", isDirectory: true)
-            try FileManager.default.createDirectory(
-                at: downloadsDirectory,
-                withIntermediateDirectories: true
-            )
-
-            let outputDirectoryName = WorkshopOutputDirectoryName.make(
-                title: item.title,
-                publishedFileID: item.publishedFileID
-            )
-            var itemDirectory = downloadsDirectory.appendingPathComponent(
-                outputDirectoryName,
-                isDirectory: true
-            )
-            if FileManager.default.fileExists(atPath: itemDirectory.path) {
-                itemDirectory = downloadsDirectory.appendingPathComponent(
-                    "\(outputDirectoryName)-\(UUID().uuidString)",
-                    isDirectory: true
-                )
-            }
-
-            let urls = try await SteamContentDirectoryClient().downloadAndSaveDepot(
-                appID: consumerAppID,
-                depotID: workshopDepotID,
-                manifestID: manifestID,
-                to: itemDirectory,
-                progress: { value in
-                    downloadProgress = value
-                }
-            )
-            downloadedDepotURLs = urls
-            if let warning = recordCompletedDownload(
-                source: .steamAnonymous,
-                sourceItemID: item.publishedFileID,
-                title: item.title,
-                appID: item.appID,
-                publishedFileID: item.publishedFileID,
-                method: .steamPipe,
-                fileURLs: urls
-            ) {
-                statusMessage = "SteamPipe 下载完成，但历史记录保存失败：\(warning)"
-            } else {
-                statusMessage = "SteamPipe 下载完成，已保存 \(urls.count) 个文件。目录：Downloads/\(itemDirectory.lastPathComponent)"
-            }
-            updateDownloadTask(taskID, status: .completed)
-        } catch {
-            SteamDiagnosticLog.shared.append("SteamPipe task: failed: \(SteamDiagnosticLog.describe(error)).")
-            let wasCancelled = Task.isCancelled
-                || error is CancellationError
-                || (error as? URLError)?.code == .cancelled
-            if wasCancelled {
-                updateDownloadTask(taskID, status: .cancelled)
-                downloadProgress = nil
-                statusMessage = "当前任务已取消；后续排队任务将继续。"
-            } else {
-                let failureKind: DownloadTaskFailureKind? = (error as? SteamCMProtocolError)?.isManifestAccessDenied == true
-                    ? .steamAuthorizationDenied
-                    : nil
-                updateDownloadTask(
-                    taskID,
-                    status: .failed,
-                    errorMessage: error.localizedDescription,
-                    failureKind: failureKind
-                )
-                downloadProgress = nil
-                statusMessage = "SteamPipe 下载失败：\(error.localizedDescription)"
-            }
-        }
-    }
-
-    @MainActor
+        @MainActor
     private func startDirectDownload(_ item: SteamWorkshopItemDetails) {
         enqueueDownloadTask(for: item, method: .directFile)
     }
 
     @MainActor
-    private func downloadItem(
-        _ item: SteamWorkshopItemDetails,
-        taskID: UUID
-    ) async {
-        guard let remoteURL = item.fileURL else {
-            updateDownloadTask(taskID, status: .failed, errorMessage: "Steam 未返回可用的直接下载地址。")
-            downloadProgress = nil
-            statusMessage = "Steam 未返回可用的直接下载地址。"
-            return
-        }
-
-        downloadProgress = WorkshopDownloadProgress(phase: .downloadingDirectFile)
-        downloadedURL = nil
-        downloadedDepotURLs = []
-        do {
-            let outputDirectoryName = WorkshopOutputDirectoryName.make(
-                title: item.title,
-                publishedFileID: item.publishedFileID
-            )
-            let savedURL = try await downloadManager.download(
-                from: remoteURL,
-                suggestedFileName: item.fileName,
-                outputDirectoryName: outputDirectoryName,
-                progress: { value in
-                    downloadProgress = value
-                }
-            )
-            downloadedURL = savedURL
-            if let warning = recordCompletedDownload(
-                source: .steamAnonymous,
-                sourceItemID: item.publishedFileID,
-                title: item.title,
-                appID: item.appID,
-                publishedFileID: item.publishedFileID,
-                method: .directFile,
-                fileURLs: [savedURL]
-            ) {
-                statusMessage = "下载完成，但历史记录保存失败：\(warning)"
-            } else {
-                statusMessage = "下载完成，文件已保存到 Documents/Downloads/\(outputDirectoryName)/。"
-            }
-            updateDownloadTask(taskID, status: .completed)
-        } catch {
-            SteamDiagnosticLog.shared.append("Direct download task: failed: \(SteamDiagnosticLog.describe(error)).")
-            let wasCancelled = Task.isCancelled
-                || error is CancellationError
-                || (error as? URLError)?.code == .cancelled
-            if wasCancelled {
-                updateDownloadTask(taskID, status: .cancelled)
-                downloadProgress = nil
-                statusMessage = "当前任务已取消；后续排队任务将继续。"
-            } else {
-                updateDownloadTask(taskID, status: .failed, errorMessage: error.localizedDescription)
-                downloadProgress = nil
-                statusMessage = "下载失败：\(error.localizedDescription)"
-            }
-        }
-    }
-}
-
-private enum DownloadRetryError: LocalizedError {
-    case invalidTask
-    case directFileUnavailable
-    case steamPipeUnavailable
-    case unsupportedMethod
-    case sourceUnavailable(WorkshopSourceKind)
-
-    var errorDescription: String? {
-        switch self {
-        case .invalidTask:
-            return "任务缺少可重新查询的 Steam 条目标识。"
-        case .directFileUnavailable:
-            return "Steam 当前未返回可用的直链文件。"
-        case .steamPipeUnavailable:
-            return "Steam 当前未返回可用的 UGC 清单信息。"
-        case .unsupportedMethod:
-            return "该任务类型暂不支持自动重试。"
-        case .sourceUnavailable(let source):
-            return "\(source.displayName) 数据源尚未接入下载执行器；任务未发送给 Steam。"
-        }
-    }
+    
 }
 
 private struct ContentPlaceholder: View {

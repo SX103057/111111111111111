@@ -21,7 +21,9 @@ enum ManifestParserSmokeTests {
         try testDownloadTaskStore()
         try testWorkshopLocalizedDescriptionFallback()
         try testSteamWorkshopItemInputParsing()
+        print("DEBUG smoke: entering AppInfo parser test")
         try testSteamAppInfoWorkshopDepotParser()
+        print("DEBUG smoke: AppInfo parser test passed")
         try testSteamPICSRequestAndResponseParsing()
         try testUnsafePathsAreRejected()
         try testTruncatedManifestIsRejected()
@@ -787,6 +789,7 @@ enum ManifestParserSmokeTests {
     }
 
     private static func testSteamAppInfoWorkshopDepotParser() throws {
+        print("DEBUG AppInfo: start")
         let appInfo = """
         // App metadata with nested depot configuration.
         "appinfo"
@@ -805,6 +808,7 @@ enum ManifestParserSmokeTests {
         let appMetadata = try SteamAppInfoParser.metadata(from: Data(appInfo.utf8) + Data([0]))
         precondition(appMetadata.workshopDepotID == 646571)
         precondition(appMetadata.freeToDownload == nil, "missing FreeToDownload must remain unknown")
+        print("DEBUG AppInfo: text fixture passed")
 
         // Steam CM PICS AppInfo/PackageInfo buffers use binary KeyValues, whose
         // null-terminated names and strings legitimately contain NUL bytes.
@@ -864,6 +868,7 @@ enum ManifestParserSmokeTests {
         let binaryMetadata = try SteamAppInfoParser.metadata(from: binaryAppInfo)
         precondition(binaryMetadata.freeToDownload == false)
         precondition(binaryMetadata.workshopDepotID == 646571)
+        print("DEBUG AppInfo: binary AppInfo fixture passed")
 
         let freeToDownloadAppInfo = """
         "appinfo" {
@@ -942,6 +947,7 @@ enum ManifestParserSmokeTests {
         precondition(binaryPackageAccess.containsDepotID)
         precondition(binaryPackageAccess.appIDCount == 2)
         precondition(binaryPackageAccess.depotIDCount == 2)
+        print("DEBUG AppInfo: binary PackageInfo with WideString/Blob passed")
 
         var truncatedBlob = Data()
         truncatedBlob.append(9)
@@ -959,6 +965,7 @@ enum ManifestParserSmokeTests {
         } catch SteamAppInfoParserError.malformedKeyValues {
             // Expected.
         }
+        print("DEBUG AppInfo: truncated blob rejection passed")
 
         let malformedFreeToDownload = """
         "appinfo" { "common" { "FreeToDownload" "sometimes" } }
@@ -969,6 +976,7 @@ enum ManifestParserSmokeTests {
         } catch SteamAppInfoParserError.malformedKeyValues {
             // Expected.
         }
+        print("DEBUG AppInfo: malformed FreeToDownload rejection passed")
 
         let zeroDepot = """
         "appinfo" { "depots" { "workshopdepot" "0" } }
@@ -1030,6 +1038,7 @@ enum ManifestParserSmokeTests {
         } catch SteamAppInfoParserError.invalidUTF8 {
             // Expected.
         }
+        print("DEBUG AppInfo: invalid UTF-8 rejection passed")
 
         do {
             _ = try SteamAppInfoParser.workshopDepotID(from: Data([
@@ -1039,6 +1048,7 @@ enum ManifestParserSmokeTests {
         } catch SteamAppInfoParserError.embeddedNull {
             // Expected.
         }
+        print("DEBUG AppInfo: embedded NUL rejection passed")
     }
 
     private static func testSteamPICSRequestAndResponseParsing() throws {

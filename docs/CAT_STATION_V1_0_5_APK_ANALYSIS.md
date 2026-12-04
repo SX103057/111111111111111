@@ -134,3 +134,12 @@ Do not change the current Steam anonymous path into an unauthenticated fallback.
 - No real Steam credentials or authorisation material was read or reproduced.
 - No live Workshop item was downloaded during this analysis.
 - The exact `/api/workshop/versions` response schema and the full set of catalog sort semantics still need separate verification.
+
+## 8. Implementation progress committed on 2026-12-04
+
+- \`d0de4e4\`: added \`SupplyStationModels.swift\` with the APK-matched descriptor, endpoint and token JSON shapes, strict validation, and synthetic offline tests for both UGC and DIRECT descriptors, item identity, expiry, HTTPS origins, and token-origin/expiry checks.
+- \`6e52ad0\`: added \`SteamDepotResourceSource\` as a download-scoped injection boundary. \`SteamContentDirectoryClient\` now has a second depot-download entry point that receives a manifest/chunk provider and a depot key, while both entry points reuse the same manifest parser, chunk processor, integrity checks, resource limits, and file writer. The original Steam CM/CDN authorization entry point remains intact.
+- GitHub Actions run \`#304\` for commit \`6e52ad0\` completed successfully: iOS Release build, smoke-test step, direct-download progress/cancellation checks, existing non-blocking public Steam probes, and unsigned IPA packaging all passed.
+- CI artifact: [WorkshopDownloader unsigned IPA](https://github.com/SX103057/111111111111111/actions/runs/47298619575/artifacts/15823372239). It expires on 2026-12-11.
+
+The descriptor HTTP client, CDN-token refresh/session, DIRECT task routing, Supply Station task handler registration, and UI selection are **not yet implemented**. The current changes establish the verified data contract and the reusable UGC engine boundary; they do not yet make the app able to download from Supply Station.

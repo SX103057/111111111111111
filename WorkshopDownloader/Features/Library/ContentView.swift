@@ -439,7 +439,7 @@ struct ContentView: View {
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                         if !item.description.isEmpty {
-                            Text(item.description)
+                            Text(SteamWorkshopClient.plainTextDescription(item.description))
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(3)
@@ -507,6 +507,7 @@ struct ContentView: View {
 
     private func supplyStationItemCard(_ item: SupplyStationCatalogItem) -> some View {
         let appIDString = item.appID.map { String($0) }
+        let readableDescription = SteamWorkshopClient.plainTextDescription(item.description)
         let matchingTask = downloadTasks.first {
             $0.source == .supplyStation
                 && $0.appID == appIDString
@@ -524,6 +525,16 @@ struct ContentView: View {
             Text("AppID \(appIDString ?? "未知") · ID \(item.publishedFileID)")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+
+            if let creatorSteamID = item.creatorSteamID, !creatorSteamID.isEmpty {
+                Text("作者 SteamID：\(creatorSteamID)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
+            if let createdAt = item.createdAt {
+                LabeledContent("补给站发布时间", value: createdAt)
+            }
 
             if let imageURL = item.previewURL ?? item.imageURLs.first {
                 AsyncImage(url: imageURL) { phase in
@@ -560,14 +571,14 @@ struct ContentView: View {
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("补给站简介原文")
+                Text("完整简介（补给站）")
                     .font(.headline)
-                if item.description.isEmpty {
+                if readableDescription.isEmpty {
                     Text("补给站未提供简介。")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 } else {
-                    Text(item.description)
+                    Text(readableDescription)
                         .font(.subheadline)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)

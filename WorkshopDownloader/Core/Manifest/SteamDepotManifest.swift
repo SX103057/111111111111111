@@ -50,6 +50,15 @@ struct SteamDepotManifest: Equatable {
         )
     }
 
+    /// Prepares a manifest without weakening the encryption boundary.
+    func preparingForDownload(depotKey: Data?) throws -> SteamDepotManifest {
+        guard filenamesEncrypted else { return self }
+        guard let depotKey else {
+            throw SteamDepotManifestError.invalidFile("manifest filenames are encrypted but the depot key is unavailable")
+        }
+        return try decryptingFilenames(using: depotKey)
+    }
+
     var uniqueChunks: [SteamDepotChunk] {
         var seen = Set<Data>()
         var result: [SteamDepotChunk] = []

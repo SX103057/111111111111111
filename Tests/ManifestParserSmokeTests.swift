@@ -1584,6 +1584,24 @@ enum ManifestParserSmokeTests {
         let decryptedManifest = try encryptedManifest.decryptingFilenames(using: key)
         precondition(!decryptedManifest.filenamesEncrypted)
         precondition(decryptedManifest.files.first?.path == "mods/example.txt")
+        precondition(try encryptedManifest.preparingForDownload(depotKey: key) == decryptedManifest)
+
+        do {
+            _ = try encryptedManifest.preparingForDownload(depotKey: nil)
+            preconditionFailure("encrypted manifest filenames were accepted without a depot key")
+        } catch SteamDepotManifestError.invalidFile {
+            // Expected: encrypted filenames cannot be treated as clear paths.
+        }
+
+        let clearManifest = SteamDepotManifest(
+            depotID: 123,
+            manifestID: 457,
+            createdAt: Date(timeIntervalSince1970: 0),
+            encryptedCRC: 0,
+            filenamesEncrypted: false,
+            files: [encryptedFile]
+        )
+        precondition(try clearManifest.preparingForDownload(depotKey: nil) == clearManifest)
 
         do {
             _ = try SteamDepotFilenameCryptor.decrypt("not-base64!", depotKey: key)

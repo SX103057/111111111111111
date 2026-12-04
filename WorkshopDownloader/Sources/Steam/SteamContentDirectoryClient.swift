@@ -733,16 +733,23 @@ extension SteamContentDirectoryClient {
 
         try Task.checkCancellation()
         await progress?(.init(phase: .requestingDepotKey, completedUnits: 0, totalUnits: 0))
-        let depotKey = try await cmClient.requestDepotDecryptionKey(
-            appID: appID,
-            depotID: depotID
-        )
-        SteamDiagnosticLog.shared.append("SteamPipe: received depot key (value withheld).")
+        let depotKey: Data?
+        do {
+            let key = try await cmClient.requestDepotDecryptionKey(appID: appID, depotID: depotID)
+            depotKey = key
+            SteamDiagnosticLog.shared.append("SteamPipe: received depot key (value withheld).")
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            try Task.checkCancellation()
+            depotKey = nil
+            SteamDiagnosticLog.shared.append("SteamPipe: depot key unavailable; continuing only where manifest filenames and chunk formats are not encrypted.")
+        }
 
         try Task.checkCancellation()
         await progress?(.init(phase: .decryptingManifest, completedUnits: 0, totalUnits: 0))
-        let manifest = try downloadedManifest.decryptingFilenames(using: depotKey)
-        SteamDiagnosticLog.shared.append("SteamPipe: manifest decrypted; files=\(manifest.files.count), uniqueChunks=\(manifest.uniqueChunks.count).")
+        let manifest = try downloadedManifest.preparingForDownload(depotKey: depotKey)
+        SteamDiagnosticLog.shared.append("SteamPipe: manifest prepared; filenamesEncrypted=\(manifest.filenamesEncrypted), files=\(manifest.files.count), uniqueChunks=\(manifest.uniqueChunks.count).")
 
         // Apply per-file and aggregate output limits before downloading chunks or
         // consuming temporary storage. The aggregate budget prevents a manifest

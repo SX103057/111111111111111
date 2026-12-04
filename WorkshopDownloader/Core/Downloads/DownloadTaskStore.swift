@@ -1,5 +1,9 @@
 import Foundation
 
+enum DownloadTaskFailureKind: String, Codable, Equatable {
+    case steamAuthorizationDenied
+}
+
 enum DownloadTaskStatus: String, Codable, CaseIterable {
     case queued
     case running
@@ -38,11 +42,12 @@ struct DownloadTaskRecord: Identifiable, Codable, Equatable {
     var status: DownloadTaskStatus
     var attempt: Int
     var errorMessage: String?
+    var failureKind: DownloadTaskFailureKind? = nil
 
     private enum CodingKeys: String, CodingKey {
         case id, queueOrder, source, sourceItemID, title
         case appID, publishedFileID, method, createdAt, updatedAt
-        case status, attempt, errorMessage
+        case status, attempt, errorMessage, failureKind
     }
 }
 
@@ -63,6 +68,7 @@ extension DownloadTaskRecord {
         status = try container.decode(DownloadTaskStatus.self, forKey: .status)
         attempt = try container.decode(Int.self, forKey: .attempt)
         errorMessage = try container.decodeIfPresent(String.self, forKey: .errorMessage)
+        failureKind = try container.decodeIfPresent(DownloadTaskFailureKind.self, forKey: .failureKind)
     }
 }
 
@@ -225,6 +231,7 @@ struct DownloadTaskStore {
         id: UUID,
         to nextStatus: DownloadTaskStatus,
         errorMessage: String? = nil,
+        failureKind: DownloadTaskFailureKind? = nil,
         at date: Date = Date()
     ) throws -> DownloadTaskRecord {
         var records = try load()
@@ -246,6 +253,7 @@ struct DownloadTaskStore {
             records[index].queueOrder = try Self.nextQueueOrder(after: records)
         }
         records[index].errorMessage = Self.cleanError(errorMessage)
+        records[index].failureKind = nextStatus == .failed ? failureKind : nil
         guard Self.isValidRecord(records[index]) else {
             throw DownloadTaskStoreError.invalidRecord
         }

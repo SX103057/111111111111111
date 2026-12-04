@@ -94,7 +94,6 @@ struct DownloadTaskExecutor {
                 outputDirectoryName: outputDirectoryName,
                 progress: progress
             )
-            try Task.checkCancellation()
             fileURLs = [savedURL]
             completionMessage = "下载完成，文件已保存到 Documents/Downloads/\(outputDirectoryName)/。"
 
@@ -156,7 +155,6 @@ struct DownloadTaskExecutor {
                 to: itemDirectory,
                 progress: progress
             )
-            try Task.checkCancellation()
             completionMessage = "SteamPipe 下载完成，已保存 \(fileURLs.count) 个文件。目录：Downloads/\(itemDirectory.lastPathComponent)"
 
         case .other:

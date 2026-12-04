@@ -20,6 +20,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testDownloadHistoryStore") { try testDownloadHistoryStore() }
         try runSmokeTest("testDownloadTaskStore") { try testDownloadTaskStore() }
         try runSmokeTest("testDownloadTaskSourceRouting") { try testDownloadTaskSourceRouting() }
+        try runSmokeTest("testDownloadTaskExecutionErrors") { try testDownloadTaskExecutionErrors() }
         try runSmokeTest("testWorkshopLocalizedDescriptionFallback") { try testWorkshopLocalizedDescriptionFallback() }
         try runSmokeTest("testSteamWorkshopItemInputParsing") { try testSteamWorkshopItemInputParsing() }
         try runSmokeTest("testSteamAppInfoWorkshopDepotParser") { try testSteamAppInfoWorkshopDepotParser() }
@@ -49,7 +50,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testManifestZIPRejectsCorruptCRC") { try testManifestZIPRejectsCorruptCRC() }
         try runSmokeTest("testManifestZIPRejectsMultipleEntries") { try testManifestZIPRejectsMultipleEntries() }
 
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, diagnostic redaction and ZIP: 43 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, diagnostic redaction and ZIP: 44 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -103,6 +104,15 @@ enum ManifestParserSmokeTests {
         precondition(DownloadTaskSourceRouter.route(for: .steamAnonymous) == .steamAnonymous)
         precondition(DownloadTaskSourceRouter.route(for: .supplyStation) == .unavailable(.supplyStation))
         precondition(DownloadTaskSourceRouter.route(for: .importedFile) == .unavailable(.importedFile))
+    }
+
+    private static func testDownloadTaskExecutionErrors() throws {
+        precondition(DownloadTaskExecutionError.invalidTask.errorDescription != nil)
+        precondition(DownloadTaskExecutionError.directFileUnavailable.errorDescription != nil)
+        precondition(DownloadTaskExecutionError.steamPipeUnavailable.errorDescription != nil)
+        precondition(DownloadTaskExecutionError.unsupportedMethod.errorDescription != nil)
+        precondition(DownloadTaskExecutionError.sourceUnavailable(.supplyStation).errorDescription?.contains("猫站") == true)
+        precondition(DownloadTaskExecutionError.sourceUnavailable(.importedFile).errorDescription?.contains("本地文件") == true)
     }
 
     private static func testDiagnosticLogRedaction() throws {

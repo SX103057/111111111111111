@@ -978,13 +978,10 @@ struct ContentView: View {
     }
 
     @MainActor
-        @MainActor
     private func startDirectDownload(_ item: SteamWorkshopItemDetails) {
         enqueueDownloadTask(for: item, method: .directFile)
     }
 
-    @MainActor
-    
 }
 
 private struct ContentPlaceholder: View {

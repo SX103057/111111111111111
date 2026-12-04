@@ -202,29 +202,40 @@ struct ContentView: View {
                             }
                             .padding(.vertical, 4)
                         }
-                        HStack {
-                            Button("上一页") {
+                        HStack(spacing: 12) {
+                            Button {
                                 Task { await searchWorkshop(page: browsePage - 1) }
+                            } label: {
+                                Label("上一页", systemImage: "chevron.left")
                             }
                             .buttonStyle(.bordered)
                             .disabled(isBrowsing || browsePage <= 1)
-                            Spacer()
+
+                            Spacer(minLength: 8)
+
                             Text("第 \(browsePage) 页")
-                                .font(.caption)
+                                .font(.footnote.weight(.medium))
                                 .foregroundStyle(.secondary)
-                            Spacer()
-                            Button(isBrowsing ? "加载中" : "下一页") {
+
+                            Spacer(minLength: 8)
+
+                            Button {
                                 Task { await searchWorkshop(page: browsePage + 1) }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text(isBrowsing ? "加载中" : "下一页")
+                                    Image(systemName: "chevron.right")
+                                }
                             }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.bordered)
                             .disabled(isBrowsing || !browseHasNextPage)
                         }
-                        Text("排序：\(browseSort.title) · 遵循 Steam 返回顺序；切换排序后请重新搜索。")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                        .padding(.top, 8)
+                        .overlay(alignment: .top) {
+                            Divider()
+                        }
                     }
-                    .padding(12)
-                    .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
+                    .padding(.top, 4)
                 }
 
                 if let downloadProgress {

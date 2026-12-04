@@ -139,13 +139,31 @@ enum SteamAppInfoParser {
     }
 
     private static func parseRoot(from buffer: Data) throws -> [String: Node] {
+        // Valve KV1 can be sent either as a bare node stream or with the
+        // optional "VBKV" magic header followed by a four-byte CRC field.
+        let hasMagicHeader = buffer.count >= 4
+            && buffer.prefix(4).elementsEqual([0x56, 0x42, 0x4B, 0x56])
+        if hasMagicHeader {
+            guard buffer.count >= 8 else {
+                throw SteamAppInfoParserError.malformedKeyValues
+            }
+            var parser = BinaryParser(
+                data: buffer,
+                maximumTokens: maximumTokens,
+                maximumDepth: maximumDepth,
+                maximumTokenLength: maximumTokenLength,
+                hasMagicHeader: true
+            )
+            return try parser.parse()
+        }
+
         let first = buffer.first { byte in
             byte != 0x20 && byte != 0x09 && byte != 0x0A && byte != 0x0D
         }
         // Text KeyValues normally starts with a quote, a comment, or an
-        // unquoted UTF-8 key. Binary KeyValues starts with a defined type byte.
-        // Treat unknown leading bytes as text so invalid UTF-8 is reported as
-        // invalidUTF8 instead of being misclassified as a malformed binary node.
+        // unquoted UTF-8 key. Bare binary KeyValues starts with a defined type
+        // byte. Treat unknown leading bytes as text so invalid UTF-8 is reported
+        // as invalidUTF8 instead of being misclassified as a binary node.
         let binaryTypeBytes: Set<UInt8> = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
         let startsWithText = first == 0x22 || first == 0x2F
         let startsWithKnownBinaryType = first.map(binaryTypeBytes.contains) ?? false
@@ -170,7 +188,8 @@ enum SteamAppInfoParser {
             data: buffer,
             maximumTokens: maximumTokens,
             maximumDepth: maximumDepth,
-            maximumTokenLength: maximumTokenLength
+            maximumTokenLength: maximumTokenLength,
+            hasMagicHeader: false
         )
         return try parser.parse()
     }
@@ -180,14 +199,24 @@ enum SteamAppInfoParser {
         private let maximumTokens: Int
         private let maximumDepth: Int
         private let maximumTokenLength: Int
-        private var offset = 0
+        private let hasMagicHeader: Bool
+        private var offset: Int
         private var tokenCount = 0
 
-        init(data: Data, maximumTokens: Int, maximumDepth: Int, maximumTokenLength: Int) {
+        init(
+            data: Data,
+            maximumTokens: Int,
+            maximumDepth: Int,
+            maximumTokenLength: Int,
+            hasMagicHeader: Bool
+        ) {
             self.bytes = Array(data)
             self.maximumTokens = maximumTokens
             self.maximumDepth = maximumDepth
             self.maximumTokenLength = maximumTokenLength
+            self.hasMagicHeader = hasMagicHeader
+            // Valve's reader skips the four-byte magic and four-byte CRC field.
+            self.offset = hasMagicHeader ? 8 : 0
         }
 
         mutating func parse() throws -> [String: Node] {
@@ -264,11 +293,17 @@ enum SteamAppInfoParser {
         }
 
         private mutating func readWideString() throws -> String {
-            // Steam KV1 stores a UTF-16LE code-unit count that includes the
-            // trailing NUL. Keep the byte and decoded-string lengths bounded.
-            let codeUnitCount = Int(try readInt32())
-            guard codeUnitCount >= 0,
-                  codeUnitCount <= maximumTokenLength / 2 + 1 else {
+            // Bare Steam KV1 uses an Int32 count including the trailing NUL.
+            // VBKV-header/Source 2 data uses an Int16 count without a terminator.
+            let codeUnitCount: Int
+            if hasMagicHeader {
+                let rawCount = try readUInt16()
+                codeUnitCount = Int(Int16(bitPattern: rawCount))
+            } else {
+                codeUnitCount = Int(try readInt32())
+            }
+            let maximumCodeUnits = maximumTokenLength / 2 + (hasMagicHeader ? 0 : 1)
+            guard codeUnitCount >= 0, codeUnitCount <= maximumCodeUnits else {
                 throw SteamAppInfoParserError.malformedKeyValues
             }
             let (byteCount, overflow) = codeUnitCount.multipliedReportingOverflow(by: 2)
@@ -289,6 +324,15 @@ enum SteamAppInfoParser {
             guard value.utf8.count <= maximumTokenLength else {
                 throw SteamAppInfoParserError.malformedKeyValues
             }
+            return value
+        }
+
+        private mutating func readUInt16() throws -> UInt16 {
+            guard offset <= bytes.count, 2 <= bytes.count - offset else {
+                throw SteamAppInfoParserError.malformedKeyValues
+            }
+            let value = UInt16(bytes[offset]) | (UInt16(bytes[offset + 1]) << 8)
+            offset += 2
             return value
         }
 

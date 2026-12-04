@@ -21,9 +21,7 @@ enum ManifestParserSmokeTests {
         try testDownloadTaskStore()
         try testWorkshopLocalizedDescriptionFallback()
         try testSteamWorkshopItemInputParsing()
-        print("DEBUG smoke: entering AppInfo parser test")
         try testSteamAppInfoWorkshopDepotParser()
-        print("DEBUG smoke: AppInfo parser test passed")
         try testSteamPICSRequestAndResponseParsing()
         try testUnsafePathsAreRejected()
         try testTruncatedManifestIsRejected()
@@ -789,7 +787,6 @@ enum ManifestParserSmokeTests {
     }
 
     private static func testSteamAppInfoWorkshopDepotParser() throws {
-        print("DEBUG AppInfo: start")
         let appInfo = """
         // App metadata with nested depot configuration.
         "appinfo"
@@ -808,7 +805,6 @@ enum ManifestParserSmokeTests {
         let appMetadata = try SteamAppInfoParser.metadata(from: Data(appInfo.utf8) + Data([0]))
         precondition(appMetadata.workshopDepotID == 646571)
         precondition(appMetadata.freeToDownload == nil, "missing FreeToDownload must remain unknown")
-        print("DEBUG AppInfo: text fixture passed")
 
         // Steam CM PICS AppInfo/PackageInfo buffers use binary KeyValues, whose
         // null-terminated names and strings legitimately contain NUL bytes.
@@ -842,6 +838,20 @@ enum ManifestParserSmokeTests {
             appendBinaryUInt32(UInt32(value.count), to: &data)
             data.append(contentsOf: value)
         }
+        func appendBinaryUInt16(_ value: UInt16, to data: inout Data) {
+            var littleEndian = value.littleEndian
+            withUnsafeBytes(of: &littleEndian) { data.append(contentsOf: $0) }
+        }
+        func appendBinaryWideStringWithoutTerminator(_ key: String, _ value: String, to data: inout Data) {
+            data.append(5)
+            appendBinaryKey(key, to: &data)
+            let codeUnits = Array(value.utf16)
+            appendBinaryUInt16(UInt16(codeUnits.count), to: &data)
+            for codeUnit in codeUnits {
+                var littleEndian = codeUnit.littleEndian
+                withUnsafeBytes(of: &littleEndian) { data.append(contentsOf: $0) }
+            }
+        }
         func appendBinaryObjectStart(_ key: String, to data: inout Data) {
             data.append(0)
             appendBinaryKey(key, to: &data)
@@ -868,7 +878,6 @@ enum ManifestParserSmokeTests {
         let binaryMetadata = try SteamAppInfoParser.metadata(from: binaryAppInfo)
         precondition(binaryMetadata.freeToDownload == false)
         precondition(binaryMetadata.workshopDepotID == 646571)
-        print("DEBUG AppInfo: binary AppInfo fixture passed")
 
         let freeToDownloadAppInfo = """
         "appinfo" {
@@ -947,7 +956,45 @@ enum ManifestParserSmokeTests {
         precondition(binaryPackageAccess.containsDepotID)
         precondition(binaryPackageAccess.appIDCount == 2)
         precondition(binaryPackageAccess.depotIDCount == 2)
-        print("DEBUG AppInfo: binary PackageInfo with WideString/Blob passed")
+
+        // VBKV magic-header variant: four-byte header, four-byte CRC field,
+        // and Source 2's Int16-count WideString without a trailing NUL.
+        var source2PackageBody = Data()
+        appendBinaryObjectStart("packageinfo", to: &source2PackageBody)
+        appendBinaryObjectStart("appids", to: &source2PackageBody)
+        appendBinaryInt32("0", 646570, to: &source2PackageBody)
+        appendBinaryInt32("1", 2868840, to: &source2PackageBody)
+        appendBinaryObjectEnd(to: &source2PackageBody)
+        appendBinaryObjectStart("depotids", to: &source2PackageBody)
+        appendBinaryInt32("0", 646570, to: &source2PackageBody)
+        appendBinaryInt32("1", 2868840, to: &source2PackageBody)
+        appendBinaryObjectEnd(to: &source2PackageBody)
+        appendBinaryWideStringWithoutTerminator("diagnostic_name", "Anonymous package", to: &source2PackageBody)
+        appendBinaryBlob("opaque_metadata", [0x00, 0xFF, 0x10, 0x80], to: &source2PackageBody)
+        appendBinaryObjectEnd(to: &source2PackageBody)
+        var magicHeaderPackage = Data([0x56, 0x42, 0x4B, 0x56])
+        appendBinaryUInt32(0, to: &magicHeaderPackage) // CRC field is skipped by Valve's reader.
+        magicHeaderPackage.append(source2PackageBody)
+        let magicHeaderAccess = try SteamAppInfoParser.anonymousPackageAccess(
+            from: magicHeaderPackage,
+            appID: 2868840,
+            depotID: 2868840
+        )
+        precondition(magicHeaderAccess.containsAppID)
+        precondition(magicHeaderAccess.containsDepotID)
+        precondition(magicHeaderAccess.appIDCount == 2)
+        precondition(magicHeaderAccess.depotIDCount == 2)
+
+        do {
+            _ = try SteamAppInfoParser.anonymousPackageAccess(
+                from: Data([0x56, 0x42, 0x4B, 0x56]),
+                appID: 2868840,
+                depotID: 2868840
+            )
+            preconditionFailure("truncated VBKV headers must be rejected")
+        } catch SteamAppInfoParserError.malformedKeyValues {
+            // Expected.
+        }
 
         var truncatedBlob = Data()
         truncatedBlob.append(9)
@@ -965,7 +1012,6 @@ enum ManifestParserSmokeTests {
         } catch SteamAppInfoParserError.malformedKeyValues {
             // Expected.
         }
-        print("DEBUG AppInfo: truncated blob rejection passed")
 
         let malformedFreeToDownload = """
         "appinfo" { "common" { "FreeToDownload" "sometimes" } }
@@ -976,7 +1022,6 @@ enum ManifestParserSmokeTests {
         } catch SteamAppInfoParserError.malformedKeyValues {
             // Expected.
         }
-        print("DEBUG AppInfo: malformed FreeToDownload rejection passed")
 
         let zeroDepot = """
         "appinfo" { "depots" { "workshopdepot" "0" } }
@@ -1038,7 +1083,6 @@ enum ManifestParserSmokeTests {
         } catch SteamAppInfoParserError.invalidUTF8 {
             // Expected.
         }
-        print("DEBUG AppInfo: invalid UTF-8 rejection passed")
 
         do {
             _ = try SteamAppInfoParser.workshopDepotID(from: Data([
@@ -1048,7 +1092,6 @@ enum ManifestParserSmokeTests {
         } catch SteamAppInfoParserError.embeddedNull {
             // Expected.
         }
-        print("DEBUG AppInfo: embedded NUL rejection passed")
     }
 
     private static func testSteamPICSRequestAndResponseParsing() throws {

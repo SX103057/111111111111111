@@ -807,10 +807,8 @@ enum ManifestParserSmokeTests {
             }
         }
         """
-        FileHandle.standardError.write(Data(("PARSER CASE 1: source line 15\n").utf8))
         let depot = try SteamAppInfoParser.workshopDepotID(from: Data(appInfo.utf8) + Data([0]))
         precondition(depot == 646571)
-        FileHandle.standardError.write(Data(("PARSER CASE 2: source line 17\n").utf8))
         let appMetadata = try SteamAppInfoParser.metadata(from: Data(appInfo.utf8) + Data([0]))
         precondition(appMetadata.workshopDepotID == 646571)
         precondition(appMetadata.freeToDownload == nil, "missing FreeToDownload must remain unknown")
@@ -875,6 +873,25 @@ enum ManifestParserSmokeTests {
             withUnsafeBytes(of: &bits) { data.append(contentsOf: $0) }
         }
 
+        func appendBinaryInt64(_ key: String, _ value: Int64, to data: inout Data) {
+            data.append(10)
+            appendBinaryKey(key, to: &data)
+            var bits = UInt64(bitPattern: value).littleEndian
+            withUnsafeBytes(of: &bits) { data.append(contentsOf: $0) }
+        }
+        func appendBinaryPackageAccessFixture(to data: inout Data) {
+            appendBinaryObjectStart("packageinfo", to: &data)
+            appendBinaryObjectStart("appids", to: &data)
+            appendBinaryInt32("0", 646570, to: &data)
+            appendBinaryInt32("1", 2868840, to: &data)
+            appendBinaryObjectEnd(to: &data)
+            appendBinaryObjectStart("depotids", to: &data)
+            appendBinaryInt32("0", 646570, to: &data)
+            appendBinaryInt32("1", 2868840, to: &data)
+            appendBinaryObjectEnd(to: &data)
+            appendBinaryObjectEnd(to: &data)
+        }
+
         var binaryAppInfo = Data()
         appendBinaryObjectStart("appinfo", to: &binaryAppInfo)
         appendBinaryObjectStart("common", to: &binaryAppInfo)
@@ -884,7 +901,6 @@ enum ManifestParserSmokeTests {
         appendBinaryString("workshopdepot", "646571", to: &binaryAppInfo)
         appendBinaryObjectEnd(to: &binaryAppInfo)
         appendBinaryObjectEnd(to: &binaryAppInfo)
-        FileHandle.standardError.write(Data(("PARSER CASE 3: source line 90\n").utf8))
         let binaryMetadata = try SteamAppInfoParser.metadata(from: binaryAppInfo)
         precondition(binaryMetadata.freeToDownload == false)
         precondition(binaryMetadata.workshopDepotID == 646571)
@@ -895,7 +911,6 @@ enum ManifestParserSmokeTests {
             "depots" { "workshopdepot" "646571" }
         }
         """
-        FileHandle.standardError.write(Data(("PARSER CASE 4: source line 100\n").utf8))
         let freeMetadata = try SteamAppInfoParser.metadata(from: Data(freeToDownloadAppInfo.utf8))
         precondition(freeMetadata.freeToDownload == true)
         precondition(freeMetadata.workshopDepotID == 646571)
@@ -903,7 +918,6 @@ enum ManifestParserSmokeTests {
         let paidAppInfo = """
         "appinfo" { "common" { "FreeToDownload" "0" } }
         """
-        FileHandle.standardError.write(Data(("PARSER CASE 5: source line 107\n").utf8))
         let paidMetadata = try SteamAppInfoParser.metadata(from: Data(paidAppInfo.utf8))
         precondition(paidMetadata.freeToDownload == false)
         precondition(paidMetadata.workshopDepotID == nil)
@@ -935,7 +949,6 @@ enum ManifestParserSmokeTests {
             "depotids" { "0" "646570" "1" "2868840" }
         }
         """
-        FileHandle.standardError.write(Data(("PARSER CASE 6: source line 138\n").utf8))
         let packageAccess = try SteamAppInfoParser.anonymousPackageAccess(
             from: Data(anonymousPackage.utf8),
             appID: 2868840,
@@ -960,7 +973,6 @@ enum ManifestParserSmokeTests {
         appendBinaryWideString("diagnostic_name", "Anonymous package", to: &binaryPackageInfo)
         appendBinaryBlob("opaque_metadata", [0x00, 0xFF, 0x10, 0x80], to: &binaryPackageInfo)
         appendBinaryObjectEnd(to: &binaryPackageInfo)
-        FileHandle.standardError.write(Data(("PARSER CASE 7: source line 162\n").utf8))
         let binaryPackageAccess = try SteamAppInfoParser.anonymousPackageAccess(
             from: binaryPackageInfo,
             appID: 2868840,
@@ -970,6 +982,30 @@ enum ManifestParserSmokeTests {
         precondition(binaryPackageAccess.containsDepotID)
         precondition(binaryPackageAccess.appIDCount == 2)
         precondition(binaryPackageAccess.depotIDCount == 2)
+
+        // Binary node types 9 (TAB) and 10 (LF) must be recognized before
+        // text whitespace is stripped from the first byte.
+        var binaryBlobLeadingPackage = Data()
+        appendBinaryBlob("leading_blob", [0x00, 0xFF], to: &binaryBlobLeadingPackage)
+        appendBinaryPackageAccessFixture(to: &binaryBlobLeadingPackage)
+        appendBinaryObjectEnd(to: &binaryBlobLeadingPackage)
+        let blobLeadingAccess = try SteamAppInfoParser.anonymousPackageAccess(
+            from: binaryBlobLeadingPackage,
+            appID: 2868840,
+            depotID: 2868840
+        )
+        precondition(blobLeadingAccess.containsAppID && blobLeadingAccess.containsDepotID)
+
+        var binaryInt64LeadingPackage = Data()
+        appendBinaryInt64("leading_counter", 42, to: &binaryInt64LeadingPackage)
+        appendBinaryPackageAccessFixture(to: &binaryInt64LeadingPackage)
+        appendBinaryObjectEnd(to: &binaryInt64LeadingPackage)
+        let int64LeadingAccess = try SteamAppInfoParser.anonymousPackageAccess(
+            from: binaryInt64LeadingPackage,
+            appID: 2868840,
+            depotID: 2868840
+        )
+        precondition(int64LeadingAccess.containsAppID && int64LeadingAccess.containsDepotID)
 
         // VBKV magic-header variant: four-byte header, four-byte CRC field,
         // and Source 2's Int16-count WideString without a trailing NUL.
@@ -989,7 +1025,6 @@ enum ManifestParserSmokeTests {
         var magicHeaderPackage = Data([0x56, 0x42, 0x4B, 0x56])
         appendBinaryUInt32(0, to: &magicHeaderPackage) // CRC field is skipped by Valve's reader.
         magicHeaderPackage.append(source2PackageBody)
-        FileHandle.standardError.write(Data(("PARSER CASE 8: source line 190\n").utf8))
         let magicHeaderAccess = try SteamAppInfoParser.anonymousPackageAccess(
             from: magicHeaderPackage,
             appID: 2868840,
@@ -1001,7 +1036,6 @@ enum ManifestParserSmokeTests {
         precondition(magicHeaderAccess.depotIDCount == 2)
 
         do {
-        FileHandle.standardError.write(Data(("PARSER CASE 9: source line 201\n").utf8))
             _ = try SteamAppInfoParser.anonymousPackageAccess(
                 from: Data([0x56, 0x42, 0x4B, 0x56]),
                 appID: 2868840,
@@ -1019,7 +1053,6 @@ enum ManifestParserSmokeTests {
         truncatedBlob.append(contentsOf: [0xAA, 0xBB])
         truncatedBlob.append(8)
         do {
-        FileHandle.standardError.write(Data(("PARSER CASE 10: source line 218\n").utf8))
             _ = try SteamAppInfoParser.anonymousPackageAccess(
                 from: truncatedBlob,
                 appID: 2868840,
@@ -1034,7 +1067,6 @@ enum ManifestParserSmokeTests {
         "appinfo" { "common" { "FreeToDownload" "sometimes" } }
         """
         do {
-        FileHandle.standardError.write(Data(("PARSER CASE 11: source line 232\n").utf8))
             _ = try SteamAppInfoParser.metadata(from: Data(malformedFreeToDownload.utf8))
             preconditionFailure("unknown FreeToDownload values must be rejected")
         } catch SteamAppInfoParserError.malformedKeyValues {
@@ -1044,14 +1076,12 @@ enum ManifestParserSmokeTests {
         let zeroDepot = """
         "appinfo" { "depots" { "workshopdepot" "0" } }
         """
-        FileHandle.standardError.write(Data(("PARSER CASE 12: source line 241\n").utf8))
         let zeroDepotResult = try SteamAppInfoParser.workshopDepotID(from: Data(zeroDepot.utf8))
         precondition(zeroDepotResult == nil)
 
         let noDepot = """
         "appinfo" { "depots" { "228980" { "name" "Other Depot" } } }
         """
-        FileHandle.standardError.write(Data(("PARSER CASE 13: source line 247\n").utf8))
         let noDepotResult = try SteamAppInfoParser.workshopDepotID(from: Data(noDepot.utf8))
         precondition(noDepotResult == nil)
 
@@ -1062,7 +1092,6 @@ enum ManifestParserSmokeTests {
             "depots" { "228980" { "name" "Other Depot" } }
         }
         """
-        FileHandle.standardError.write(Data(("PARSER CASE 14: source line 257\n").utf8))
         let unrelatedDepotResult = try SteamAppInfoParser.workshopDepotID(from: Data(unrelatedDepot.utf8))
         precondition(unrelatedDepotResult == nil)
 
@@ -1071,7 +1100,6 @@ enum ManifestParserSmokeTests {
         "appinfo" { "depots" { "workshopdepot" { "id" "646571" } } }
         """
         do {
-        FileHandle.standardError.write(Data(("PARSER CASE 15: source line 265\n").utf8))
             _ = try SteamAppInfoParser.workshopDepotID(from: Data(malformedDepot.utf8))
             preconditionFailure("nested workshopdepot values must be rejected")
         } catch SteamAppInfoParserError.malformedKeyValues {
@@ -1083,7 +1111,6 @@ enum ManifestParserSmokeTests {
             + (0..<100_001).map { "\"depot-\($0)\" { }" }.joined(separator: " ")
             + " } }"
         do {
-        FileHandle.standardError.write(Data(("PARSER CASE 16: source line 276\n").utf8))
             _ = try SteamAppInfoParser.workshopDepotID(from: Data(tokenFlood.utf8))
             preconditionFailure("AppInfo parser must cap brace and value tokens together")
         } catch SteamAppInfoParserError.malformedKeyValues {
@@ -1094,7 +1121,6 @@ enum ManifestParserSmokeTests {
         "appinfo" { "depots" { "workshopdepot" "123" "workshopdepot" "456" } }
         """
         do {
-        FileHandle.standardError.write(Data(("PARSER CASE 17: source line 286\n").utf8))
             _ = try SteamAppInfoParser.workshopDepotID(from: Data(duplicateKey.utf8))
             preconditionFailure("duplicate AppInfo keys must be rejected")
         } catch SteamAppInfoParserError.malformedKeyValues {
@@ -1102,7 +1128,6 @@ enum ManifestParserSmokeTests {
         }
 
         do {
-        FileHandle.standardError.write(Data(("PARSER CASE 18: source line 293\n").utf8))
             _ = try SteamAppInfoParser.workshopDepotID(from: Data([0xFF, 0xFE]))
             preconditionFailure("invalid AppInfo UTF-8 must be rejected")
         } catch SteamAppInfoParserError.invalidUTF8 {
@@ -1110,7 +1135,6 @@ enum ManifestParserSmokeTests {
         }
 
         do {
-        FileHandle.standardError.write(Data(("PARSER CASE 19: source line 300\n").utf8))
             _ = try SteamAppInfoParser.workshopDepotID(from: Data([
                 0x22, 0x61, 0x22, 0x20, 0x22, 0x62, 0x00, 0x63, 0x22
             ]))

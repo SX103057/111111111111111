@@ -62,13 +62,19 @@ struct SupplyStationDownloadTaskHandler: DownloadTaskSourceHandler {
             }
             method = .directFile
             progress(.init(phase: .downloadingDirectFile))
-            let savedURL = try await downloadManager.download(
-                from: remoteURL,
-                suggestedFileName: descriptor.source.fileName,
-                outputDirectoryName: outputDirectoryName,
-                redirectPolicy: .sameOriginHTTPS,
-                progress: progress
-            )
+            let savedURL: URL
+            do {
+                savedURL = try await downloadManager.download(
+                    from: remoteURL,
+                    suggestedFileName: descriptor.source.fileName,
+                    outputDirectoryName: outputDirectoryName,
+                    redirectPolicy: .sameOriginHTTPS,
+                    progress: progress
+                )
+            } catch {
+                removeEmptyOutputDirectory(named: outputDirectoryName)
+                throw error
+            }
             fileURLs = [savedURL]
             completionMessage = "补给站直链下载完成，文件已保存到 Downloads/\(outputDirectoryName)/。"
 
@@ -78,7 +84,6 @@ struct SupplyStationDownloadTaskHandler: DownloadTaskSourceHandler {
                 throw DownloadTaskExecutionError.steamPipeUnavailable
             }
             method = .steamPipe
-            let outputDirectory = try createOutputDirectory(named: outputDirectoryName)
             let selection = SupplyStationDownloadSelection(
                 appID: appID,
                 publishedFileID: publishedFileID,
@@ -92,6 +97,7 @@ struct SupplyStationDownloadTaskHandler: DownloadTaskSourceHandler {
             )
             let resourceSource = try await session.makeResourceSource()
             try Task.checkCancellation()
+            let outputDirectory = try createOutputDirectory(named: outputDirectoryName)
             progress(.init(phase: .resolvingWorkshopDepot))
             do {
                 fileURLs = try await SteamContentDirectoryClient().downloadAndSaveDepot(
@@ -175,6 +181,24 @@ struct SupplyStationDownloadTaskHandler: DownloadTaskSourceHandler {
         let candidate = downloads.appendingPathComponent(base, isDirectory: true)
         guard fileManager.fileExists(atPath: candidate.path) else { return base }
         return "\(base)-\(UUID().uuidString)"
+    }
+
+    private func removeEmptyOutputDirectory(named name: String) {
+        guard let documents = try? fileManager.url(
+            for: .documentDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: false
+        ) else {
+            return
+        }
+        let downloads = documents.appendingPathComponent("Downloads", isDirectory: true)
+        let directory = downloads.appendingPathComponent(name, isDirectory: true)
+        guard let entries = try? fileManager.contentsOfDirectory(atPath: directory.path),
+              entries.isEmpty else {
+            return
+        }
+        try? fileManager.removeItem(at: directory)
     }
 
     private func createOutputDirectory(named name: String) throws -> URL {

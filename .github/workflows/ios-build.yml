@@ -68,6 +68,7 @@ jobs:
             WorkshopDownloader/Core/Downloads/DownloadHistoryStore.swift \
             WorkshopDownloader/Core/Downloads/DownloadTaskStore.swift \
             WorkshopDownloader/Core/Downloads/DownloadTaskExecutor.swift \
+            WorkshopDownloader/Sources/SupplyStation/SupplyStationModels.swift \
             WorkshopDownloader/Core/Sources/WorkshopSource.swift \
             WorkshopDownloader/Core/Models/WorkshopItem.swift \
             WorkshopDownloader/Core/Manifest/SteamDepotManifest.swift \

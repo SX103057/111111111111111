@@ -44,6 +44,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testWorkshopDescriptionHTMLFormatting") { try testWorkshopDescriptionHTMLFormatting() }
         try runSmokeTest("testWorkshopOutputDirectoryName") { try testWorkshopOutputDirectoryName() }
         try runSmokeTest("testDiagnosticLogRedaction") { try testDiagnosticLogRedaction() }
+        try runSmokeTest("testSupplyStationDescriptorFixtures") { try testSupplyStationDescriptorFixtures() }
 
         try runSmokeTest("testSteamCMRejectsMalformedInput") { try testSteamCMRejectsMalformedInput() }
         try runSmokeTest("testSteamCMMultiExpansion") { try testSteamCMMultiExpansion() }
@@ -3588,6 +3589,155 @@ enum ManifestParserSmokeTests {
             preconditionFailure("truncated section was not rejected")
         } catch is SteamDepotManifestError {
             // Expected.
+        }
+    }
+
+
+    private static func testSupplyStationDescriptorFixtures() throws {
+        let now = ISO8601DateFormatter().date(from: "2026-12-04T10:00:00Z")!
+        let validUGCJSON = #"""
+        {
+          "mode": "UGC",
+          "appId": 2868840,
+          "publishedFileId": "1234567890",
+          "title": "Synthetic UGC fixture",
+          "fileName": "fixture.pck",
+          "fileSizeBytes": 100,
+          "contentVersion": "fixture-v1",
+          "directUrl": null,
+          "manifestId": "123",
+          "depotId": 456,
+          "requestCode": "789",
+          "endpoints": [
+            { "origin": "https://cdn.example.invalid", "query": "ticket=fake" }
+          ],
+          "depotKeyBase64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+          "expiresAt": "2026-12-04T12:00:00Z"
+        }
+        """#.data(using: .utf8)!
+
+        let validDIRECTJSON = #"""
+        {
+          "mode": "DIRECT",
+          "appId": 2868840,
+          "publishedFileId": "1234567890",
+          "title": "Synthetic direct fixture",
+          "fileName": "fixture.zip",
+          "contentVersion": "fixture-v2",
+          "directUrl": "https://files.example.invalid/fixture.zip",
+          "expiresAt": "2026-12-04T12:00:00Z"
+        }
+        """#.data(using: .utf8)!
+
+        let decoder = JSONDecoder()
+        let ugc = try decoder.decode(SupplyStationDescriptor.self, from: validUGCJSON)
+        let validatedUGC = try ugc.validated(
+            for: 2868840,
+            publishedFileID: "1234567890",
+            now: now
+        )
+        precondition(validatedUGC.mode == .ugc)
+        precondition(validatedUGC.manifestID == 123)
+        precondition(validatedUGC.depotID == 456)
+        precondition(validatedUGC.requestCode == 789)
+        precondition(validatedUGC.depotKey?.count == 32)
+        precondition(validatedUGC.endpoints.first?.origin == "https://cdn.example.invalid")
+
+        let direct = try decoder.decode(SupplyStationDescriptor.self, from: validDIRECTJSON)
+        let validatedDIRECT = try direct.validated(
+            for: 2868840,
+            publishedFileID: "1234567890",
+            now: now
+        )
+        precondition(validatedDIRECT.mode == .direct)
+        precondition(validatedDIRECT.directURL?.scheme == "https")
+        precondition(validatedDIRECT.endpoints.isEmpty)
+
+        func expectError(
+            _ expected: SupplyStationDescriptorError,
+            _ operation: () throws -> Void
+        ) throws {
+            do {
+                try operation()
+                preconditionFailure("Expected Supply Station validation failure: \(expected)")
+            } catch let error as SupplyStationDescriptorError {
+                precondition(error == expected)
+            }
+        }
+
+        try expectError(.identityMismatch) {
+            _ = try ugc.validated(for: 570, publishedFileID: "1234567890", now: now)
+        }
+        try expectError(.descriptorExpiredOrInvalid) {
+            _ = try ugc.validated(
+                for: 2868840,
+                publishedFileID: "1234567890",
+                now: ISO8601DateFormatter().date(from: "2026-12-04T13:00:00Z")!
+            )
+        }
+        try expectError(.invalidUGCDescriptor) {
+            let invalidKeyJSON = String(data: validUGCJSON, encoding: .utf8)!
+                .replacingOccurrences(
+                    of: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+                    with: "ZmFrZQ=="
+                )
+            let invalidKey = try decoder.decode(
+                SupplyStationDescriptor.self,
+                from: Data(invalidKeyJSON.utf8)
+            )
+            _ = try invalidKey.validated(
+                for: 2868840,
+                publishedFileID: "1234567890",
+                now: now
+            )
+        }
+        try expectError(.invalidEndpoint) {
+            _ = try SupplyStationEndpoint(
+                origin: "http://cdn.example.invalid",
+                query: "ticket=fake"
+            ).validated()
+        }
+        try expectError(.invalidEndpoint) {
+            _ = try SupplyStationEndpoint(
+                origin: "https://cdn.example.invalid/private/path",
+                query: "ticket=fake"
+            ).validated()
+        }
+        try expectError(.invalidDirectURL) {
+            let insecureJSON = String(data: validDIRECTJSON, encoding: .utf8)!
+                .replacingOccurrences(
+                    of: "https://files.example.invalid",
+                    with: "http://files.example.invalid"
+                )
+            let insecure = try decoder.decode(
+                SupplyStationDescriptor.self,
+                from: Data(insecureJSON.utf8)
+            )
+            _ = try insecure.validated(
+                for: 2868840,
+                publishedFileID: "1234567890",
+                now: now
+            )
+        }
+
+        let endpoint = try validatedUGC.endpoints[0]
+        let validToken = try SupplyStationToken(
+            origin: "https://CDN.example.invalid",
+            query: "ticket=fake&expiration_time=1796385600"
+        ).validated(for: endpoint, now: now)
+        precondition(validToken.origin == endpoint.origin)
+
+        try expectError(.tokenOriginMismatch) {
+            _ = try SupplyStationToken(
+                origin: "https://other.example.invalid",
+                query: "ticket=fake&expiration_time=1796385600"
+            ).validated(for: endpoint, now: now)
+        }
+        try expectError(.tokenExpired) {
+            _ = try SupplyStationToken(
+                origin: endpoint.origin,
+                query: "ticket=fake&expiration_time=1"
+            ).validated(for: endpoint, now: now)
         }
     }
 

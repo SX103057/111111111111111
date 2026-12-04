@@ -144,3 +144,56 @@ Do not change the current Steam anonymous path into an unauthenticated fallback.
 - CI artifact: [WorkshopDownloader unsigned IPA](https://github.com/SX103057/111111111111111/actions/runs/47298619575/artifacts/15823372239). It expires on 2026-12-11.
 
 The descriptor HTTP client, CDN-token refresh/session, DIRECT task routing, Supply Station task handler registration, and UI selection are **not yet implemented**. The current changes establish the verified data contract and the reusable UGC engine boundary; they do not yet make the app able to download from Supply Station.
+
+## 9. Additional APK findings: version endpoint and Steam branch resolver
+
+The MaoBackend bridge exposes a branches operation. It calls:
+
+    GET https://workshop.apricityx.top/api/workshop/versions?appId=2868840&publishedFileId=<id>
+
+The bridge reads the response body as text and returns it inside a raw field. Its versionChoice adapter projects the following keys when a version choice is selected:
+
+- gameBranch
+- versionId
+- manifestId
+- publishedAt
+- minBranch
+- maxBranch
+- status
+
+This proves that the APK consumes these names, but does not establish that they are the complete server schema, nor the meaning/allowed values of every field. The /versions response should therefore be treated as a raw server contract until a safe, redacted fixture is available.
+
+The APK's native downloader has a separate Steam-backed branch-resolution path. SteamWorkshopDownloader.loadBranchOptions constructs a WorkshopVariantResolver backed by:
+
+- PublishedFileResolver for Steam PublishedFileDetails,
+- an item-info provider that queries Steam PublishedFile ItemInfo,
+- a change-history provider that queries Steam PublishedFile Change History.
+
+The resolver collects candidate manifest snapshots from author snapshots, the ItemInfo manifest fallback, and change-history snapshots. Candidate metadata includes branch range, manifest/depot identity, source, timestamp and file size. The APK labels source provenance with values such as:
+
+- cm_get_item_info_author_snapshot
+- cm_get_item_info_manifest_id
+- cm_get_change_history_snapshot
+- webapi_hcontent_file
+- requested_branch_default_manifest
+- direct_file_url
+
+The branch ordering helper gives public and public-beta explicit sort ranks. Other branch names are not assumed to outrank them.
+
+The two paths must not be conflated:
+
+- The branches bridge operation returns the Apricityx /versions endpoint payload for the web bridge.
+- The downloader's native branch choices are resolved from Steam PublishedFile metadata and change-history snapshots, then passed into the Supply Station descriptor request as the selected branch/version.
+
+For STS2 compatibility, a robust iOS implementation should preserve both the selected branch/version identity and its source provenance. Do not silently substitute a default manifest when a requested branch could not be verified.
+
+### Catalog sort behavior verified in DEX
+
+The embedded SteamWorkshopCatalog.searchSupplyStation sends appId, page, pageSize, sort, days, and optional query to /api/workshop/mods. Its enum-to-service sort mapper emits these observed values:
+
+- recent
+- updated
+- subscriptions
+- popular
+
+The Cat Station bridge's older stationSearch path additionally accepts a tag filter and clamps page/page-size before constructing its request. Its UI-facing sort aliases include most-subscribed, top-rated, most-voted, updated, newest, most-recent, last-updated, and relevance; those aliases should not be treated as proven server sort values without tracing their mapping branches and observing the service contract.

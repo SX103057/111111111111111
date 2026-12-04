@@ -760,6 +760,8 @@ struct ContentView: View {
             _ = try taskStore.transition(id: record.id, to: .running)
             downloadTasks = try taskStore.load()
             taskStoreError = nil
+            downloadedURL = nil
+            downloadedDepotURLs = []
 
             let result = try await taskExecutor.execute(record) { value in
                 downloadProgress = value
@@ -781,6 +783,9 @@ struct ContentView: View {
                 updateDownloadTask(record.id, status: .cancelled)
                 statusMessage = "当前任务已取消；后续排队任务将继续。"
             } else {
+                SteamDiagnosticLog.shared.append(
+                    "Download task failed: source=\(record.source.rawValue), method=\(record.method.rawValue), error=\(SteamDiagnosticLog.describe(error))."
+                )
                 let failureKind: DownloadTaskFailureKind? =
                     (error as? SteamCMProtocolError)?.isManifestAccessDenied == true
                     ? .steamAuthorizationDenied

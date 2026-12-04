@@ -20,6 +20,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testDownloadHistoryStore") { try testDownloadHistoryStore() }
         try runSmokeTest("testDownloadTaskStore") { try testDownloadTaskStore() }
         try await runAsyncSmokeTest("testDownloadTaskExecutorRegistry") { try await testDownloadTaskExecutorRegistry() }
+        try await runAsyncSmokeTest("testSteamHandlerRejectsInvalidTasksBeforeNetwork") { try await testSteamHandlerRejectsInvalidTasksBeforeNetwork() }
         try runSmokeTest("testDownloadTaskExecutionErrors") { try testDownloadTaskExecutionErrors() }
         try runSmokeTest("testWorkshopLocalizedDescriptionFallback") { try testWorkshopLocalizedDescriptionFallback() }
         try runSmokeTest("testSteamWorkshopItemInputParsing") { try testSteamWorkshopItemInputParsing() }
@@ -50,7 +51,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testManifestZIPRejectsCorruptCRC") { try testManifestZIPRejectsCorruptCRC() }
         try runSmokeTest("testManifestZIPRejectsMultipleEntries") { try testManifestZIPRejectsMultipleEntries() }
 
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, diagnostic redaction and ZIP: 44 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, diagnostic redaction and ZIP: 45 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -189,6 +190,64 @@ enum ManifestParserSmokeTests {
             }
             return result
         }
+    }
+
+    @MainActor
+    private static func testSteamHandlerRejectsInvalidTasksBeforeNetwork() async throws {
+        let handler = SteamAnonymousDownloadTaskHandler()
+
+        func makeRecord(
+            source: WorkshopSourceKind = .steamAnonymous,
+            sourceItemID: String = "3677098410",
+            appID: String? = "646570",
+            publishedFileID: String? = "3677098410",
+            method: DownloadHistoryMethod = .directFile
+        ) -> DownloadTaskRecord {
+            DownloadTaskRecord(
+                id: UUID(),
+                queueOrder: 1,
+                source: source,
+                sourceItemID: sourceItemID,
+                title: "Handler validation test",
+                appID: appID,
+                publishedFileID: publishedFileID,
+                method: method,
+                createdAt: Date(),
+                updatedAt: Date(),
+                status: .queued,
+                attempt: 1,
+                errorMessage: nil
+            )
+        }
+
+        func expectInvalid(_ record: DownloadTaskRecord) async throws {
+            do {
+                _ = try await handler.execute(record) { _ in }
+                preconditionFailure("invalid Steam task was accepted")
+            } catch DownloadTaskExecutionError.invalidTask {
+                // Expected; invalid records must be rejected before any network request.
+            }
+        }
+
+        try await expectInvalid(makeRecord(source: .supplyStation, appID: nil, publishedFileID: nil))
+        try await expectInvalid(makeRecord(appID: nil))
+        try await expectInvalid(makeRecord(publishedFileID: nil))
+        try await expectInvalid(makeRecord(sourceItemID: "another-item"))
+        try await expectInvalid(makeRecord(appID: "not-an-app-id"))
+        try await expectInvalid(makeRecord(publishedFileID: "not-a-published-file-id"))
+        try await expectInvalid(makeRecord(appID: "0"))
+        try await expectInvalid(makeRecord(publishedFileID: "0"))
+
+        var reportedProgress = false
+        do {
+            _ = try await handler.execute(makeRecord(method: .other)) { _ in
+                reportedProgress = true
+            }
+            preconditionFailure("unsupported method was accepted")
+        } catch DownloadTaskExecutionError.unsupportedMethod {
+            // Expected; unsupported methods must not trigger a Steam details lookup.
+        }
+        precondition(!reportedProgress, "unsupported method triggered item resolution before rejection")
     }
 
     private static func testDownloadTaskExecutionErrors() throws {

@@ -67,9 +67,14 @@ struct SteamAnonymousDownloadTaskHandler: DownloadTaskSourceHandler {
     ) async throws -> DownloadTaskExecutionResult {
         guard record.source == sourceKind,
               let appID = record.appID,
+              UInt32(appID).map({ $0 > 0 }) == true,
               let publishedFileID = record.publishedFileID,
+              UInt64(publishedFileID).map({ $0 > 0 }) == true,
               record.sourceItemID == publishedFileID else {
             throw DownloadTaskExecutionError.invalidTask
+        }
+        guard record.method != .other else {
+            throw DownloadTaskExecutionError.unsupportedMethod
         }
 
         progress(.init(phase: .resolvingItemDetails))

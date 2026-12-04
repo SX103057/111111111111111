@@ -48,6 +48,8 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testDirectDownloadRedirectPolicy") { try testDirectDownloadRedirectPolicy() }
         try runSmokeTest("testSupplyStationAPIRequestURLs") { try testSupplyStationAPIRequestURLs() }
         try runSmokeTest("testSupplyStationTokenIntegerExpiry") { try testSupplyStationTokenIntegerExpiry() }
+        try runSmokeTest("testSupplyStationDownloadSessionPaths") { try testSupplyStationDownloadSessionPaths() }
+        try runSmokeTest("testSupplyStationDescriptorRefreshIdentity") { try testSupplyStationDescriptorRefreshIdentity() }
 
         try runSmokeTest("testSteamCMRejectsMalformedInput") { try testSteamCMRejectsMalformedInput() }
         try runSmokeTest("testSteamCMMultiExpansion") { try testSteamCMMultiExpansion() }
@@ -55,7 +57,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testManifestZIPRejectsCorruptCRC") { try testManifestZIPRejectsCorruptCRC() }
         try runSmokeTest("testManifestZIPRejectsMultipleEntries") { try testManifestZIPRejectsMultipleEntries() }
 
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, diagnostic redaction and ZIP: 49 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, diagnostic redaction and ZIP: 51 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -3851,6 +3853,77 @@ enum ManifestParserSmokeTests {
             query: "ticket=fake&expiration_time=1796385600"
         ).validated(for: endpoint, now: now)
         precondition(valid.expiresAt.timeIntervalSince1970 == 1_796_385_600)
+    }
+
+
+    private static func testSupplyStationDownloadSessionPaths() throws {
+        precondition(
+            try SupplyStationDownloadSession.manifestPath(
+                depotID: 1234,
+                manifestID: 987654321,
+                requestCode: 123456789
+            ) == "/depot/1234/manifest/987654321/5/123456789"
+        )
+        precondition(
+            try SupplyStationDownloadSession.chunkPath(
+                depotID: 1234,
+                chunkIDHex: "abcdef0123456789abcdef0123456789abcdef01"
+            ) == "/depot/1234/chunk/ABCDEF0123456789ABCDEF0123456789ABCDEF01"
+        )
+        do {
+            _ = try SupplyStationDownloadSession.chunkPath(
+                depotID: 0,
+                chunkIDHex: "abcdef0123456789abcdef0123456789abcdef01"
+            )
+            preconditionFailure("zero depot ID accepted")
+        } catch SupplyStationDownloadError.invalidResourceIdentity {
+            // Expected.
+        }
+        do {
+            _ = try SupplyStationDownloadSession.chunkPath(
+                depotID: 1234,
+                chunkIDHex: "../../etc/passwd"
+            )
+            preconditionFailure("unsafe chunk path accepted")
+        } catch SupplyStationDownloadError.invalidResourceIdentity {
+            // Expected.
+        }
+    }
+
+    private static func testSupplyStationDescriptorRefreshIdentity() throws {
+        let json = #"""
+        {
+          "mode": "UGC",
+          "appId": 2868840,
+          "publishedFileId": "1234567890",
+          "title": "Synthetic UGC fixture",
+          "fileName": "fixture.pck",
+          "contentVersion": "fixture-v1",
+          "manifestId": "123",
+          "depotId": 456,
+          "requestCode": "789",
+          "endpoints": [
+            { "origin": "https://cdn.example.invalid", "query": "ticket=fake" }
+          ],
+          "depotKeyBase64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+          "expiresAt": "2026-12-04T12:00:00Z"
+        }
+        """#.data(using: .utf8)!
+        let decoder = JSONDecoder()
+        let original = try decoder.decode(SupplyStationDescriptor.self, from: json)
+        let changedVersion = try decoder.decode(
+            SupplyStationDescriptor.self,
+            from: Data(String(data: json, encoding: .utf8)!
+                .replacingOccurrences(of: "fixture-v1", with: "fixture-v2").utf8)
+        )
+        let changedKey = try decoder.decode(
+            SupplyStationDescriptor.self,
+            from: Data(String(data: json, encoding: .utf8)!
+                .replacingOccurrences(of: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", with: "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=").utf8)
+        )
+        precondition(SupplyStationDownloadSession.hasSameContentIdentity(original, changedVersion) == false)
+        precondition(SupplyStationDownloadSession.hasSameContentIdentity(original, changedKey) == false)
+        precondition(SupplyStationDownloadSession.hasSameContentIdentity(original, original))
     }
 
     private static func encodeVarint(_ value: UInt64) -> [UInt8] {

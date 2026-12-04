@@ -376,7 +376,7 @@ struct ContentView: View {
                 .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
             }
             if let taskStoreError {
-                Label("任务状态保存失败：\\(taskStoreError)", systemImage: "exclamationmark.triangle")
+                Label("任务状态保存失败：\(taskStoreError)", systemImage: "exclamationmark.triangle")
                     .font(.footnote)
                     .foregroundStyle(.red)
             }
@@ -764,8 +764,6 @@ struct ContentView: View {
             let result = try await taskExecutor.execute(record) { value in
                 downloadProgress = value
             }
-            try Task.checkCancellation()
-
             if result.method == .directFile {
                 downloadedURL = result.fileURLs.first
                 downloadedDepotURLs = []
@@ -794,8 +792,8 @@ struct ContentView: View {
                     failureKind: failureKind
                 )
                 statusMessage = record.source == .steamAnonymous && record.method == .steamPipe
-                    ? "SteamPipe 下载失败：\\(error.localizedDescription)"
-                    : "任务失败：\\(error.localizedDescription)"
+                    ? "SteamPipe 下载失败：\(error.localizedDescription)"
+                    : "任务失败：\(error.localizedDescription)"
             }
             downloadProgress = nil
         }

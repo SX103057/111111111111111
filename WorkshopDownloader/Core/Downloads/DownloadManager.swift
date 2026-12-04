@@ -74,6 +74,7 @@ enum DirectDownloadError: Error, LocalizedError {
     case invalidOutputDirectory
     case insecureURL
     case redirectRejected
+    case fileSizeMismatch(expected: Int64, actual: Int64)
 
     var errorDescription: String? {
         switch self {
@@ -85,6 +86,8 @@ enum DirectDownloadError: Error, LocalizedError {
             return "此下载来源要求 HTTPS 地址，已停止请求。"
         case .redirectRejected:
             return "下载服务器尝试跳转到其他来源，已阻止以免泄露临时授权参数。"
+        case .fileSizeMismatch(let expected, let actual):
+            return "下载文件大小与来源声明不一致（应为 \(expected) 字节，实际收到 \(actual) 字节），已丢弃文件。"
         }
     }
 }
@@ -138,6 +141,7 @@ private final class DownloadProgressDelegate: NSObject, URLSessionDataDelegate, 
     private let suggestedFileName: String?
     private let fallbackFileName: String
     private let maximumBytes: Int64
+    private let expectedFileSizeBytes: Int64?
     private let initialURL: URL
     private let redirectPolicy: DownloadRedirectPolicy
     private let lock = NSLock()
@@ -158,6 +162,7 @@ private final class DownloadProgressDelegate: NSObject, URLSessionDataDelegate, 
         suggestedFileName: String?,
         fallbackFileName: String,
         maximumBytes: Int64,
+        expectedFileSizeBytes: Int64?,
         initialURL: URL,
         redirectPolicy: DownloadRedirectPolicy,
         handler: @escaping @MainActor @Sendable (Int64, Int64?) -> Void
@@ -169,6 +174,7 @@ private final class DownloadProgressDelegate: NSObject, URLSessionDataDelegate, 
         self.suggestedFileName = suggestedFileName
         self.fallbackFileName = fallbackFileName
         self.maximumBytes = maximumBytes
+        self.expectedFileSizeBytes = expectedFileSizeBytes
         self.initialURL = initialURL
         self.redirectPolicy = redirectPolicy
         self.handler = handler
@@ -230,6 +236,11 @@ private final class DownloadProgressDelegate: NSObject, URLSessionDataDelegate, 
         }
 
         let expected = response.expectedContentLength > 0 ? response.expectedContentLength : nil
+        if let expectedFileSizeBytes, let expected, expected != expectedFileSizeBytes {
+            record(error: DirectDownloadError.fileSizeMismatch(expected: expectedFileSizeBytes, actual: expected))
+            completionHandler(.cancel)
+            return
+        }
         if let expected, expected > maximumBytes {
             record(error: DirectDownloadError.sizeLimitExceeded(maximumBytes: maximumBytes))
             completionHandler(.cancel)
@@ -299,6 +310,7 @@ private final class DownloadProgressDelegate: NSObject, URLSessionDataDelegate, 
         let handle = fileHandle
         fileHandle = nil
         let response = httpResponse
+        let actualBytes = receivedBytes
         lock.unlock()
 
         var closeError: Error?
@@ -309,8 +321,19 @@ private final class DownloadProgressDelegate: NSObject, URLSessionDataDelegate, 
         }
 
         lock.lock()
-        let failure = storedError ?? error ?? closeError
+        let transferFailure = storedError ?? error ?? closeError
         lock.unlock()
+        let failure: Error?
+        if let transferFailure {
+            failure = transferFailure
+        } else if let expectedFileSizeBytes, actualBytes != expectedFileSizeBytes {
+            failure = DirectDownloadError.fileSizeMismatch(
+                expected: expectedFileSizeBytes,
+                actual: actualBytes
+            )
+        } else {
+            failure = nil
+        }
 
         let result: Result<URL, Error>
         if let failure {
@@ -400,6 +423,7 @@ struct DownloadManager {
         from remoteURL: URL,
         suggestedFileName: String? = nil,
         outputDirectoryName: String? = nil,
+        expectedFileSizeBytes: Int64? = nil,
         redirectPolicy: DownloadRedirectPolicy = .allowAny,
         progress: (@MainActor @Sendable (WorkshopDownloadProgress) -> Void)? = nil
     ) async throws -> URL {
@@ -467,6 +491,7 @@ struct DownloadManager {
             suggestedFileName: suggestedFileName,
             fallbackFileName: remoteURL.lastPathComponent,
             maximumBytes: maximumDirectDownloadBytes,
+            expectedFileSizeBytes: expectedFileSizeBytes,
             initialURL: remoteURL,
             redirectPolicy: redirectPolicy
         ) { received, expected in

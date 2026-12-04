@@ -4176,7 +4176,7 @@ enum ManifestParserSmokeTests {
                 return
             }
             print(
-                "LIVE SUPPLY STATION catalog sample: id=\(first.publishedFileID), titlePresent=\(!first.title.isEmpty), descriptionCharacters=\(first.description.count), authorPresent=\(first.authorName != nil), previewPresent=\(first.previewURL != nil), imageCount=\(first.imageURLs.count), fileSizePresent=\(first.fileSizeBytes != nil), updatedAtPresent=\(first.updatedAt != nil), subscriptionsPresent=\(first.subscriptions != nil)."
+                "LIVE SUPPLY STATION catalog sample: id=\(first.publishedFileID), titlePresent=\(!first.title.isEmpty), descriptionCharacters=\(first.description.count), creatorSteamIDPresent=\(first.creatorSteamID != nil), previewPresent=\(first.previewURL != nil), imageCount=\(first.imageURLs.count), fileSizePresent=\(first.fileSizeBytes != nil), updatedAtPresent=\(first.updatedAt != nil), subscriptionsPresent=\(first.subscriptions != nil)."
             )
             do {
                 let detail = try await client.fetchCatalogItem(
@@ -4192,7 +4192,7 @@ enum ManifestParserSmokeTests {
                 let detailRootKeys = (detailRoot?.keys.map { $0 }.sorted() ?? []).joined(separator: ",")
                 let detailItemKeys = (detailObject?.keys.map { $0 }.sorted() ?? []).joined(separator: ",")
                 print(
-                    "LIVE SUPPLY STATION item detail: idMatches=true, descriptionCharacters=\(detail.description.count), authorPresent=\(detail.authorName != nil), previewPresent=\(detail.previewURL != nil), imageCount=\(detail.imageURLs.count), fileSizePresent=\(detail.fileSizeBytes != nil), updatedAtPresent=\(detail.updatedAt != nil), rootKeys=[\(detailRootKeys)], itemKeys=[\(detailItemKeys)]."
+                    "LIVE SUPPLY STATION item detail: idMatches=true, descriptionCharacters=\(detail.description.count), creatorSteamIDPresent=\(detail.creatorSteamID != nil), previewPresent=\(detail.previewURL != nil), imageCount=\(detail.imageURLs.count), fileSizePresent=\(detail.fileSizeBytes != nil), updatedAtPresent=\(detail.updatedAt != nil), rootKeys=[\(detailRootKeys)], itemKeys=[\(detailItemKeys)]."
                 )
             } catch {
                 print("LIVE SUPPLY STATION item detail probe failed: \(error.localizedDescription)")

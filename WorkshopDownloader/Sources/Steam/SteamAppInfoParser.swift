@@ -5,6 +5,7 @@ enum SteamAppInfoParserError: LocalizedError {
     case invalidUTF8
     case embeddedNull
     case malformedKeyValues
+    case malformedKeyValuesAt(offset: Int, precedingByte: UInt8?)
 
     var errorDescription: String? {
         switch self {
@@ -16,6 +17,9 @@ enum SteamAppInfoParserError: LocalizedError {
             return "Steam AppInfo contains an unexpected NUL byte."
         case .malformedKeyValues:
             return "Steam AppInfo KeyValues data is malformed or ambiguous."
+        case .malformedKeyValuesAt(let offset, let precedingByte):
+            let byteText = precedingByte.map { String(format: "%02X", $0) } ?? "none"
+            return "Steam AppInfo KeyValues data is malformed or ambiguous at byte offset \(offset) (previousByte=\(byteText))."
         }
     }
 }
@@ -237,11 +241,19 @@ enum SteamAppInfoParser {
         }
 
         mutating func parse() throws -> [String: Node] {
-            let root = try parseObject(depth: 0, expectsEnd: false)
-            guard offset == bytes.count else {
-                throw SteamAppInfoParserError.malformedKeyValues
+            do {
+                let root = try parseObject(depth: 0, expectsEnd: false)
+                guard offset == bytes.count else {
+                    throw SteamAppInfoParserError.malformedKeyValues
+                }
+                return root
+            } catch SteamAppInfoParserError.malformedKeyValues {
+                let previousByte = offset > 0 && offset <= bytes.count ? bytes[offset - 1] : nil
+                throw SteamAppInfoParserError.malformedKeyValuesAt(
+                    offset: offset,
+                    precedingByte: previousByte
+                )
             }
-            return root
         }
 
         private mutating func parseObject(depth: Int, expectsEnd: Bool) throws -> [String: Node] {

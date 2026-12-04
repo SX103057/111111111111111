@@ -4224,7 +4224,7 @@ enum ManifestParserSmokeTests {
     private static func testSupplyStationDirectHandlerCleansUpFailedHTTPTransfer() async throws {
         let fileManager = FileManager.default
         let root = fileManager.temporaryDirectory
-            .appendingPathComponent("SupplyStation-DIRECT-Failure-\\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("SupplyStation-DIRECT-Failure-\(UUID().uuidString)", isDirectory: true)
         let documents = root.appendingPathComponent("Documents", isDirectory: true)
         let support = root.appendingPathComponent("ApplicationSupport", isDirectory: true)
         defer { try? fileManager.removeItem(at: root) }

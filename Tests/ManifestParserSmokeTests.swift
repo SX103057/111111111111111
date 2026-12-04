@@ -19,6 +19,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testDepotDownloadProgressValues") { try testDepotDownloadProgressValues() }
         try runSmokeTest("testDownloadHistoryStore") { try testDownloadHistoryStore() }
         try runSmokeTest("testDownloadTaskStore") { try testDownloadTaskStore() }
+        try runSmokeTest("testDownloadTaskSourceRouting") { try testDownloadTaskSourceRouting() }
         try runSmokeTest("testWorkshopLocalizedDescriptionFallback") { try testWorkshopLocalizedDescriptionFallback() }
         try runSmokeTest("testSteamWorkshopItemInputParsing") { try testSteamWorkshopItemInputParsing() }
         try runSmokeTest("testSteamAppInfoWorkshopDepotParser") { try testSteamAppInfoWorkshopDepotParser() }
@@ -48,7 +49,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testManifestZIPRejectsCorruptCRC") { try testManifestZIPRejectsCorruptCRC() }
         try runSmokeTest("testManifestZIPRejectsMultipleEntries") { try testManifestZIPRejectsMultipleEntries() }
 
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, diagnostic redaction and ZIP: 42 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, diagnostic redaction and ZIP: 43 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -96,6 +97,12 @@ enum ManifestParserSmokeTests {
         FileHandle.standardError.write(Data(("SMOKE START: " + name + "\n").utf8))
         try body()
         FileHandle.standardError.write(Data(("SMOKE PASS: " + name + "\n").utf8))
+    }
+
+    private static func testDownloadTaskSourceRouting() throws {
+        precondition(DownloadTaskSourceRouter.route(for: .steamAnonymous) == .steamAnonymous)
+        precondition(DownloadTaskSourceRouter.route(for: .supplyStation) == .unavailable(.supplyStation))
+        precondition(DownloadTaskSourceRouter.route(for: .importedFile) == .unavailable(.importedFile))
     }
 
     private static func testDiagnosticLogRedaction() throws {

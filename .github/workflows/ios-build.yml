@@ -138,6 +138,12 @@ jobs:
           set -o pipefail
           "$RUNNER_TEMP/manifest-parser-tests" --live-sts2-workshop-browse-probe
 
+      - name: Probe public Spire Supply Station STS2 catalog and item detail (non-blocking)
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          "$RUNNER_TEMP/manifest-parser-tests" --live-supply-station-catalog-probe
+
       - name: Package unsigned IPA
         run: |
           set -euo pipefail

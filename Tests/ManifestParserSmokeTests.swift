@@ -1584,7 +1584,8 @@ enum ManifestParserSmokeTests {
         let decryptedManifest = try encryptedManifest.decryptingFilenames(using: key)
         precondition(!decryptedManifest.filenamesEncrypted)
         precondition(decryptedManifest.files.first?.path == "mods/example.txt")
-        precondition(try encryptedManifest.preparingForDownload(depotKey: key) == decryptedManifest)
+        let preparedEncryptedManifest = try encryptedManifest.preparingForDownload(depotKey: key)
+        precondition(preparedEncryptedManifest == decryptedManifest)
 
         do {
             _ = try encryptedManifest.preparingForDownload(depotKey: nil)
@@ -1601,7 +1602,8 @@ enum ManifestParserSmokeTests {
             filenamesEncrypted: false,
             files: [encryptedFile]
         )
-        precondition(try clearManifest.preparingForDownload(depotKey: nil) == clearManifest)
+        let preparedClearManifest = try clearManifest.preparingForDownload(depotKey: nil)
+        precondition(preparedClearManifest == clearManifest)
 
         do {
             _ = try SteamDepotFilenameCryptor.decrypt("not-base64!", depotKey: key)

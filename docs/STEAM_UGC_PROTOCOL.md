@@ -76,6 +76,10 @@ flowchart TD
 
 这只是尝试访问公开 CDN 资源，并不授予额外权限。Steam CDN 仍决定请求是否可访问；HTTP 401/403 必须作为授权拒绝处理。只有获得正数 Manifest Request Code 后，Manifest 请求才可以使用对应的官方 CDN Token 刷新流程。不得生成、猜测或伪造请求码，也不得把无请求码的 401/403 当成成功。
 
+### 2.2 Depot Key 不可用时的严格降级
+
+Depot Key 请求失败时，可以先检查 Manifest 的 `filenamesEncrypted` 标记：如果文件名未加密，Manifest 可继续处理；如果已加密，必须停止并报告缺少 Key，不能把密文路径直接当作普通文件路径输出。Chunk 端同样只接受无需 Key 就能识别的格式（例如未加密的 raw/VZip/VZstd/ZIP），并继续执行解压长度和 Adler32 校验；密文或未知格式仍然失败。此回退不会取得、制造或绕过任何授权，只允许 Steam 实际返回的未加密内容通过。
+
 ## 3. Steam CM 匿名会话
 
 匿名会话不是 Steam 用户登录：

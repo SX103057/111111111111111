@@ -284,10 +284,19 @@ struct ContentView: View {
 
     private func itemCard(_ item: SteamWorkshopItemDetails) -> some View {
         let matchingTask = downloadTasks.first {
-            $0.appID == item.appID && $0.publishedFileID == item.publishedFileID
+            $0.source == .steamAnonymous
+                && $0.appID == item.appID
+                && $0.publishedFileID == item.publishedFileID
+        }
+        let matchingSupplyStationTask = downloadTasks.first {
+            $0.source == .supplyStation
+                && $0.appID == item.appID
+                && $0.publishedFileID == item.publishedFileID
         }
         let taskStatus = matchingTask?.status
         let hasActiveTask = taskStatus == .queued || taskStatus == .running
+        let supplyStationTaskStatus = matchingSupplyStationTask?.status
+        let hasActiveSupplyStationTask = supplyStationTaskStatus == .queued || supplyStationTaskStatus == .running
         return VStack(alignment: .leading, spacing: 12) {
             Text(item.title)
                 .font(.title3.weight(.semibold))
@@ -357,7 +366,12 @@ struct ContentView: View {
             if let matchingTask {
                 taskFeedback(for: matchingTask)
             }
-            if let matchingTask, matchingTask.status == .running,
+            if let matchingSupplyStationTask {
+                taskFeedback(for: matchingSupplyStationTask)
+            }
+            if let activeTask = [matchingTask, matchingSupplyStationTask]
+                .compactMap({ $0 })
+                .first(where: { $0.status == .running }),
                isDownloading, let downloadProgress {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(downloadProgress.phase.title)
@@ -380,6 +394,31 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
             }
+            if UInt32(item.appID) == 2868840 {
+                Divider()
+                Button {
+                    startSupplyStationDownload(item)
+                } label: {
+                    Label(
+                        hasActiveSupplyStationTask
+                            ? (supplyStationTaskStatus == .running ? "补给站正在下载" : "补给站已加入队列")
+                            : (supplyStationTaskStatus == .failed || supplyStationTaskStatus == .cancelled || supplyStationTaskStatus == .interrupted
+                                ? "再次使用补给站下载"
+                                : "使用尖塔补给站下载"),
+                        systemImage: supplyStationTaskStatus == .running
+                            ? "arrow.down.circle.fill"
+                            : "arrow.down.circle"
+                    )
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(isLookingUp || hasActiveSupplyStationTask)
+
+                Text("由补给站描述符选择 UGC 或直链模式；Steam 匿名下载仍保持独立。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
             if let taskStoreError {
                 Label("任务状态保存失败：\(taskStoreError)", systemImage: "exclamationmark.triangle")
                     .font(.footnote)
@@ -995,6 +1034,18 @@ struct ContentView: View {
             SteamDiagnosticLog.shared.append("Lookup: failed: \(SteamDiagnosticLog.describe(error)).")
             statusMessage = error.localizedDescription
         }
+    }
+
+    @MainActor
+    private func startSupplyStationDownload(_ item: SteamWorkshopItemDetails) {
+        enqueueDownloadTask(
+            source: .supplyStation,
+            sourceItemID: item.publishedFileID,
+            title: item.title,
+            appID: item.appID,
+            publishedFileID: item.publishedFileID,
+            method: .other
+        )
     }
 
     @MainActor

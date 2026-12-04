@@ -108,47 +108,77 @@ enum ManifestParserSmokeTests {
 
     @MainActor
     private static func testDownloadTaskExecutorRegistry() async throws {
-        let record = DownloadTaskRecord(
-            id: UUID(),
-            queueOrder: 1,
-            source: .supplyStation,
-            sourceItemID: "station-item",
-            title: "Registry test",
-            appID: nil,
-            publishedFileID: nil,
-            method: .other,
-            createdAt: Date(),
-            updatedAt: Date(),
-            status: .queued,
-            attempt: 1,
-            errorMessage: nil
-        )
+        func makeRecord(source: WorkshopSourceKind) -> DownloadTaskRecord {
+            DownloadTaskRecord(
+                id: UUID(),
+                queueOrder: 1,
+                source: source,
+                sourceItemID: source == .supplyStation ? "station-item" : "local-item",
+                title: "Registry test",
+                appID: nil,
+                publishedFileID: nil,
+                method: .other,
+                createdAt: Date(),
+                updatedAt: Date(),
+                status: .queued,
+                attempt: 1,
+                errorMessage: nil
+            )
+        }
 
-        do {
-            _ = try await DownloadTaskExecutor().execute(record) { _ in }
-            preconditionFailure("unregistered Supply Station source was accepted")
-        } catch let error as DownloadTaskExecutionError {
-            guard case .sourceUnavailable(.supplyStation) = error else {
-                preconditionFailure("unregistered source produced the wrong error")
+        let defaultRegistry = DownloadTaskExecutor()
+        precondition(defaultRegistry.supports(source: .steamAnonymous))
+        precondition(!defaultRegistry.supports(source: .supplyStation))
+        precondition(!defaultRegistry.supports(source: .importedFile))
+
+        for source in [WorkshopSourceKind.supplyStation, .importedFile] {
+            do {
+                _ = try await defaultRegistry.execute(makeRecord(source: source)) { _ in }
+                preconditionFailure("unregistered source was accepted: \\(source.rawValue)")
+            } catch let error as DownloadTaskExecutionError {
+                guard case .sourceUnavailable(let unavailableSource) = error,
+                      unavailableSource == source else {
+                    preconditionFailure("unregistered source produced the wrong error")
+                }
             }
         }
 
-        let stubResult = DownloadTaskExecutionResult(
+        let supplyResult = DownloadTaskExecutionResult(
             fileURLs: [],
             method: .other,
-            statusMessage: "stub handler selected"
+            statusMessage: "first supply handler"
+        )
+        let duplicateSupplyResult = DownloadTaskExecutionResult(
+            fileURLs: [],
+            method: .other,
+            statusMessage: "duplicate supply handler"
+        )
+        let importedResult = DownloadTaskExecutionResult(
+            fileURLs: [],
+            method: .other,
+            statusMessage: "imported handler"
         )
         let registry = DownloadTaskExecutor(
-            handlers: [StubDownloadTaskSourceHandler(result: stubResult)]
+            handlers: [
+                StubDownloadTaskSourceHandler(sourceKind: .supplyStation, result: supplyResult),
+                StubDownloadTaskSourceHandler(sourceKind: .supplyStation, result: duplicateSupplyResult),
+                StubDownloadTaskSourceHandler(sourceKind: .importedFile, result: importedResult)
+            ]
         )
-        let dispatched = try await registry.execute(record) { _ in }
-        precondition(dispatched.statusMessage == "stub handler selected")
+        precondition(registry.supports(source: .supplyStation))
+        precondition(registry.supports(source: .importedFile))
+
+        let supplyDispatch = try await registry.execute(makeRecord(source: .supplyStation)) { _ in }
+        precondition(supplyDispatch.statusMessage == "first supply handler")
+
+        let importedDispatch = try await registry.execute(makeRecord(source: .importedFile)) { _ in }
+        precondition(importedDispatch.statusMessage == "imported handler")
     }
 
     @MainActor
     private struct StubDownloadTaskSourceHandler: DownloadTaskSourceHandler {
+        let sourceKind: WorkshopSourceKind
         let result: DownloadTaskExecutionResult
-        var sourceKind: WorkshopSourceKind { .supplyStation }
 
         func execute(
             _ record: DownloadTaskRecord,

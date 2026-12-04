@@ -259,7 +259,20 @@ enum SteamAppInfoParser {
                 }
                 try recordToken()
                 let key = try readNullTerminatedString()
-                guard !key.isEmpty, values[key.lowercased()] == nil else {
+                if key.isEmpty {
+                    // PICS PackageInfo buffers can begin with an unnamed
+                    // top-level String node whose value is the package ID.
+                    // It is a root label, not a key/value entry.
+                    guard depth == 0, type == 1 else {
+                        throw SteamAppInfoParserError.malformedKeyValues
+                    }
+                    let rootLabel = try readNullTerminatedString()
+                    guard UInt32(rootLabel) != nil else {
+                        throw SteamAppInfoParserError.malformedKeyValues
+                    }
+                    continue
+                }
+                guard values[key.lowercased()] == nil else {
                     throw SteamAppInfoParserError.malformedKeyValues
                 }
                 let normalizedKey = key.lowercased()

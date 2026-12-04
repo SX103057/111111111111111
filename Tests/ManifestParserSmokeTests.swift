@@ -611,8 +611,9 @@ enum ManifestParserSmokeTests {
         )
         precondition(errorRecord.errorMessage == "任务未完成；请重新查询条目后从头重试。", "task error message did not redact URL data")
         precondition(errorRecord.failureKind == .steamAuthorizationDenied, "typed failure reason was not stored")
+        let persistedFailureKind = try store.load().first(where: { $0.id == errorRecord.id })?.failureKind
         precondition(
-            try store.load().first(where: { $0.id == errorRecord.id })?.failureKind == .steamAuthorizationDenied,
+            persistedFailureKind == .steamAuthorizationDenied,
             "typed failure reason did not survive task-store reload"
         )
         let afterFailedRemoval = try store.remove(id: errorRecord.id)

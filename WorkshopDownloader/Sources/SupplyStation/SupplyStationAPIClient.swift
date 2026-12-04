@@ -313,7 +313,7 @@ struct SupplyStationCatalogPage: Equatable {
 
     private static func stringValue(_ value: Any?) -> String? {
         if let value = value as? String { return value }
-        if let value is NSNull { return nil }
+        if value is NSNull { return nil }
         if let value = value as? NSNumber { return value.stringValue }
         return nil
     }
@@ -362,7 +362,7 @@ extension SupplyStationCatalogItem {
 
     private static func stringValue(_ value: Any?) -> String? {
         if let value = value as? String { return value }
-        if let value is NSNull { return nil }
+        if value is NSNull { return nil }
         if let value = value as? NSNumber { return value.stringValue }
         return nil
     }

@@ -215,9 +215,10 @@ struct SteamAnonymousDownloadTaskHandler: DownloadTaskSourceHandler {
 struct DownloadTaskExecutor {
     private let handlers: [WorkshopSourceKind: any DownloadTaskSourceHandler]
 
-    init(handlers: [any DownloadTaskSourceHandler] = [SteamAnonymousDownloadTaskHandler()]) {
+    init(handlers: [any DownloadTaskSourceHandler]? = nil) {
+        let configuredHandlers = handlers ?? [SteamAnonymousDownloadTaskHandler()]
         var registered: [WorkshopSourceKind: any DownloadTaskSourceHandler] = [:]
-        for handler in handlers where registered[handler.sourceKind] == nil {
+        for handler in configuredHandlers where registered[handler.sourceKind] == nil {
             registered[handler.sourceKind] = handler
         }
         self.handlers = registered

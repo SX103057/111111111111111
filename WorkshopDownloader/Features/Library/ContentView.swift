@@ -31,8 +31,9 @@ struct ContentView: View {
     private let historyStore = DownloadHistoryStore()
     private let taskStore = DownloadTaskStore()
 
-    init(taskExecutor: DownloadTaskExecutor = DownloadTaskExecutor()) {
-        self.taskExecutor = taskExecutor
+    @MainActor
+    init(taskExecutor: DownloadTaskExecutor? = nil) {
+        self.taskExecutor = taskExecutor ?? DownloadTaskExecutor()
     }
 
     var body: some View {

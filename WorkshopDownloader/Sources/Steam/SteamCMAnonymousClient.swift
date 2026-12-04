@@ -691,7 +691,7 @@ struct SteamCMAnonymousClient: Sendable {
         var seen = Set(primary.map { $0.lowercased() })
 
         for endpoint in primary {
-            guard let components = URLComponents(string: "wss://\\(endpoint)/cmsocket/"),
+            guard let components = URLComponents(string: "wss://\(endpoint)/cmsocket/"),
                   components.scheme == "wss",
                   let host = components.host,
                   !host.isEmpty,
@@ -704,12 +704,8 @@ struct SteamCMAnonymousClient: Sendable {
                 continue
             }
 
-            var secureFallback = components
-            secureFallback.port = 443
-            guard let fallbackURL = secureFallback.url else { continue }
-            let fallback = fallbackURL.absoluteString
-                .replacingOccurrences(of: "wss://", with: "")
-                .replacingOccurrences(of: "/cmsocket/", with: "")
+            let fallbackHost = host.contains(":") ? "[\(host)]" : host
+            let fallback = "\(fallbackHost):443"
             if seen.insert(fallback.lowercased()).inserted {
                 candidates.append(fallback)
             }

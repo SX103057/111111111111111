@@ -139,6 +139,7 @@ Do not change the current Steam anonymous path into an unauthenticated fallback.
 
 - \`d0de4e4\`: added \`SupplyStationModels.swift\` with the APK-matched descriptor, endpoint and token JSON shapes, strict validation, and synthetic offline tests for both UGC and DIRECT descriptors, item identity, expiry, HTTPS origins, and token-origin/expiry checks.
 - \`6e52ad0\`: added \`SteamDepotResourceSource\` as a download-scoped injection boundary. \`SteamContentDirectoryClient\` now has a second depot-download entry point that receives a manifest/chunk provider and a depot key, while both entry points reuse the same manifest parser, chunk processor, integrity checks, resource limits, and file writer. The original Steam CM/CDN authorization entry point remains intact.
+- \`9b7f491\`: added a redirect policy to the bounded direct-download manager. The default keeps existing Steam URL behavior; callers can request same-origin HTTPS-only redirects to prevent forwarding a signed direct URL across hosts. Offline tests cover same-origin, cross-origin, HTTPS downgrade and alternate-port cases.
 - GitHub Actions run \`#304\` for commit \`6e52ad0\` completed successfully: iOS Release build, smoke-test step, direct-download progress/cancellation checks, existing non-blocking public Steam probes, and unsigned IPA packaging all passed.
 - CI artifact: [WorkshopDownloader unsigned IPA](https://github.com/SX103057/111111111111111/actions/runs/47298619575/artifacts/15823372239). It expires on 2026-12-11.
 

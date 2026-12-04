@@ -4199,7 +4199,8 @@ enum ManifestParserSmokeTests {
         precondition(result.fileURLs.count == 1, "DIRECT handler did not return exactly one file")
         let savedURL = result.fileURLs[0]
         precondition(savedURL.lastPathComponent == "mock-mod.zip", "descriptor filename was not used")
-        precondition(try Data(contentsOf: savedURL) == payload, "saved file bytes differ from the mocked transfer")
+        let savedData = try Data(contentsOf: savedURL)
+        precondition(savedData == payload, "saved file bytes differ from the mocked transfer")
         precondition(savedURL.path.contains("/Documents/Downloads/"), "file was not saved below Documents/Downloads")
         precondition(phases.contains(.resolvingItemDetails) && phases.contains(.downloadingDirectFile) && phases.contains(.completed),
                      "expected handler progress phases were not emitted")

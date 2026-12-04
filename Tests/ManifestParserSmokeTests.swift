@@ -818,11 +818,15 @@ enum ManifestParserSmokeTests {
             data.append(contentsOf: value.utf8)
             data.append(0)
         }
+        func appendBinaryUInt32(_ value: UInt32, to data: inout Data) {
+            var littleEndian = value.littleEndian
+            withUnsafeBytes(of: &littleEndian) { data.append(contentsOf: $0) }
+        }
         func appendBinaryWideString(_ key: String, _ value: String, to data: inout Data) {
             data.append(5)
             appendBinaryKey(key, to: &data)
             let codeUnits = Array(value.utf16) + [0]
-            appendUInt32LE(UInt32(codeUnits.count), to: &data)
+            appendBinaryUInt32(UInt32(codeUnits.count), to: &data)
             for codeUnit in codeUnits {
                 var littleEndian = codeUnit.littleEndian
                 withUnsafeBytes(of: &littleEndian) { data.append(contentsOf: $0) }
@@ -831,7 +835,7 @@ enum ManifestParserSmokeTests {
         func appendBinaryBlob(_ key: String, _ value: [UInt8], to data: inout Data) {
             data.append(9)
             appendBinaryKey(key, to: &data)
-            appendUInt32LE(UInt32(value.count), to: &data)
+            appendBinaryUInt32(UInt32(value.count), to: &data)
             data.append(contentsOf: value)
         }
         func appendBinaryObjectStart(_ key: String, to data: inout Data) {
@@ -942,7 +946,7 @@ enum ManifestParserSmokeTests {
         var truncatedBlob = Data()
         truncatedBlob.append(9)
         appendBinaryKey("payload", to: &truncatedBlob)
-        appendUInt32LE(4, to: &truncatedBlob)
+        appendBinaryUInt32(4, to: &truncatedBlob)
         truncatedBlob.append(contentsOf: [0xAA, 0xBB])
         truncatedBlob.append(8)
         do {

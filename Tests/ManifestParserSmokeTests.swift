@@ -54,6 +54,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testSupplyStationDescriptorRefreshIdentity") { try testSupplyStationDescriptorRefreshIdentity() }
         try runSmokeTest("testSupplyStationTokenCacheExpiry") { try testSupplyStationTokenCacheExpiry() }
         try runSmokeTest("testSupplyStationAutomaticTaskMode") { try testSupplyStationAutomaticTaskMode() }
+        try await runAsyncSmokeTest("testSupplyStationHandlerRejectsInvalidTasksBeforeNetwork") { try await testSupplyStationHandlerRejectsInvalidTasksBeforeNetwork() }
 
         try runSmokeTest("testSteamCMRejectsMalformedInput") { try testSteamCMRejectsMalformedInput() }
         try runSmokeTest("testSteamCMMultiExpansion") { try testSteamCMMultiExpansion() }
@@ -61,7 +62,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testManifestZIPRejectsCorruptCRC") { try testManifestZIPRejectsCorruptCRC() }
         try runSmokeTest("testManifestZIPRejectsMultipleEntries") { try testManifestZIPRejectsMultipleEntries() }
 
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, Supply Station catalog, diagnostic redaction and ZIP: 55 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, Supply Station catalog, diagnostic redaction and ZIP: 56 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -4000,6 +4001,58 @@ enum ManifestParserSmokeTests {
         )
     }
 
+
+    @MainActor
+    private static func testSupplyStationHandlerRejectsInvalidTasksBeforeNetwork() async throws {
+        let handler = SupplyStationDownloadTaskHandler()
+
+        func makeRecord(
+            source: WorkshopSourceKind = .supplyStation,
+            sourceItemID: String = "1234567890",
+            appID: String? = "2868840",
+            publishedFileID: String? = "1234567890"
+        ) -> DownloadTaskRecord {
+            DownloadTaskRecord(
+                id: UUID(),
+                queueOrder: 1,
+                source: source,
+                sourceItemID: sourceItemID,
+                title: "Supply Station handler validation",
+                appID: appID,
+                publishedFileID: publishedFileID,
+                method: .other,
+                createdAt: Date(),
+                updatedAt: Date(),
+                status: .queued,
+                attempt: 1,
+                errorMessage: nil
+            )
+        }
+
+        let invalidRecords = [
+            makeRecord(source: .steamAnonymous),
+            makeRecord(sourceItemID: "different-item"),
+            makeRecord(appID: nil),
+            makeRecord(appID: "not-an-app-id"),
+            makeRecord(appID: "0"),
+            makeRecord(publishedFileID: nil),
+            makeRecord(publishedFileID: "not-a-published-file-id"),
+            makeRecord(publishedFileID: "0")
+        ]
+
+        for record in invalidRecords {
+            var reportedProgress = false
+            do {
+                _ = try await handler.execute(record) { _ in
+                    reportedProgress = true
+                }
+                preconditionFailure("invalid Supply Station task was accepted")
+            } catch DownloadTaskExecutionError.invalidTask {
+                // Invalid identity must be rejected before descriptor lookup or progress.
+            }
+            precondition(!reportedProgress, "invalid Supply Station task reached the network path")
+        }
+    }
 
     private static func testSupplyStationAutomaticTaskMode() throws {
         let validAutomaticRecord = DownloadTaskRecord(

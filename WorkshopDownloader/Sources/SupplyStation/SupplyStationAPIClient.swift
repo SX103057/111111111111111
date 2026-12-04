@@ -213,3 +213,234 @@ struct SupplyStationAPIClient {
         return url
     }
 }
+
+
+/// Sort values observed in Cat Station's APK service mapper.
+/// Do not substitute UI aliases such as "most-subscribed" here.
+enum SupplyStationCatalogSort: String, CaseIterable {
+    case recent
+    case updated
+    case subscriptions
+    case popular
+}
+
+struct SupplyStationCatalogItem: Equatable, Identifiable {
+    var id: String { publishedFileID }
+
+    let publishedFileID: String
+    let title: String
+    let description: String
+    let authorName: String?
+    let previewURL: URL?
+    let imageURLs: [URL]
+    let fileSizeBytes: Int64?
+    let updatedAt: String?
+    let updatedAtUnix: Int64?
+    let subscriptions: Int64?
+}
+
+struct SupplyStationCatalogPage: Equatable {
+    let items: [SupplyStationCatalogItem]
+    let page: Int?
+    let pageSize: Int?
+    let totalCount: Int64?
+    let totalPages: Int?
+    let hasNextPage: Bool
+
+    static func parse(_ data: Data) throws -> SupplyStationCatalogPage {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let rawItems = root["items"] as? [Any] else {
+            throw SupplyStationAPIError.invalidResponse
+        }
+
+        let items = rawItems.compactMap { raw -> SupplyStationCatalogItem? in
+            guard let object = raw as? [String: Any] else { return nil }
+            return SupplyStationCatalogItem.parse(object)
+        }
+        return SupplyStationCatalogPage(
+            items: items,
+            page: integerValue(root["page"]),
+            pageSize: integerValue(root["pageSize"]),
+            totalCount: int64Value(root["totalCount"]),
+            totalPages: integerValue(root["totalPages"]),
+            hasNextPage: boolValue(root["hasNextPage"]) ?? false
+        )
+    }
+
+    private static func integerValue(_ value: Any?) -> Int? {
+        guard let text = stringValue(value) else { return nil }
+        return Int(text)
+    }
+
+    private static func int64Value(_ value: Any?) -> Int64? {
+        guard let text = stringValue(value) else { return nil }
+        return Int64(text)
+    }
+
+    private static func boolValue(_ value: Any?) -> Bool? {
+        if let value = value as? Bool { return value }
+        guard let text = stringValue(value)?.lowercased() else { return nil }
+        switch text {
+        case "true", "1": return true
+        case "false", "0": return false
+        default: return nil
+        }
+    }
+
+    private static func stringValue(_ value: Any?) -> String? {
+        if let value = value as? String { return value }
+        if let value = value as? NSNumber { return value.stringValue }
+        return nil
+    }
+}
+
+extension SupplyStationCatalogItem {
+    static func parse(_ object: [String: Any]) -> SupplyStationCatalogItem? {
+        guard let rawID = stringValue(object["publishedFileId"]),
+              SupplyStationDescriptor.isPositiveDecimal(rawID),
+              let numericID = UInt64(rawID) else {
+            return nil
+        }
+        let imageURLs = (object["imageUrls"] as? [Any] ?? [])
+            .compactMap { stringValue($0) }
+            .compactMap(safeHTTPURL)
+        return SupplyStationCatalogItem(
+            publishedFileID: String(numericID),
+            title: stringValue(object["title"]) ?? "Workshop \(numericID)",
+            description: stringValue(object["description"]) ?? "",
+            authorName: stringValue(object["authorName"]),
+            previewURL: stringValue(object["previewUrl"]).flatMap(safeHTTPURL),
+            imageURLs: imageURLs,
+            fileSizeBytes: int64Value(object["fileSizeBytes"]).flatMap { $0 >= 0 ? $0 : nil },
+            updatedAt: stringValue(object["updatedAt"]),
+            updatedAtUnix: int64Value(object["updatedAtUnix"]),
+            subscriptions: int64Value(object["subscriptions"]).flatMap { $0 >= 0 ? $0 : nil }
+        )
+    }
+
+    private static func stringValue(_ value: Any?) -> String? {
+        if let value = value as? String { return value }
+        if let value = value as? NSNumber { return value.stringValue }
+        return nil
+    }
+
+    private static func int64Value(_ value: Any?) -> Int64? {
+        guard let text = stringValue(value) else { return nil }
+        return Int64(text)
+    }
+
+    private static func safeHTTPURL(_ value: String) -> URL? {
+        guard let components = URLComponents(string: value),
+              let scheme = components.scheme?.lowercased(),
+              scheme == "https" || scheme == "http",
+              let host = components.host, !host.isEmpty,
+              components.user == nil, components.password == nil else {
+            return nil
+        }
+        return components.url
+    }
+}
+
+extension SupplyStationAPIClient {
+    static func catalogURL(
+        appID: UInt32,
+        page: Int,
+        pageSize: Int,
+        sort: SupplyStationCatalogSort,
+        days: Int? = nil,
+        query: String? = nil,
+        baseURL: URL = serviceBaseURL
+    ) throws -> URL {
+        guard appID > 0, page > 0, (1...100).contains(pageSize), isValidBaseURL(baseURL) else {
+            throw SupplyStationAPIError.invalidRequest
+        }
+        var queryItems = [
+            URLQueryItem(name: "appId", value: String(appID)),
+            URLQueryItem(name: "page", value: String(page)),
+            URLQueryItem(name: "pageSize", value: String(pageSize)),
+            URLQueryItem(name: "sort", value: sort.rawValue)
+        ]
+        if let days {
+            guard (1...3650).contains(days) else {
+                throw SupplyStationAPIError.invalidRequest
+            }
+            queryItems.append(URLQueryItem(name: "days", value: String(days)))
+        }
+        if let query {
+            let normalized = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard normalized.utf8.count <= 256,
+                  !normalized.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
+                throw SupplyStationAPIError.invalidRequest
+            }
+            if !normalized.isEmpty {
+                queryItems.append(URLQueryItem(name: "query", value: normalized))
+            }
+        }
+        return try makeURL(
+            baseURL: baseURL,
+            path: "/api/workshop/mods",
+            queryItems: queryItems
+        )
+    }
+
+    static func catalogItemURL(
+        appID: UInt32,
+        publishedFileID: String,
+        baseURL: URL = serviceBaseURL
+    ) throws -> URL {
+        guard appID > 0,
+              SupplyStationDescriptor.isPositiveDecimal(publishedFileID),
+              isValidBaseURL(baseURL) else {
+            throw SupplyStationAPIError.invalidRequest
+        }
+        return try makeURL(
+            baseURL: baseURL,
+            path: "/api/workshop/item",
+            queryItems: [
+                URLQueryItem(name: "appId", value: String(appID)),
+                URLQueryItem(name: "publishedFileId", value: publishedFileID)
+            ]
+        )
+    }
+
+    func fetchCatalog(
+        appID: UInt32,
+        page: Int = 1,
+        pageSize: Int = 30,
+        sort: SupplyStationCatalogSort = .popular,
+        days: Int? = nil,
+        query: String? = nil
+    ) async throws -> SupplyStationCatalogPage {
+        let url = try Self.catalogURL(
+            appID: appID,
+            page: page,
+            pageSize: pageSize,
+            sort: sort,
+            days: days,
+            query: query,
+            baseURL: baseURL
+        )
+        return try SupplyStationCatalogPage.parse(await fetchJSON(from: url))
+    }
+
+    func fetchCatalogItem(
+        appID: UInt32,
+        publishedFileID: String
+    ) async throws -> SupplyStationCatalogItem {
+        let url = try Self.catalogItemURL(
+            appID: appID,
+            publishedFileID: publishedFileID,
+            baseURL: baseURL
+        )
+        let data = try await fetchJSON(from: url)
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw SupplyStationAPIError.invalidResponse
+        }
+        let object = (root["item"] as? [String: Any]) ?? root
+        guard let item = SupplyStationCatalogItem.parse(object),
+              item.publishedFileID == publishedFileID else {
+            throw SupplyStationAPIError.invalidResponse
+        }
+        return item
+    }
+}

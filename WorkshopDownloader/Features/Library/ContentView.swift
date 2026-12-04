@@ -154,6 +154,19 @@ struct ContentView: View {
                         .keyboardType(.numberPad)
                         .textFieldStyle(.roundedBorder)
                         .disabled(isBrowsing || isLookingUp || isBrowsingSupplyStation || isLookingUpSupplyStation)
+                        .onChange(of: appID) { _ in
+                            // Never leave results from a previous game's AppID visible under the new ID.
+                            browseItems = []
+                            browsePage = 1
+                            browseHasNextPage = false
+                            browseError = nil
+                            supplyStationItems = []
+                            supplyStationPage = 1
+                            supplyStationHasNextPage = false
+                            supplyStationError = nil
+                            itemDetails = nil
+                            supplyStationDetails = nil
+                        }
 
                     if discoverySource == .steam {
                         Picker("Steam 排序", selection: $browseSort) {

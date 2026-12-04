@@ -439,7 +439,7 @@ struct ContentView: View {
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                         if !item.description.isEmpty {
-                            Text(SteamWorkshopClient.plainTextDescription(item.description))
+                            Text(SteamWorkshopBrowseParser.plainTextDescription(item.description))
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(3)
@@ -507,7 +507,7 @@ struct ContentView: View {
 
     private func supplyStationItemCard(_ item: SupplyStationCatalogItem) -> some View {
         let appIDString = item.appID.map { String($0) }
-        let readableDescription = SteamWorkshopClient.plainTextDescription(item.description)
+        let readableDescription = SteamWorkshopBrowseParser.plainTextDescription(item.description)
         let matchingTask = downloadTasks.first {
             $0.source == .supplyStation
                 && $0.appID == appIDString

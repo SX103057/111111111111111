@@ -3249,8 +3249,9 @@ enum ManifestParserSmokeTests {
         )
         let message = error.localizedDescription
         precondition(message.contains("AccessDenied"))
-        precondition(message.contains("匿名会话"))
-        precondition(message.contains("AppID、DepotID、ManifestID"))
+        precondition(message.contains("匿名 Manifest 授权请求"))
+        precondition(message.contains("访问授权限制"))
+        precondition(message.contains("不会尝试未授权的 CDN 回退"))
         precondition(message.contains("暂不可通过匿名 SteamPipe 下载"))
         precondition(error.blocksUnauthenticatedManifestFallback)
 

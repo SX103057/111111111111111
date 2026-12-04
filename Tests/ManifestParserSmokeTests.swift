@@ -377,6 +377,7 @@ enum ManifestParserSmokeTests {
         let savedURL = try await DownloadManager().download(
             from: remoteURL,
             suggestedFileName: fileName,
+            expectedFileSizeBytes: Int64(payloadSize),
             progress: { value in
                 updates.append(value)
             }
@@ -403,7 +404,24 @@ enum ManifestParserSmokeTests {
             "download progress did not reach the complete response size"
         )
         precondition(updates.last?.phase == .completed, "a late progress event regressed the completed state")
-        print("DIRECT DOWNLOAD progress + payload verification succeeded: bytes=\(received.count)")
+
+        let stagingFilesBeforeMismatch = try directDownloadStagingFiles()
+        do {
+            _ = try await DownloadManager().download(
+                from: remoteURL,
+                suggestedFileName: "WorkshopDownloader-size-mismatch-\(UUID().uuidString).bin",
+                expectedFileSizeBytes: Int64(payloadSize - 1)
+            )
+            preconditionFailure("DIRECT download accepted a response whose Content-Length disagreed with the descriptor")
+        } catch DirectDownloadError.fileSizeMismatch(let expected, let actual) {
+            precondition(expected == Int64(payloadSize - 1))
+            precondition(actual == Int64(payloadSize))
+        }
+        precondition(
+            try directDownloadStagingFiles() == stagingFilesBeforeMismatch,
+            "DIRECT size mismatch left a staging file behind"
+        )
+        print("DIRECT DOWNLOAD progress, payload and declared-size verification succeeded: bytes=\(received.count)")
     }
 
     @MainActor

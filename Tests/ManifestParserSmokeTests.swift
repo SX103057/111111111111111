@@ -1064,6 +1064,8 @@ enum ManifestParserSmokeTests {
                 depotID: 2868840
             )
             preconditionFailure("truncated VBKV headers must be rejected")
+        } catch SteamAppInfoParserError.malformedKeyValuesAt(_, _) {
+            // Expected: binary parser rejected the truncated header with an offset.
         } catch SteamAppInfoParserError.malformedKeyValues {
             // Expected.
         }
@@ -1081,6 +1083,8 @@ enum ManifestParserSmokeTests {
                 depotID: 2868840
             )
             preconditionFailure("truncated binary blobs must be rejected")
+        } catch SteamAppInfoParserError.malformedKeyValuesAt(_, _) {
+            // Expected: binary parser rejected the truncated blob with an offset.
         } catch SteamAppInfoParserError.malformedKeyValues {
             // Expected.
         }

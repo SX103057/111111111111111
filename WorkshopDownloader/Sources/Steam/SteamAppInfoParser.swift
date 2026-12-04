@@ -123,6 +123,45 @@ enum SteamAppInfoParser {
         } else {
             values = root
         }
+        return try packageAccess(
+            in: values,
+            appID: appID,
+            depotID: depotID
+        )
+    }
+
+    /// Steam's PICS PackageInfo.buffer has a four-byte prefix before its
+    /// binary KV1 tree. The tree is rooted at the decimal package ID.
+    static func anonymousPackageAccess(
+        fromPICSBuffer buffer: Data,
+        packageID: UInt32,
+        appID: UInt32,
+        depotID: UInt32
+    ) throws -> (containsAppID: Bool, containsDepotID: Bool, appIDCount: Int, depotIDCount: Int) {
+        guard buffer.count > 4, buffer.count <= maximumPayloadBytes else {
+            throw SteamAppInfoParserError.malformedKeyValues
+        }
+        let keyValuesBuffer = Data(buffer.dropFirst(4))
+        let root = try parseRoot(from: keyValuesBuffer)
+        guard case .object(let packageValues) = root[String(packageID)] else {
+            throw SteamAppInfoParserError.malformedKeyValues
+        }
+        guard case .scalar(let rawPackageID) = packageValues["packageid"],
+              UInt32(rawPackageID) == packageID else {
+            throw SteamAppInfoParserError.malformedKeyValues
+        }
+        return try packageAccess(
+            in: packageValues,
+            appID: appID,
+            depotID: depotID
+        )
+    }
+
+    private static func packageAccess(
+        in values: [String: Node],
+        appID: UInt32,
+        depotID: UInt32
+    ) throws -> (containsAppID: Bool, containsDepotID: Bool, appIDCount: Int, depotIDCount: Int) {
         func identifiers(_ key: String) throws -> Set<UInt32> {
             guard let node = values[key] else { return [] }
             guard case .object(let children) = node else {
@@ -271,18 +310,8 @@ enum SteamAppInfoParser {
                 }
                 try recordToken()
                 let key = try readNullTerminatedString()
-                if key.isEmpty {
-                    // PICS PackageInfo buffers can begin with an unnamed
-                    // top-level String node whose value is the package ID.
-                    // It is a root label, not a key/value entry.
-                    guard depth == 0, type == 1 else {
-                        throw SteamAppInfoParserError.malformedKeyValues
-                    }
-                    let rootLabel = try readNullTerminatedString()
-                    guard UInt32(rootLabel) != nil else {
-                        throw SteamAppInfoParserError.malformedKeyValues
-                    }
-                    continue
+                guard !key.isEmpty else {
+                    throw SteamAppInfoParserError.malformedKeyValues
                 }
                 guard values[key.lowercased()] == nil else {
                     throw SteamAppInfoParserError.malformedKeyValues

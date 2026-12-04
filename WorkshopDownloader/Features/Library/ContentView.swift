@@ -27,9 +27,13 @@ struct ContentView: View {
     @State private var didRestoreTaskState = false
 
     private let steamClient = SteamWorkshopClient()
-    private let taskExecutor = DownloadTaskExecutor()
+    private let taskExecutor: DownloadTaskExecutor
     private let historyStore = DownloadHistoryStore()
     private let taskStore = DownloadTaskStore()
+
+    init(taskExecutor: DownloadTaskExecutor = DownloadTaskExecutor()) {
+        self.taskExecutor = taskExecutor
+    }
 
     var body: some View {
         TabView {

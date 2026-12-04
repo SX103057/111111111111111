@@ -322,6 +322,10 @@ struct SteamCMAnonymousClient: Sendable {
                         responseBodies: packageBodies,
                         requestedPackageID: anonymousPackageID
                     )
+                    let packageBufferBytes = packageResult.packageInfoBuffer?.count ?? 0
+                    diagnosticLog(
+                        "Anonymous package response parsed: packageID=\(anonymousPackageID), fragments=\(packageBodies.count), bufferPresent=\(packageResult.packageInfoBuffer != nil), bufferBytes=\(packageBufferBytes), missingToken=\(packageResult.missingToken), unknownPackageID=\(packageResult.unknownPackageID)."
+                    )
                     if let packageBuffer = packageResult.packageInfoBuffer,
                        !packageResult.missingToken,
                        !packageResult.unknownPackageID {

@@ -3711,7 +3711,7 @@ enum ManifestParserSmokeTests {
           "depotId": 456,
           "requestCode": "789",
           "endpoints": [
-            { "origin": "https://cdn.example.invalid", "query": "ticket=fake" }
+            { "origin": "https://cdn.example.invalid", "query": null }
           ],
           "depotKeyBase64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
           "expiresAt": "2026-12-04T12:00:00Z"
@@ -3744,6 +3744,8 @@ enum ManifestParserSmokeTests {
         precondition(validatedUGC.requestCode == 789)
         precondition(validatedUGC.depotKey?.count == 32)
         precondition(validatedUGC.endpoints.first?.origin == "https://cdn.example.invalid")
+        precondition(validatedUGC.endpoints.first?.query == "", "null descriptor CDN query was not normalized to empty")
+
 
         let direct = try decoder.decode(SupplyStationDescriptor.self, from: validDIRECTJSON)
         let validatedDIRECT = try direct.validated(

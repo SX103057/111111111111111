@@ -1,0 +1,177 @@
+import Foundation
+
+/// Executes tasks authorized by a Supply Station descriptor.
+/// Steam anonymous tasks remain isolated in SteamAnonymousDownloadTaskHandler.
+@MainActor
+struct SupplyStationDownloadTaskHandler: DownloadTaskSourceHandler {
+    let sourceKind: WorkshopSourceKind = .supplyStation
+    private let apiClient: SupplyStationAPIClient
+    private let downloadManager: DownloadManager
+    private let historyStore: DownloadHistoryStore
+    private let fileManager: FileManager
+
+    init(
+        apiClient: SupplyStationAPIClient = SupplyStationAPIClient(),
+        downloadManager: DownloadManager = DownloadManager(),
+        historyStore: DownloadHistoryStore = DownloadHistoryStore(),
+        fileManager: FileManager = .default
+    ) {
+        self.apiClient = apiClient
+        self.downloadManager = downloadManager
+        self.historyStore = historyStore
+        self.fileManager = fileManager
+    }
+
+    func execute(
+        _ record: DownloadTaskRecord,
+        progress: @escaping @MainActor @Sendable (WorkshopDownloadProgress) -> Void
+    ) async throws -> DownloadTaskExecutionResult {
+        guard record.source == sourceKind,
+              let appIDString = record.appID,
+              let appID = UInt32(appIDString), appID > 0,
+              let publishedFileID = record.publishedFileID,
+              SupplyStationDescriptor.isPositiveDecimal(publishedFileID),
+              record.sourceItemID == publishedFileID,
+              record.method != .other else {
+            throw DownloadTaskExecutionError.invalidTask
+        }
+
+        try Task.checkCancellation()
+        progress(.init(phase: .resolvingItemDetails))
+        let descriptor = try await apiClient.fetchDescriptor(
+            appID: appID,
+            publishedFileID: publishedFileID
+        )
+        try Task.checkCancellation()
+
+        let title = descriptor.source.title.isEmpty ? record.title : descriptor.source.title
+        let outputDirectoryName = try uniqueOutputDirectoryName(
+            title: title,
+            publishedFileID: publishedFileID
+        )
+        let documentsDirectory = try fileManager.url(
+            for: .documentDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        )
+
+        let fileURLs: [URL]
+        let method: DownloadHistoryMethod
+        let completionMessage: String
+
+        switch descriptor.mode {
+        case .direct:
+            guard let remoteURL = descriptor.directURL else {
+                throw DownloadTaskExecutionError.directFileUnavailable
+            }
+            method = .directFile
+            progress(.init(phase: .downloadingDirectFile))
+            let savedURL = try await downloadManager.download(
+                from: remoteURL,
+                suggestedFileName: descriptor.source.fileName,
+                outputDirectoryName: outputDirectoryName,
+                redirectPolicy: .sameOriginHTTPS,
+                progress: progress
+            )
+            fileURLs = [savedURL]
+            completionMessage = "补给站直链下载完成，文件已保存到 Downloads/\(outputDirectoryName)/。"
+
+        case .ugc:
+            guard let depotID = descriptor.depotID,
+                  let manifestID = descriptor.manifestID else {
+                throw DownloadTaskExecutionError.steamPipeUnavailable
+            }
+            method = .steamPipe
+            let outputDirectory = try createOutputDirectory(named: outputDirectoryName)
+            let selection = SupplyStationDownloadSelection(
+                appID: appID,
+                publishedFileID: publishedFileID,
+                gameBranch: nil,
+                selectedManifestID: manifestID
+            )
+            let session = try SupplyStationDownloadSession(
+                descriptor: descriptor,
+                selection: selection,
+                apiClient: apiClient
+            )
+            let resourceSource = try await session.makeResourceSource()
+            try Task.checkCancellation()
+            progress(.init(phase: .resolvingWorkshopDepot))
+            fileURLs = try await SteamContentDirectoryClient().downloadAndSaveDepot(
+                appID: appID,
+                depotID: depotID,
+                manifestID: manifestID,
+                to: outputDirectory,
+                resourceSource: resourceSource,
+                progress: progress
+            )
+            completionMessage = "补给站 UGC 下载完成，已保存 \(fileURLs.count) 个文件。目录：Downloads/\(outputDirectoryName)"
+
+        }
+
+        let historyWarning: String?
+        do {
+            _ = try historyStore.record(
+                source: .supplyStation,
+                sourceItemID: publishedFileID,
+                title: title,
+                appID: appIDString,
+                publishedFileID: publishedFileID,
+                method: method,
+                fileURLs: fileURLs,
+                documentsDirectory: documentsDirectory
+            )
+            historyWarning = nil
+        } catch {
+            historyWarning = error.localizedDescription
+        }
+
+        let statusMessage: String
+        if let historyWarning {
+            statusMessage = "\(completionMessage)，但历史记录保存失败：\(historyWarning)"
+        } else {
+            statusMessage = completionMessage
+        }
+        return DownloadTaskExecutionResult(
+            fileURLs: fileURLs,
+            method: method,
+            statusMessage: statusMessage
+        )
+    }
+
+    private func uniqueOutputDirectoryName(
+        title: String,
+        publishedFileID: String
+    ) throws -> String {
+        let base = WorkshopOutputDirectoryName.make(
+            title: title,
+            publishedFileID: publishedFileID
+        )
+        let documents = try fileManager.url(
+            for: .documentDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        )
+        let downloads = documents.appendingPathComponent("Downloads", isDirectory: true)
+        try fileManager.createDirectory(at: downloads, withIntermediateDirectories: true)
+        let candidate = downloads.appendingPathComponent(base, isDirectory: true)
+        guard fileManager.fileExists(atPath: candidate.path) else { return base }
+        return "\(base)-\(UUID().uuidString)"
+    }
+
+    private func createOutputDirectory(named name: String) throws -> URL {
+        let documents = try fileManager.url(
+            for: .documentDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        )
+        let downloads = documents.appendingPathComponent("Downloads", isDirectory: true)
+        try fileManager.createDirectory(at: downloads, withIntermediateDirectories: true)
+        let output = downloads.appendingPathComponent(name, isDirectory: true)
+        try fileManager.createDirectory(at: output, withIntermediateDirectories: false)
+        return output
+    }
+}

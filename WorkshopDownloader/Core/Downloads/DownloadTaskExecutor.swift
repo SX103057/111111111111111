@@ -221,7 +221,7 @@ struct DownloadTaskExecutor {
     private let handlers: [WorkshopSourceKind: any DownloadTaskSourceHandler]
 
     init(handlers: [any DownloadTaskSourceHandler]? = nil) {
-        let configuredHandlers = handlers ?? [SteamAnonymousDownloadTaskHandler()]
+        let configuredHandlers = handlers ?? [SteamAnonymousDownloadTaskHandler(), SupplyStationDownloadTaskHandler()]
         var registered: [WorkshopSourceKind: any DownloadTaskSourceHandler] = [:]
         for handler in configuredHandlers where registered[handler.sourceKind] == nil {
             registered[handler.sourceKind] = handler

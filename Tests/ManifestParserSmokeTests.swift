@@ -606,9 +606,15 @@ enum ManifestParserSmokeTests {
             id: interrupted.id,
             to: .failed,
             errorMessage: "Request failed: https://cdn.example/path?token=secret",
+            failureKind: .steamAuthorizationDenied,
             at: Date(timeIntervalSince1970: 220)
         )
         precondition(errorRecord.errorMessage == "任务未完成；请重新查询条目后从头重试。", "task error message did not redact URL data")
+        precondition(errorRecord.failureKind == .steamAuthorizationDenied, "typed failure reason was not stored")
+        precondition(
+            try store.load().first(where: { $0.id == errorRecord.id })?.failureKind == .steamAuthorizationDenied,
+            "typed failure reason did not survive task-store reload"
+        )
         let afterFailedRemoval = try store.remove(id: errorRecord.id)
         precondition(!afterFailedRemoval.contains(where: { $0.id == errorRecord.id }), "failed task removal did not persist")
         do {
@@ -3253,6 +3259,17 @@ enum ManifestParserSmokeTests {
         precondition(message.contains("不会尝试未授权的 CDN 回退"))
         precondition(message.contains("暂不可通过匿名 SteamPipe 下载"))
         precondition(error.blocksUnauthenticatedManifestFallback)
+        precondition(error.isManifestAccessDenied, "exact manifest AccessDenied was not classified")
+        precondition(
+            !SteamCMProtocolError.serviceMethodRejected("SomeOtherMethod", 15, nil).isManifestAccessDenied,
+            "unrelated service-method rejection was misclassified"
+        )
+        precondition(
+            !SteamCMProtocolError.serviceMethodRejected(
+                "ContentServerDirectory.GetManifestRequestCode#1", 2, nil
+            ).isManifestAccessDenied,
+            "non-AccessDenied manifest response was misclassified"
+        )
 
         precondition(
             SteamCMProtocolError.anonymousLogonRejected(15, nil)

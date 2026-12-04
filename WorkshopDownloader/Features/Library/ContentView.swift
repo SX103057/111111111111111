@@ -392,9 +392,18 @@ struct ContentView: View {
                 .foregroundStyle(.green)
         case .failed:
             VStack(alignment: .leading, spacing: 4) {
-                Label("上次下载失败", systemImage: "exclamationmark.circle.fill")
-                    .font(.footnote)
-                    .foregroundStyle(.red)
+                if task.failureKind == .steamAuthorizationDenied {
+                    Label("Steam 拒绝了匿名下载授权（AccessDenied）", systemImage: "lock.fill")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.red)
+                    Text("这不是网络或解析错误。当前匿名访问权限未获 Steam 授权；重复重试通常不会改变结果。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Label("上次下载失败", systemImage: "exclamationmark.circle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
                 if let errorMessage = task.errorMessage {
                     Text(errorMessage)
                         .font(.footnote)
@@ -440,7 +449,7 @@ struct ContentView: View {
                                     .font(.headline)
                                     .lineLimit(2)
                                 Spacer(minLength: 8)
-                                Text(task.status.title)
+                                Text(task.failureKind == .steamAuthorizationDenied ? "Steam 拒绝匿名授权" : task.status.title)
                                     .font(.caption)
                                     .foregroundColor(task.status == .failed ? .red : .secondary)
                             }
@@ -450,6 +459,14 @@ struct ContentView: View {
                             Text(task.updatedAt.formatted(date: .numeric, time: .shortened))
                                 .font(.caption2)
                                 .foregroundStyle(.tertiary)
+                            if task.failureKind == .steamAuthorizationDenied {
+                                Label("Steam 已明确返回 AccessDenied（EResult=15）", systemImage: "lock.fill")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(.red)
+                                Text("这是 Steam 的匿名内容访问授权拒绝，不是网络故障。重复重试通常不会改变结果；只有 Steam 授权状态发生变化后，重新检查才可能成功。")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
                             if let errorMessage = task.errorMessage {
                                 Text(errorMessage)
                                     .font(.footnote)
@@ -458,7 +475,7 @@ struct ContentView: View {
                             if task.status == .failed || task.status == .cancelled || task.status == .interrupted {
                                 HStack(spacing: 16) {
                                     if task.source == .steamAnonymous {
-                                        Button("从头重试") {
+                                        Button(task.failureKind == .steamAuthorizationDenied ? "重新检查授权" : "从头重试") {
                                             retryDownloadTask(task)
                                         }
                                         .font(.caption)
@@ -801,10 +818,16 @@ struct ContentView: View {
     private func updateDownloadTask(
         _ id: UUID,
         status: DownloadTaskStatus,
-        errorMessage: String? = nil
+        errorMessage: String? = nil,
+        failureKind: DownloadTaskFailureKind? = nil
     ) {
         do {
-            _ = try taskStore.transition(id: id, to: status, errorMessage: errorMessage)
+            _ = try taskStore.transition(
+                id: id,
+                to: status,
+                errorMessage: errorMessage,
+                failureKind: failureKind
+            )
             downloadTasks = try taskStore.load()
             taskStoreError = nil
         } catch {
@@ -1069,7 +1092,15 @@ struct ContentView: View {
                 downloadProgress = nil
                 statusMessage = "当前任务已取消；后续排队任务将继续。"
             } else {
-                updateDownloadTask(taskID, status: .failed, errorMessage: error.localizedDescription)
+                let failureKind: DownloadTaskFailureKind? = (error as? SteamCMProtocolError)?.isManifestAccessDenied == true
+                    ? .steamAuthorizationDenied
+                    : nil
+                updateDownloadTask(
+                    taskID,
+                    status: .failed,
+                    errorMessage: error.localizedDescription,
+                    failureKind: failureKind
+                )
                 downloadProgress = nil
                 statusMessage = "SteamPipe 下载失败：\(error.localizedDescription)"
             }

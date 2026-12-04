@@ -1544,6 +1544,14 @@ enum ManifestParserSmokeTests {
         precondition(decoded.encoding == .raw)
         precondition(decoded.data == raw)
 
+        let encryptedLikeBytes = Data(repeating: 0xA5, count: 32)
+        do {
+            _ = try SteamDepotChunkProcessor.decode(encryptedLikeBytes, depotKey: nil, chunk: chunk)
+            preconditionFailure("unknown/encrypted chunk bytes were accepted without a depot key")
+        } catch SteamDepotManifestError.invalidChunk {
+            // Expected: only recognized unencrypted encodings are accepted without a key.
+        }
+
         let invalidChunk = SteamDepotChunk(
             id: chunk.id,
             checksum: chunk.checksum ^ 1,

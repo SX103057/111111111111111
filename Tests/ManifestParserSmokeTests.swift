@@ -47,6 +47,8 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testSupplyStationDescriptorFixtures") { try testSupplyStationDescriptorFixtures() }
         try runSmokeTest("testDirectDownloadRedirectPolicy") { try testDirectDownloadRedirectPolicy() }
         try runSmokeTest("testSupplyStationAPIRequestURLs") { try testSupplyStationAPIRequestURLs() }
+        try runSmokeTest("testSupplyStationCatalogRequestURLs") { try testSupplyStationCatalogRequestURLs() }
+        try runSmokeTest("testSupplyStationCatalogPageParsing") { try testSupplyStationCatalogPageParsing() }
         try runSmokeTest("testSupplyStationTokenIntegerExpiry") { try testSupplyStationTokenIntegerExpiry() }
         try runSmokeTest("testSupplyStationDownloadSessionPaths") { try testSupplyStationDownloadSessionPaths() }
         try runSmokeTest("testSupplyStationDescriptorRefreshIdentity") { try testSupplyStationDescriptorRefreshIdentity() }
@@ -59,7 +61,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testManifestZIPRejectsCorruptCRC") { try testManifestZIPRejectsCorruptCRC() }
         try runSmokeTest("testManifestZIPRejectsMultipleEntries") { try testManifestZIPRejectsMultipleEntries() }
 
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, diagnostic redaction and ZIP: 53 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, Supply Station catalog, diagnostic redaction and ZIP: 55 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -75,6 +77,9 @@ enum ManifestParserSmokeTests {
         }
         if CommandLine.arguments.contains("--live-pics-appinfo-probe") {
             try await runLivePICSAppInfoProbe()
+        }
+        if CommandLine.arguments.contains("--live-supply-station-catalog-probe") {
+            await runLiveSupplyStationCatalogProbe()
         }
         if let value = argumentValue(after: "--bounded-response-probe"),
            let url = URL(string: value) {
@@ -4017,6 +4022,149 @@ enum ManifestParserSmokeTests {
             preconditionFailure("non-Supply Station task accepted")
         } catch DownloadTaskExecutionError.invalidTask {
             // Expected.
+        }
+    }
+
+
+
+    private static func testSupplyStationCatalogRequestURLs() throws {
+        let url = try SupplyStationAPIClient.catalogURL(
+            appID: 2868840,
+            page: 2,
+            pageSize: 30,
+            sort: .popular,
+            days: 7,
+            query: "baselib"
+        )
+        let components = URLComponents(url: url, resolvingAgainstBaseURL: false)!
+        let values = Dictionary(uniqueKeysWithValues: (components.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+        precondition(components.scheme == "https")
+        precondition(components.host == "workshop.apricityx.top")
+        precondition(components.path == "/api/workshop/mods")
+        precondition(values["appId"] == "2868840")
+        precondition(values["page"] == "2")
+        precondition(values["pageSize"] == "30")
+        precondition(values["sort"] == "popular")
+        precondition(values["days"] == "7")
+        precondition(values["query"] == "baselib")
+
+        let itemURL = try SupplyStationAPIClient.catalogItemURL(
+            appID: 2868840,
+            publishedFileID: "1234567890"
+        )
+        let itemComponents = URLComponents(url: itemURL, resolvingAgainstBaseURL: false)!
+        let itemValues = Dictionary(uniqueKeysWithValues: (itemComponents.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+        precondition(itemComponents.path == "/api/workshop/item")
+        precondition(itemValues["appId"] == "2868840")
+        precondition(itemValues["publishedFileId"] == "1234567890")
+
+        do {
+            _ = try SupplyStationAPIClient.catalogURL(
+                appID: 2868840, page: 0, pageSize: 30, sort: .popular
+            )
+            preconditionFailure("zero catalog page was accepted")
+        } catch SupplyStationAPIError.invalidRequest {
+            // Expected.
+        }
+        do {
+            _ = try SupplyStationAPIClient.catalogURL(
+                appID: 2868840, page: 1, pageSize: 101, sort: .popular
+            )
+            preconditionFailure("oversized catalog page was accepted")
+        } catch SupplyStationAPIError.invalidRequest {
+            // Expected.
+        }
+    }
+
+    private static func testSupplyStationCatalogPageParsing() throws {
+        let fixture = #"""
+        {
+          "page": 1,
+          "pageSize": 30,
+          "totalCount": 2,
+          "totalPages": 1,
+          "hasNextPage": false,
+          "items": [
+            {
+              "publishedFileId": "1234567890",
+              "title": "Synthetic public mod",
+              "description": "[b]fixture[/b]",
+              "authorName": "Test Author",
+              "previewUrl": "https://images.example.invalid/preview.jpg",
+              "imageUrls": ["https://images.example.invalid/a.jpg", "http://images.example.invalid/b.jpg"],
+              "fileSizeBytes": 2048,
+              "updatedAt": "2026-12-04T09:00:00Z",
+              "updatedAtUnix": 1796374800,
+              "subscriptions": 42
+            },
+            {
+              "publishedFileId": "../unsafe",
+              "title": "Invalid item"
+            }
+          ]
+        }
+        """#.data(using: .utf8)!
+
+        let page = try SupplyStationCatalogPage.parse(fixture)
+        precondition(page.page == 1)
+        precondition(page.pageSize == 30)
+        precondition(page.totalCount == 2)
+        precondition(page.totalPages == 1)
+        precondition(!page.hasNextPage)
+        precondition(page.items.count == 1)
+
+        let item = page.items[0]
+        precondition(item.publishedFileID == "1234567890")
+        precondition(item.title == "Synthetic public mod")
+        precondition(item.description == "[b]fixture[/b]")
+        precondition(item.authorName == "Test Author")
+        precondition(item.previewURL?.scheme == "https")
+        precondition(item.imageURLs.count == 2)
+        precondition(item.fileSizeBytes == 2048)
+        precondition(item.updatedAt == "2026-12-04T09:00:00Z")
+        precondition(item.updatedAtUnix == 1796374800)
+        precondition(item.subscriptions == 42)
+
+        do {
+            _ = try SupplyStationCatalogPage.parse(Data(#"{"results":[]}"#.utf8))
+            preconditionFailure("unknown catalog envelope was accepted")
+        } catch SupplyStationAPIError.invalidResponse {
+            // Expected.
+        }
+    }
+
+    private static func runLiveSupplyStationCatalogProbe() async {
+        let client = SupplyStationAPIClient()
+        do {
+            let page = try await client.fetchCatalog(
+                appID: 2868840,
+                page: 1,
+                pageSize: 30,
+                sort: .popular
+            )
+            print(
+                "LIVE SUPPLY STATION catalog: appID=2868840, sort=popular, page=1, items=\(page.items.count), hasNextPage=\(page.hasNextPage), totalCount=\(page.totalCount.map(String.init) ?? "missing")."
+            )
+            guard let first = page.items.first else {
+                print("LIVE SUPPLY STATION catalog: response contained no valid publishedFileId entries.")
+                return
+            }
+            print(
+                "LIVE SUPPLY STATION catalog sample: id=\(first.publishedFileID), titlePresent=\(!first.title.isEmpty), descriptionCharacters=\(first.description.count), authorPresent=\(first.authorName != nil), previewPresent=\(first.previewURL != nil), imageCount=\(first.imageURLs.count), fileSizePresent=\(first.fileSizeBytes != nil), updatedAtPresent=\(first.updatedAt != nil), subscriptionsPresent=\(first.subscriptions != nil)."
+            )
+            do {
+                let detail = try await client.fetchCatalogItem(
+                    appID: 2868840,
+                    publishedFileID: first.publishedFileID
+                )
+                print(
+                    "LIVE SUPPLY STATION item detail: idMatches=true, descriptionCharacters=\(detail.description.count), authorPresent=\(detail.authorName != nil), previewPresent=\(detail.previewURL != nil), imageCount=\(detail.imageURLs.count), fileSizePresent=\(detail.fileSizeBytes != nil), updatedAtPresent=\(detail.updatedAt != nil)."
+                )
+            } catch {
+                print("LIVE SUPPLY STATION item detail probe failed: \(error.localizedDescription)")
+            }
+        } catch {
+            print("LIVE SUPPLY STATION catalog probe failed: \(error.localizedDescription)")
         }
     }
 

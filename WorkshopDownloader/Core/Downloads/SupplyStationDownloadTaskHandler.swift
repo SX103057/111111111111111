@@ -68,6 +68,7 @@ struct SupplyStationDownloadTaskHandler: DownloadTaskSourceHandler {
                     from: remoteURL,
                     suggestedFileName: descriptor.source.fileName,
                     outputDirectoryName: outputDirectoryName,
+                    expectedFileSizeBytes: descriptor.source.fileSizeBytes,
                     redirectPolicy: .sameOriginHTTPS,
                     progress: progress
                 )

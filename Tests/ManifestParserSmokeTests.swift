@@ -1,5 +1,63 @@
 import Foundation
 
+private final class SupplyStationMockURLProtocol: URLProtocol {
+    static let lock = NSLock()
+    static var responder: ((URLRequest) -> (Int, Data))?
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        Self.lock.lock()
+        let responder = Self.responder
+        Self.lock.unlock()
+        guard let responder else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+            return
+        }
+        let (status, data) = responder(request)
+        guard let url = request.url,
+              let response = HTTPURLResponse(
+                url: url,
+                statusCode: status,
+                httpVersion: "HTTP/1.1",
+                headerFields: ["Content-Length": String(data.count), "Content-Type": "application/json"]
+              ) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+            return
+        }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
+private final class SupplyStationTestFileManager: FileManager {
+    let testDocumentsURL: URL
+
+    init(documentsURL: URL) {
+        self.testDocumentsURL = documentsURL
+        super.init()
+    }
+
+    override func url(
+        for directory: SearchPathDirectory,
+        in domain: SearchPathDomainMask,
+        appropriateFor url: URL?,
+        create shouldCreate: Bool
+    ) throws -> URL {
+        guard directory == .documentDirectory else {
+            return try super.url(for: directory, in: domain, appropriateFor: url, create: shouldCreate)
+        }
+        if shouldCreate {
+            try createDirectory(at: testDocumentsURL, withIntermediateDirectories: true)
+        }
+        return testDocumentsURL
+    }
+}
+
 @main
 enum ManifestParserSmokeTests {
     static func main() async throws {
@@ -55,6 +113,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testSupplyStationTokenCacheExpiry") { try testSupplyStationTokenCacheExpiry() }
         try runSmokeTest("testSupplyStationAutomaticTaskMode") { try testSupplyStationAutomaticTaskMode() }
         try await runAsyncSmokeTest("testSupplyStationHandlerRejectsInvalidTasksBeforeNetwork") { try await testSupplyStationHandlerRejectsInvalidTasksBeforeNetwork() }
+        try await runAsyncSmokeTest("testSupplyStationDirectHandlerEndToEndWithMockHTTP") { try await testSupplyStationDirectHandlerEndToEndWithMockHTTP() }
 
         try runSmokeTest("testSteamCMRejectsMalformedInput") { try testSteamCMRejectsMalformedInput() }
         try runSmokeTest("testSteamCMMultiExpansion") { try testSteamCMMultiExpansion() }
@@ -62,7 +121,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testManifestZIPRejectsCorruptCRC") { try testManifestZIPRejectsCorruptCRC() }
         try runSmokeTest("testManifestZIPRejectsMultipleEntries") { try testManifestZIPRejectsMultipleEntries() }
 
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, Supply Station catalog, diagnostic redaction and ZIP: 56 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, Supply Station catalog, diagnostic redaction and ZIP: 57 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -4052,6 +4111,111 @@ enum ManifestParserSmokeTests {
             }
             precondition(!reportedProgress, "invalid Supply Station task reached the network path")
         }
+    }
+
+    @MainActor
+    private static func testSupplyStationDirectHandlerEndToEndWithMockHTTP() async throws {
+        let fileManager = FileManager.default
+        let root = fileManager.temporaryDirectory
+            .appendingPathComponent("SupplyStation-DIRECT-E2E-\\(UUID().uuidString)", isDirectory: true)
+        let documents = root.appendingPathComponent("Documents", isDirectory: true)
+        let support = root.appendingPathComponent("ApplicationSupport", isDirectory: true)
+        defer { try? fileManager.removeItem(at: root) }
+
+        let payload = Data("mock-supply-station-zip".utf8)
+        let descriptor = """
+        {
+          "mode": "DIRECT",
+          "appId": 2868840,
+          "publishedFileId": "1234567890",
+          "title": "Mock Supply Station Mod",
+          "fileName": "mock-mod.zip",
+          "fileSizeBytes": \\(payload.count),
+          "contentVersion": "mock-v1",
+          "directUrl": "https://workshop.apricityx.top/mock/direct-file",
+          "expiresAt": "2035-12-04T12:00:00Z"
+        }
+        """.data(using: .utf8)!
+
+        SupplyStationMockURLProtocol.lock.lock()
+        SupplyStationMockURLProtocol.responder = { request in
+            guard let url = request.url else { return (400, Data()) }
+            if url.path == "/api/downloads/browser/descriptor" {
+                return (200, descriptor)
+            }
+            if url.path == "/mock/direct-file" {
+                return (200, payload)
+            }
+            return (404, Data())
+        }
+        SupplyStationMockURLProtocol.lock.unlock()
+        defer {
+            SupplyStationMockURLProtocol.lock.lock()
+            SupplyStationMockURLProtocol.responder = nil
+            SupplyStationMockURLProtocol.lock.unlock()
+        }
+
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [SupplyStationMockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+
+        let testFileManager = SupplyStationTestFileManager(documentsURL: documents)
+        let apiClient = SupplyStationAPIClient(session: session)
+        let downloadManager = DownloadManager(session: session, fileManager: testFileManager)
+        let historyStore = DownloadHistoryStore(
+            fileManager: fileManager,
+            directoryURL: support,
+            maximumEntries: 10
+        )
+        let handler = SupplyStationDownloadTaskHandler(
+            apiClient: apiClient,
+            downloadManager: downloadManager,
+            historyStore: historyStore,
+            fileManager: testFileManager
+        )
+        let record = DownloadTaskRecord(
+            id: UUID(),
+            queueOrder: 1,
+            source: .supplyStation,
+            sourceItemID: "1234567890",
+            title: "Queue title",
+            appID: "2868840",
+            publishedFileID: "1234567890",
+            method: .other,
+            createdAt: Date(),
+            updatedAt: Date(),
+            status: .queued,
+            attempt: 1,
+            errorMessage: nil
+        )
+
+        var phases: [WorkshopDownloadPhase] = []
+        let result = try await handler.execute(record) { progress in
+            phases.append(progress.phase)
+        }
+
+        precondition(result.method == .directFile, "DIRECT descriptor did not select direct-file history method")
+        precondition(result.fileURLs.count == 1, "DIRECT handler did not return exactly one file")
+        let savedURL = result.fileURLs[0]
+        precondition(savedURL.lastPathComponent == "mock-mod.zip", "descriptor filename was not used")
+        precondition(try Data(contentsOf: savedURL) == payload, "saved file bytes differ from the mocked transfer")
+        precondition(savedURL.path.contains("/Documents/Downloads/"), "file was not saved below Documents/Downloads")
+        precondition(phases.contains(.resolvingItemDetails) && phases.contains(.downloadingDirectFile) && phases.contains(.completed),
+                     "expected handler progress phases were not emitted")
+
+        let entries = try historyStore.load()
+        precondition(entries.count == 1, "successful DIRECT transfer was not recorded in history")
+        precondition(entries[0].source == .supplyStation, "history source provenance was not preserved")
+        precondition(entries[0].sourceItemID == "1234567890", "history item identity was not preserved")
+        precondition(entries[0].method == .directFile, "history method does not match DIRECT transfer")
+        precondition(entries[0].totalBytes == Int64(payload.count), "history byte total does not match saved payload")
+        precondition(entries[0].relativePaths.count == 1, "history should contain one relative file path")
+        precondition(DownloadHistoryStore.existingFileURL(
+            for: entries[0].relativePaths[0],
+            documentsDirectory: documents,
+            fileManager: fileManager
+        ) == savedURL, "history path did not resolve to the downloaded file")
     }
 
     private static func testSupplyStationAutomaticTaskMode() throws {

@@ -134,7 +134,7 @@ enum ManifestParserSmokeTests {
         for source in [WorkshopSourceKind.supplyStation, .importedFile] {
             do {
                 _ = try await defaultRegistry.execute(makeRecord(source: source)) { _ in }
-                preconditionFailure("unregistered source was accepted: \\(source.rawValue)")
+                preconditionFailure("unregistered source was accepted: \(source.rawValue)")
             } catch let error as DownloadTaskExecutionError {
                 guard case .sourceUnavailable(let unavailableSource) = error,
                       unavailableSource == source else {

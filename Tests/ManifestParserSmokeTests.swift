@@ -959,6 +959,28 @@ enum ManifestParserSmokeTests {
         precondition(packageAccess.appIDCount == 2)
         precondition(packageAccess.depotIDCount == 2)
 
+        // Live PICS PackageInfo buffers may start with an unnamed
+        // top-level string containing the package ID before normal KV1 nodes.
+        var packageInfoWithRootLabel = Data()
+        appendBinaryString("", "17906", to: &packageInfoWithRootLabel)
+        appendBinaryInt32("packageid", 17906, to: &packageInfoWithRootLabel)
+        appendBinaryObjectStart("appids", to: &packageInfoWithRootLabel)
+        appendBinaryInt32("0", 646570, to: &packageInfoWithRootLabel)
+        appendBinaryInt32("1", 2868840, to: &packageInfoWithRootLabel)
+        appendBinaryObjectEnd(to: &packageInfoWithRootLabel)
+        appendBinaryObjectStart("depotids", to: &packageInfoWithRootLabel)
+        appendBinaryInt32("0", 646570, to: &packageInfoWithRootLabel)
+        appendBinaryInt32("1", 2868840, to: &packageInfoWithRootLabel)
+        appendBinaryObjectEnd(to: &packageInfoWithRootLabel)
+        appendBinaryObjectEnd(to: &packageInfoWithRootLabel)
+        let rootLabelAccess = try SteamAppInfoParser.anonymousPackageAccess(
+            from: packageInfoWithRootLabel,
+            appID: 2868840,
+            depotID: 2868840
+        )
+        precondition(rootLabelAccess.containsAppID && rootLabelAccess.containsDepotID)
+        precondition(rootLabelAccess.appIDCount == 2 && rootLabelAccess.depotIDCount == 2)
+
         var binaryPackageInfo = Data()
         appendBinaryObjectStart("packageinfo", to: &binaryPackageInfo)
         appendBinaryObjectStart("appids", to: &binaryPackageInfo)

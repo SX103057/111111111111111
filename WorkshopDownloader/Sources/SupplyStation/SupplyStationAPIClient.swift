@@ -227,16 +227,26 @@ enum SupplyStationCatalogSort: String, CaseIterable {
 struct SupplyStationCatalogItem: Equatable, Identifiable {
     var id: String { publishedFileID }
 
+    let appID: UInt32?
     let publishedFileID: String
     let title: String
     let description: String
-    let authorName: String?
+    let creatorSteamID: String?
     let previewURL: URL?
     let imageURLs: [URL]
+    let workshopURL: URL?
+    let fileName: String?
     let fileSizeBytes: Int64?
+    let createdAt: String?
     let updatedAt: String?
-    let updatedAtUnix: Int64?
+    let contentVersion: String?
+    let hasAuthorSnapshots: Bool?
+    let availability: String?
+    let availabilityMessage: String?
+    let tags: [String]
+    let lifetimeSubscriptions: Int64?
     let subscriptions: Int64?
+    let views: Int64?
 }
 
 struct SupplyStationCatalogPage: Equatable {
@@ -247,7 +257,7 @@ struct SupplyStationCatalogPage: Equatable {
     let totalPages: Int?
     let hasNextPage: Bool
 
-    static func parse(_ data: Data) throws -> SupplyStationCatalogPage {
+    static func parse(_ data: Data, expectedAppID: UInt32? = nil) throws -> SupplyStationCatalogPage {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let rawItems = root["items"] as? [Any] else {
             throw SupplyStationAPIError.invalidResponse
@@ -255,15 +265,29 @@ struct SupplyStationCatalogPage: Equatable {
 
         let items = rawItems.compactMap { raw -> SupplyStationCatalogItem? in
             guard let object = raw as? [String: Any] else { return nil }
-            return SupplyStationCatalogItem.parse(object)
+            return SupplyStationCatalogItem.parse(object, expectedAppID: expectedAppID)
         }
+        let page = integerValue(root["page"])
+        let pageSize = integerValue(root["pageSize"])
+        let totalPages = integerValue(root["totalPages"])
+        let totalCount = int64Value(root["total"]) ?? int64Value(root["totalCount"])
+        let explicitHasNext = boolValue(root["hasNextPage"])
+        let derivedHasNext: Bool
+        if let page, let totalPages {
+            derivedHasNext = page < totalPages
+        } else if let page, let pageSize, let totalCount {
+            derivedHasNext = Int64(page) * Int64(pageSize) < totalCount
+        } else {
+            derivedHasNext = false
+        }
+
         return SupplyStationCatalogPage(
             items: items,
-            page: integerValue(root["page"]),
-            pageSize: integerValue(root["pageSize"]),
-            totalCount: int64Value(root["totalCount"]),
-            totalPages: integerValue(root["totalPages"]),
-            hasNextPage: boolValue(root["hasNextPage"]) ?? false
+            page: page,
+            pageSize: pageSize,
+            totalCount: totalCount,
+            totalPages: totalPages,
+            hasNextPage: explicitHasNext ?? derivedHasNext
         )
     }
 
@@ -289,37 +313,56 @@ struct SupplyStationCatalogPage: Equatable {
 
     private static func stringValue(_ value: Any?) -> String? {
         if let value = value as? String { return value }
+        if let value is NSNull { return nil }
         if let value = value as? NSNumber { return value.stringValue }
         return nil
     }
 }
 
 extension SupplyStationCatalogItem {
-    static func parse(_ object: [String: Any]) -> SupplyStationCatalogItem? {
+    static func parse(
+        _ object: [String: Any],
+        expectedAppID: UInt32? = nil
+    ) -> SupplyStationCatalogItem? {
         guard let rawID = stringValue(object["publishedFileId"]),
               SupplyStationDescriptor.isPositiveDecimal(rawID),
               let numericID = UInt64(rawID) else {
             return nil
         }
+        let parsedAppID = uint32Value(object["appId"])
+        if let expectedAppID {
+            guard parsedAppID == expectedAppID else { return nil }
+        }
         let imageURLs = (object["imageUrls"] as? [Any] ?? [])
             .compactMap { stringValue($0) }
             .compactMap(safeHTTPURL)
         return SupplyStationCatalogItem(
+            appID: parsedAppID,
             publishedFileID: String(numericID),
             title: stringValue(object["title"]) ?? "Workshop \(numericID)",
             description: stringValue(object["description"]) ?? "",
-            authorName: stringValue(object["authorName"]),
+            creatorSteamID: stringValue(object["creatorSteamId"]),
             previewURL: stringValue(object["previewUrl"]).flatMap(safeHTTPURL),
             imageURLs: imageURLs,
+            workshopURL: stringValue(object["workshopUrl"]).flatMap(safeHTTPURL),
+            fileName: stringValue(object["fileName"]),
             fileSizeBytes: int64Value(object["fileSizeBytes"]).flatMap { $0 >= 0 ? $0 : nil },
+            createdAt: stringValue(object["createdAt"]),
             updatedAt: stringValue(object["updatedAt"]),
-            updatedAtUnix: int64Value(object["updatedAtUnix"]),
-            subscriptions: int64Value(object["subscriptions"]).flatMap { $0 >= 0 ? $0 : nil }
+            contentVersion: stringValue(object["contentVersion"]),
+            hasAuthorSnapshots: boolValue(object["hasAuthorSnapshots"]),
+            availability: stringValue(object["availability"]),
+            availabilityMessage: stringValue(object["availabilityMessage"]),
+            tags: (object["tags"] as? [Any] ?? []).compactMap { stringValue($0) },
+            lifetimeSubscriptions: int64Value(object["lifetimeSubscriptions"]).flatMap { $0 >= 0 ? $0 : nil },
+            subscriptions: int64Value(object["subscriptions"]).flatMap { $0 >= 0 ? $0 : nil },
+            views: int64Value(object["views"]).flatMap { $0 >= 0 ? $0 : nil }
         )
     }
 
     private static func stringValue(_ value: Any?) -> String? {
         if let value = value as? String { return value }
+        if let value is NSNull { return nil }
         if let value = value as? NSNumber { return value.stringValue }
         return nil
     }
@@ -327,6 +370,21 @@ extension SupplyStationCatalogItem {
     private static func int64Value(_ value: Any?) -> Int64? {
         guard let text = stringValue(value) else { return nil }
         return Int64(text)
+    }
+
+    private static func uint32Value(_ value: Any?) -> UInt32? {
+        guard let text = stringValue(value) else { return nil }
+        return UInt32(text)
+    }
+
+    private static func boolValue(_ value: Any?) -> Bool? {
+        if let value = value as? Bool { return value }
+        guard let text = stringValue(value)?.lowercased() else { return nil }
+        switch text {
+        case "true", "1": return true
+        case "false", "0": return false
+        default: return nil
+        }
     }
 
     private static func safeHTTPURL(_ value: String) -> URL? {
@@ -420,7 +478,7 @@ extension SupplyStationAPIClient {
             query: query,
             baseURL: baseURL
         )
-        return try SupplyStationCatalogPage.parse(await fetchJSON(from: url))
+        return try SupplyStationCatalogPage.parse(await fetchJSON(from: url), expectedAppID: appID)
     }
 
     func fetchCatalogItem(
@@ -437,7 +495,8 @@ extension SupplyStationAPIClient {
             throw SupplyStationAPIError.invalidResponse
         }
         let object = (root["item"] as? [String: Any]) ?? root
-        guard let item = SupplyStationCatalogItem.parse(object),
+        guard let item = SupplyStationCatalogItem.parse(object, expectedAppID: appID),
+              item.appID == appID,
               item.publishedFileID == publishedFileID else {
             throw SupplyStationAPIError.invalidResponse
         }

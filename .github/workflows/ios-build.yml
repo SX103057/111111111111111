@@ -144,6 +144,12 @@ jobs:
         run: |
           "$RUNNER_TEMP/manifest-parser-tests" --live-supply-station-catalog-probe
 
+      - name: Probe public Spire Supply Station download descriptor (non-blocking)
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          "$RUNNER_TEMP/manifest-parser-tests" --live-supply-station-descriptor-probe
+
       - name: Package unsigned IPA
         run: |
           set -euo pipefail

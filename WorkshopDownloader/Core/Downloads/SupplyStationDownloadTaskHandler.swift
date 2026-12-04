@@ -26,15 +26,10 @@ struct SupplyStationDownloadTaskHandler: DownloadTaskSourceHandler {
         _ record: DownloadTaskRecord,
         progress: @escaping @MainActor @Sendable (WorkshopDownloadProgress) -> Void
     ) async throws -> DownloadTaskExecutionResult {
-        guard record.source == sourceKind,
-              let appIDString = record.appID,
-              let appID = UInt32(appIDString), appID > 0,
-              let publishedFileID = record.publishedFileID,
-              SupplyStationDescriptor.isPositiveDecimal(publishedFileID),
-              record.sourceItemID == publishedFileID,
-              record.method != .other else {
-            throw DownloadTaskExecutionError.invalidTask
-        }
+        let identity = try Self.validatedIdentity(for: record)
+        let appIDString = String(identity.appID)
+        let appID = identity.appID
+        let publishedFileID = identity.publishedFileID
 
         try Task.checkCancellation()
         progress(.init(phase: .resolvingItemDetails))
@@ -143,6 +138,22 @@ struct SupplyStationDownloadTaskHandler: DownloadTaskSourceHandler {
             method: method,
             statusMessage: statusMessage
         )
+    }
+
+    /// A Supply Station task may use .other as an auto mode: the descriptor decides UGC vs DIRECT.
+    /// This method validates only stable task identity and performs no network requests.
+    static func validatedIdentity(
+        for record: DownloadTaskRecord
+    ) throws -> (appID: UInt32, publishedFileID: String) {
+        guard record.source == .supplyStation,
+              let appIDString = record.appID,
+              let appID = UInt32(appIDString), appID > 0,
+              let publishedFileID = record.publishedFileID,
+              SupplyStationDescriptor.isPositiveDecimal(publishedFileID),
+              record.sourceItemID == publishedFileID else {
+            throw DownloadTaskExecutionError.invalidTask
+        }
+        return (appID, publishedFileID)
     }
 
     private func uniqueOutputDirectoryName(

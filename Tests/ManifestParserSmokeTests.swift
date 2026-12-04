@@ -51,6 +51,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testSupplyStationDownloadSessionPaths") { try testSupplyStationDownloadSessionPaths() }
         try runSmokeTest("testSupplyStationDescriptorRefreshIdentity") { try testSupplyStationDescriptorRefreshIdentity() }
         try runSmokeTest("testSupplyStationTokenCacheExpiry") { try testSupplyStationTokenCacheExpiry() }
+        try runSmokeTest("testSupplyStationAutomaticTaskMode") { try testSupplyStationAutomaticTaskMode() }
 
         try runSmokeTest("testSteamCMRejectsMalformedInput") { try testSteamCMRejectsMalformedInput() }
         try runSmokeTest("testSteamCMMultiExpansion") { try testSteamCMMultiExpansion() }
@@ -58,7 +59,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testManifestZIPRejectsCorruptCRC") { try testManifestZIPRejectsCorruptCRC() }
         try runSmokeTest("testManifestZIPRejectsMultipleEntries") { try testManifestZIPRejectsMultipleEntries() }
 
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, diagnostic redaction and ZIP: 52 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, diagnostic redaction and ZIP: 53 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -3973,6 +3974,50 @@ enum ManifestParserSmokeTests {
                 safetyWindow: 5
             ) == endpoint.query
         )
+    }
+
+
+    private static func testSupplyStationAutomaticTaskMode() throws {
+        let validAutomaticRecord = DownloadTaskRecord(
+            id: UUID(),
+            queueOrder: 1,
+            source: .supplyStation,
+            sourceItemID: "1234567890",
+            title: "Synthetic Supply Station task",
+            appID: "2868840",
+            publishedFileID: "1234567890",
+            method: .other,
+            createdAt: Date(),
+            updatedAt: Date(),
+            status: .queued,
+            attempt: 1,
+            errorMessage: nil
+        )
+        let identity = try SupplyStationDownloadTaskHandler.validatedIdentity(for: validAutomaticRecord)
+        precondition(identity.appID == 2868840)
+        precondition(identity.publishedFileID == "1234567890")
+
+        let wrongSource = DownloadTaskRecord(
+            id: UUID(),
+            queueOrder: 1,
+            source: .steamAnonymous,
+            sourceItemID: "1234567890",
+            title: "Wrong source",
+            appID: "2868840",
+            publishedFileID: "1234567890",
+            method: .other,
+            createdAt: Date(),
+            updatedAt: Date(),
+            status: .queued,
+            attempt: 1,
+            errorMessage: nil
+        )
+        do {
+            _ = try SupplyStationDownloadTaskHandler.validatedIdentity(for: wrongSource)
+            preconditionFailure("non-Supply Station task accepted")
+        } catch DownloadTaskExecutionError.invalidTask {
+            // Expected.
+        }
     }
 
     private static func encodeVarint(_ value: UInt64) -> [UInt8] {

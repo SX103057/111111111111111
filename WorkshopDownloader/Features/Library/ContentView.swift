@@ -761,10 +761,18 @@ struct ContentView: View {
             downloadTasks = try taskStore.load()
             taskStoreError = nil
 
-            guard record.source == .steamAnonymous,
-                  let appID = record.appID,
-                  let publishedFileID = record.publishedFileID else {
-                throw DownloadRetryError.invalidTask
+            let appID: String
+            let publishedFileID: String
+            switch DownloadTaskSourceRouter.route(for: record.source) {
+            case .steamAnonymous:
+                guard let storedAppID = record.appID,
+                      let storedPublishedFileID = record.publishedFileID else {
+                    throw DownloadRetryError.invalidTask
+                }
+                appID = storedAppID
+                publishedFileID = storedPublishedFileID
+            case .unavailable(let source):
+                throw DownloadRetryError.sourceUnavailable(source)
             }
 
             let item = try await steamClient.fetchDetails(
@@ -1189,6 +1197,7 @@ private enum DownloadRetryError: LocalizedError {
     case directFileUnavailable
     case steamPipeUnavailable
     case unsupportedMethod
+    case sourceUnavailable(WorkshopSourceKind)
 
     var errorDescription: String? {
         switch self {
@@ -1200,6 +1209,8 @@ private enum DownloadRetryError: LocalizedError {
             return "Steam 当前未返回可用的 UGC 清单信息。"
         case .unsupportedMethod:
             return "该任务类型暂不支持自动重试。"
+        case .sourceUnavailable(let source):
+            return "\(source.displayName) 数据源尚未接入下载执行器；任务未发送给 Steam。"
         }
     }
 }

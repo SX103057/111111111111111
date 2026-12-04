@@ -141,7 +141,14 @@ enum SteamAppInfoParser {
         let first = buffer.first { byte in
             byte != 0x20 && byte != 0x09 && byte != 0x0A && byte != 0x0D
         }
-        if first == 0x22 || first == 0x2F {
+        // Text KeyValues normally starts with a quote, a comment, or an
+        // unquoted UTF-8 key. Binary KeyValues starts with a defined type byte.
+        // Treat unknown leading bytes as text so invalid UTF-8 is reported as
+        // invalidUTF8 instead of being misclassified as a malformed binary node.
+        let binaryTypeBytes: Set<UInt8> = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+        let startsWithText = first == 0x22 || first == 0x2F
+        let startsWithKnownBinaryType = first.map(binaryTypeBytes.contains) ?? false
+        if startsWithText || !startsWithKnownBinaryType {
             var payload = buffer
             if payload.last == 0 { payload.removeLast() }
             guard !payload.contains(0), !payload.isEmpty else {

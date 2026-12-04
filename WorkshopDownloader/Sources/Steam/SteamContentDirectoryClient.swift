@@ -688,12 +688,29 @@ extension SteamContentDirectoryClient {
         try Task.checkCancellation()
         SteamDiagnosticLog.shared.append("SteamPipe: starting depot download appID=\(appID), depotID=\(depotID), manifestID=\(manifestID).")
         await progress?(.init(phase: .requestingManifestAuthorization, completedUnits: 0, totalUnits: 0))
-        let requestCode = try await cmClient.requestManifestRequestCode(
-            appID: appID,
-            depotID: depotID,
-            manifestID: manifestID
-        )
-        SteamDiagnosticLog.shared.append("SteamPipe: Steam CM granted manifest request code (value withheld).")
+        let requestCode: UInt64?
+        do {
+            let grantedCode = try await cmClient.requestManifestRequestCode(
+                appID: appID,
+                depotID: depotID,
+                manifestID: manifestID
+            )
+            requestCode = grantedCode > 0 ? grantedCode : nil
+            if requestCode != nil {
+                SteamDiagnosticLog.shared.append("SteamPipe: Steam CM granted manifest request code (value withheld).")
+            } else {
+                SteamDiagnosticLog.shared.append("SteamPipe: CM returned no manifest request code; trying the public CDN manifest path without a code.")
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            try Task.checkCancellation()
+            // Match the reference downloader's public fallback: the CDN still
+            // decides whether a manifest can be fetched without an authorization
+            // code. No request code or CDN token is synthesized by this client.
+            requestCode = nil
+            SteamDiagnosticLog.shared.append("SteamPipe: manifest request code unavailable; trying the public CDN manifest path without a code.")
+        }
 
         try Task.checkCancellation()
         await progress?(.init(phase: .downloadingManifest, completedUnits: 0, totalUnits: 0))

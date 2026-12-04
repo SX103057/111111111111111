@@ -3095,6 +3095,16 @@ enum ManifestParserSmokeTests {
         precondition(urls[0].absoluteString == "https://cache.example.invalid/depot/456/manifest/789/5/999")
         precondition(urls[1].absoluteString == "http://cache.example.invalid/depot/456/manifest/789/5/999")
 
+        let publicFallbackURLs = SteamContentDirectoryClient.manifestCandidateURLs(
+            server: server,
+            depotID: 456,
+            manifestID: 789,
+            requestCode: nil
+        )
+        precondition(publicFallbackURLs.count == 2)
+        precondition(publicFallbackURLs[0].absoluteString == "https://cache.example.invalid/depot/456/manifest/789/5")
+        precondition(publicFallbackURLs[1].absoluteString == "http://cache.example.invalid/depot/456/manifest/789/5")
+
         let appLimitedServer = SteamCDNServer(
             type: "CDN",
             host: "other.example.invalid",

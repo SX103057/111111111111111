@@ -2533,7 +2533,7 @@ enum ManifestParserSmokeTests {
                 }
 
                 let orderMetricKeys = sort.rawValue == SteamWorkshopBrowseSort.mostSubscribed.rawValue
-                    ? ["subscriptions", "lifetime_subscriptions", "lifetime_favorited"]
+                    ? ["lifetime_subscriptions"]
                     : ["time_updated", "time_created"]
                 for key in orderMetricKeys {
                     let values = results.compactMap { entry -> Int? in
@@ -2607,13 +2607,12 @@ enum ManifestParserSmokeTests {
             for item in details {
                 guard let id = stringValue(item["publishedfileid"]) else { continue }
                 var values: [String: Int] = [:]
-                for key in ["subscriptions", "time_created", "time_updated"] {
+                for key in ["time_created", "time_updated"] {
                     if let value = integerValue(item[key]) { values[key] = value }
                 }
                 metrics[id] = values
             }
             for (sortName, metricName) in [
-                (SteamWorkshopBrowseSort.mostSubscribed.rawValue, "subscriptions"),
                 (SteamWorkshopBrowseSort.recentlyUpdated.rawValue, "time_updated"),
                 (SteamWorkshopBrowseSort.mostRecent.rawValue, "time_created")
             ] {

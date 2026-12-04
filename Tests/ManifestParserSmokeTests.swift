@@ -4081,23 +4081,32 @@ enum ManifestParserSmokeTests {
         {
           "page": 1,
           "pageSize": 30,
-          "totalCount": 2,
+          "total": 2,
           "totalPages": 1,
-          "hasNextPage": false,
           "items": [
             {
+              "appId": 2868840,
               "publishedFileId": "1234567890",
               "title": "Synthetic public mod",
               "description": "[b]fixture[/b]",
-              "authorName": "Test Author",
+              "creatorSteamId": "76561198000000000",
               "previewUrl": "https://images.example.invalid/preview.jpg",
               "imageUrls": ["https://images.example.invalid/a.jpg", "http://images.example.invalid/b.jpg"],
-              "fileSizeBytes": 2048,
+              "workshopUrl": "https://steamcommunity.com/sharedfiles/filedetails/?id=1234567890",
+              "createdAt": "2026-12-01T09:00:00Z",
               "updatedAt": "2026-12-04T09:00:00Z",
-              "updatedAtUnix": 1796374800,
-              "subscriptions": 42
+              "lifetimeSubscriptions": 84,
+              "subscriptions": 42,
+              "views": 900,
+              "tags": ["Mod", "Character"]
             },
             {
+              "appId": 999,
+              "publishedFileId": "1234567891",
+              "title": "Wrong app item"
+            },
+            {
+              "appId": 2868840,
               "publishedFileId": "../unsafe",
               "title": "Invalid item"
             }
@@ -4105,7 +4114,7 @@ enum ManifestParserSmokeTests {
         }
         """#.data(using: .utf8)!
 
-        let page = try SupplyStationCatalogPage.parse(fixture)
+        let page = try SupplyStationCatalogPage.parse(fixture, expectedAppID: 2868840)
         precondition(page.page == 1)
         precondition(page.pageSize == 30)
         precondition(page.totalCount == 2)
@@ -4114,16 +4123,25 @@ enum ManifestParserSmokeTests {
         precondition(page.items.count == 1)
 
         let item = page.items[0]
+        precondition(item.appID == 2868840)
         precondition(item.publishedFileID == "1234567890")
         precondition(item.title == "Synthetic public mod")
         precondition(item.description == "[b]fixture[/b]")
-        precondition(item.authorName == "Test Author")
+        precondition(item.creatorSteamID == "76561198000000000")
         precondition(item.previewURL?.scheme == "https")
         precondition(item.imageURLs.count == 2)
-        precondition(item.fileSizeBytes == 2048)
+        precondition(item.workshopURL?.host == "steamcommunity.com")
         precondition(item.updatedAt == "2026-12-04T09:00:00Z")
-        precondition(item.updatedAtUnix == 1796374800)
+        precondition(item.lifetimeSubscriptions == 84)
         precondition(item.subscriptions == 42)
+        precondition(item.views == 900)
+        precondition(item.tags == ["Mod", "Character"])
+
+        let nextPageFixture = #"""
+        {"page":1,"pageSize":30,"total":61,"totalPages":3,"items":[]}
+        """#.data(using: .utf8)!
+        let nextPage = try SupplyStationCatalogPage.parse(nextPageFixture, expectedAppID: 2868840)
+        precondition(nextPage.hasNextPage)
 
         do {
             _ = try SupplyStationCatalogPage.parse(Data(#"{"results":[]}"#.utf8))

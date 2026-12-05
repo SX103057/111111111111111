@@ -5062,11 +5062,11 @@ enum ManifestParserSmokeTests {
         content: Data
     ) -> (archive: Data, chunkIDHex: String) {
         precondition(content == Data("hello".utf8), "the synthetic SHA-1 fixture is for the literal hello payload")
-        let chunkID = Data(repeating: 0x5A, count: 20)
         let expectedSHA1 = Data([
             0xAA, 0xF4, 0xC6, 0x1D, 0xDC, 0xC5, 0xE8, 0xA2, 0xDA, 0xBE,
             0xDE, 0x0F, 0x3B, 0x48, 0x2C, 0xD9, 0xAE, 0xA9, 0x43, 0x4D
         ])
+        let chunkID = expectedSHA1
         let chunk = fieldBytes(1, Array(chunkID))
             + fieldFixed32(2, SteamDepotChunkProcessor.adler32ZeroSeed(content))
             + fieldVarint(3, 0)

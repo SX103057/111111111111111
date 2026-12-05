@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 private final class SupplyStationCapturedRequests {
     private let lock = NSLock()
@@ -5382,7 +5383,7 @@ enum ManifestParserSmokeTests {
 
         let fileManager = FileManager.default
         let outputDirectory = fileManager.temporaryDirectory
-            .appendingPathComponent("SupplyStationLiveProbe-\\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("SupplyStationLiveProbe-\(UUID().uuidString)", isDirectory: true)
         var outputDirectoryCreated = false
         defer {
             if outputDirectoryCreated {
@@ -5391,7 +5392,7 @@ enum ManifestParserSmokeTests {
         }
 
         do {
-            print("LIVE SUPPLY STATION UGC transfer: requesting descriptor for appID=\\(appID), publishedFileID=\\(publishedFileID).")
+            print("LIVE SUPPLY STATION UGC transfer: requesting descriptor for appID=\(appID), publishedFileID=\(publishedFileID).")
             let apiClient = SupplyStationAPIClient()
             let descriptor = try await apiClient.fetchDescriptor(
                 appID: appID,
@@ -5407,7 +5408,7 @@ enum ManifestParserSmokeTests {
 
             if let advertisedSize = descriptor.source.fileSizeBytes,
                advertisedSize > Int64(maximumOutputBytes) {
-                print("LIVE SUPPLY STATION UGC transfer skipped: advertised size exceeds the 32 MiB probe limit (bytes=\\(advertisedSize)).")
+                print("LIVE SUPPLY STATION UGC transfer skipped: advertised size exceeds the 32 MiB probe limit (bytes=\(advertisedSize)).")
                 return
             }
 
@@ -5471,11 +5472,11 @@ enum ManifestParserSmokeTests {
             }
 
             print(
-                "LIVE SUPPLY STATION UGC TRANSFER SUCCESS: appID=\\(appID), publishedFileID=\\(publishedFileID), depotID=\\(depotID), manifestID=\\(manifestID), files=\\(savedURLs.count), totalOutputBytes=\\(totalBytes), perFileSHA1Verified=true, temporaryOutputWillBeRemoved=true."
+                "LIVE SUPPLY STATION UGC TRANSFER SUCCESS: appID=\(appID), publishedFileID=\(publishedFileID), depotID=\(depotID), manifestID=\(manifestID), files=\(savedURLs.count), totalOutputBytes=\(totalBytes), perFileSHA1Verified=true, temporaryOutputWillBeRemoved=true."
             )
         } catch {
             // Do not log URLs, query strings, request codes, CDN tokens, or descriptor secrets.
-            print("LIVE SUPPLY STATION UGC TRANSFER FAILED: appID=\\(appID), publishedFileID=\\(publishedFileID), errorType=\\(String(reflecting: type(of: error))), sensitiveDetailsWithheld=true.")
+            print("LIVE SUPPLY STATION UGC TRANSFER FAILED: appID=\(appID), publishedFileID=\(publishedFileID), errorType=\(String(reflecting: type(of: error))), sensitiveDetailsWithheld=true.")
         }
     }
 

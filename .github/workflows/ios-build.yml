@@ -156,6 +156,13 @@ jobs:
         run: |
           "$RUNNER_TEMP/manifest-parser-tests" --live-supply-station-descriptor-probe
 
+      - name: One-time live Spire Supply Station UGC transfer verification
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/feat/pics-workshop-depot-integrated' }}
+        continue-on-error: true
+        timeout-minutes: 4
+        run: |
+          "$RUNNER_TEMP/manifest-parser-tests" --live-supply-station-ugc-download-probe "3847749746"
+
       - name: Probe selected Spire Supply Station UGC file transfer (manual opt-in)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.supply_station_published_file_id != '' }}
         continue-on-error: true

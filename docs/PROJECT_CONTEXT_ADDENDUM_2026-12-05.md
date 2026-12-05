@@ -28,3 +28,16 @@
 - PR #2 remains Draft/Open and unmerged.
 - Latest IPA remains unsigned and needs lawful signing plus physical iPad installation/testing.
 - Continue to distinguish build success, automated tests, live descriptor/authorization probes, real CDN file transfer, and physical-device validation as separate evidence levels.
+
+
+## Manual live UGC transfer probe (added after Run 367)
+
+- Added CLI flag: `--live-supply-station-ugc-download-probe <PublishedFileID>`.
+- Added an optional `workflow_dispatch` input `supply_station_published_file_id`. A normal push never downloads an arbitrary catalog item; the live transfer step runs only when someone manually dispatches the workflow with a chosen item ID.
+- The selected ID must be a positive decimal PublishedFileID for STS2 AppID `2868840`. The descriptor must validate as UGC and match the requested item.
+- Probe limits: manifest and individual chunk response ≤ 8 MiB; aggregate decoded and output data ≤ 32 MiB; a descriptor advertising a larger file is skipped.
+- The probe reuses `SupplyStationDownloadSession` and `SteamContentDirectoryClient.downloadAndSaveDepot(resourceSource:)`, so the real CDN path includes descriptor/token refresh, manifest parse, chunk decode/integrity checks, file assembly, and per-file SHA-1 verification.
+- Output is written only to a unique runner temporary directory and removed via `defer`; the IPA artifact step does not include test downloads. Logs report only item identity, file count, and byte count; URL query values, request codes, CDN tokens, keys, and error details are withheld.
+- Probe result is deliberately separate from CI's overall build/test result. A green build alone does not mean the live transfer ran or succeeded.
+- At the time of this note the latest validation run for the new probe source, Actions Run `47503724833` on commit `5cc6f6fc80e9515b70f71178d744f0bf11442783`, is still in progress. Do not mark the new code CI-verified until it completes.
+- A real transfer has not yet been run: it requires an explicitly selected PublishedFileID that the user is authorized to test, entered in the manual workflow input.

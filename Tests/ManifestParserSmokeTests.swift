@@ -822,6 +822,39 @@ enum ManifestParserSmokeTests {
             "history resolver followed a symlink outside Documents"
         )
 
+        let internalLink = downloadsDirectory.appendingPathComponent("Steam/internal-link.bin")
+        try fileManager.createSymbolicLink(at: internalLink, withDestinationURL: steamManifestFile)
+        precondition(
+            DownloadHistoryStore.existingFileURL(
+                for: "Downloads/Steam/internal-link.bin",
+                documentsDirectory: documents,
+                fileManager: fileManager
+            ) == nil,
+            "history resolver followed an in-container symlink to another download"
+        )
+
+        let symlinkCaseDirectory = downloadsDirectory.appendingPathComponent("SymlinkCase", isDirectory: true)
+        try fileManager.createDirectory(at: symlinkCaseDirectory, withIntermediateDirectories: true)
+        let replaceableFile = symlinkCaseDirectory.appendingPathComponent("owned.bin")
+        try Data("owned".utf8).write(to: replaceableFile)
+        let symlinkCaseEntry = try store.record(
+            source: .supplyStation,
+            sourceItemID: "symlink-delete-case",
+            title: "Symlink deletion protection",
+            method: .other,
+            fileURLs: [replaceableFile],
+            documentsDirectory: documents
+        )[0]
+        try fileManager.removeItem(at: replaceableFile)
+        try fileManager.createSymbolicLink(at: replaceableFile, withDestinationURL: untrackedFile)
+        _ = try store.remove(id: symlinkCaseEntry.id, documentsDirectory: documents)
+        precondition(
+            fileManager.fileExists(atPath: untrackedFile.path),
+            "history deletion followed an in-container symlink and deleted another download's file"
+        )
+        try fileManager.removeItem(at: replaceableFile)
+        try? fileManager.removeItem(at: symlinkCaseDirectory)
+
         try fileManager.removeItem(at: steamManifestFile)
         precondition(
             DownloadHistoryStore.existingFileURL(

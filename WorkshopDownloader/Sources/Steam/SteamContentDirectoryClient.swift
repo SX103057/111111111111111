@@ -89,6 +89,7 @@ enum SteamContentDirectoryError: LocalizedError {
     case noContentServers
     case manifestAuthorizationRequired
     case chunkAuthorizationRequired
+    case directoryResponseTooLarge(Int)
     case responseTooLarge(Int)
     case chunkResponseTooLarge(Int)
     case requestFailed(String)
@@ -107,6 +108,8 @@ enum SteamContentDirectoryError: LocalizedError {
             return "Steam CDN 拒绝了公开 manifest 请求（HTTP 401/403）；需要有效的 Steam 授权信息，当前版本不会绕过此限制。"
         case .chunkAuthorizationRequired:
             return "Steam CDN 拒绝了 chunk 请求（HTTP 401/403）；当前没有可用的官方 CDN 授权信息。"
+        case .directoryResponseTooLarge(let size):
+            return "Steam 内容服务器目录响应超过大小限制：\(size) bytes。"
         case .responseTooLarge(let size):
             return "Steam manifest 响应超过大小限制：\(size) bytes。"
         case .chunkResponseTooLarge(let size):
@@ -130,13 +133,16 @@ enum SteamContentDirectoryError: LocalizedError {
 struct SteamContentDirectoryClient {
     private let session: URLSession
     private let directoryURL = URL(string: "https://api.steampowered.com/IContentServerDirectoryService/GetServersForSteamPipe/v1/")!
+    private let maximumDirectoryBytes: Int
     private let maximumManifestBytes: Int
 
     init(
         session: URLSession = .shared,
+        maximumDirectoryBytes: Int = 2 * 1024 * 1024,
         maximumManifestBytes: Int = 64 * 1024 * 1024
     ) {
         self.session = session
+        self.maximumDirectoryBytes = max(1, maximumDirectoryBytes)
         self.maximumManifestBytes = max(1, maximumManifestBytes)
     }
 
@@ -155,23 +161,69 @@ struct SteamContentDirectoryClient {
             throw SteamContentDirectoryError.invalidRequest
         }
 
+        SteamDiagnosticLog.shared.append("CDN directory: requesting server list for AppID \(appID).")
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         request.httpMethod = "GET"
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await Self.boundedResponse(
+            for: request,
+            using: session,
+            maximumBytes: maximumDirectoryBytes,
+            tooLarge: SteamContentDirectoryError.directoryResponseTooLarge
+        )
         guard let httpResponse = response as? HTTPURLResponse else {
             throw SteamContentDirectoryError.invalidResponse
         }
+        SteamDiagnosticLog.shared.append("CDN directory: HTTP \(httpResponse.statusCode), responseBytes=\(data.count).")
         guard (200..<300).contains(httpResponse.statusCode) else {
             throw SteamContentDirectoryError.httpStatus(httpResponse.statusCode)
         }
 
-        return try Self.decodeServers(
+        let selectedServers = try Self.decodeServers(
             from: data,
             appID: appID,
             maximumServers: maximumServers
         )
+        SteamDiagnosticLog.shared.append("CDN directory: selected \(selectedServers.count) eligible content servers.")
+        return selectedServers
+    }
+
+    /// Reads a response incrementally and stops as soon as the configured byte cap is crossed.
+    /// Content-Length is used for an early rejection when available; the streaming count remains
+    /// authoritative for chunked/unknown-length responses.
+    static func boundedResponse<LimitError: Error>(
+        for request: URLRequest,
+        using session: URLSession,
+        maximumBytes: Int,
+        tooLarge: (Int) -> LimitError
+    ) async throws -> (Data, URLResponse) {
+        guard maximumBytes > 0 else {
+            throw SteamContentDirectoryError.invalidRequest
+        }
+
+        let (bytes, response) = try await session.bytes(for: request)
+        let expectedLength = response.expectedContentLength
+        if expectedLength > Int64(maximumBytes) {
+            let reportedSize = expectedLength > Int64(Int.max) ? Int.max : Int(expectedLength)
+            bytes.task.cancel()
+            throw tooLarge(reportedSize)
+        }
+
+        var data = Data()
+        if expectedLength > 0 {
+            data.reserveCapacity(Int(expectedLength))
+        }
+
+        for try await byte in bytes {
+            try Task.checkCancellation()
+            guard data.count < maximumBytes else {
+                bytes.task.cancel()
+                throw tooLarge(maximumBytes == Int.max ? Int.max : maximumBytes + 1)
+            }
+            data.append(byte)
+        }
+        return (data, response)
     }
 
     /// Decodes and selects only direct CDN/SteamCache servers eligible for this app.
@@ -248,7 +300,9 @@ struct SteamContentDirectoryClient {
         requestCode: UInt64? = nil,
         cdnAuthTokenProvider: ((String) async throws -> String)? = nil
     ) async throws -> Data {
+        SteamDiagnosticLog.shared.append("Manifest: starting retrieval appID=\(appID), depotID=\(depotID), manifestID=\(manifestID).")
         let servers = try await loadServers(for: appID)
+        SteamDiagnosticLog.shared.append("Manifest: probing \(servers.count) CDN servers.")
         var sawAuthorizationFailure = false
         var lastHTTPStatus: Int?
         var lastTransportError: Error?
@@ -267,11 +321,17 @@ struct SteamContentDirectoryClient {
             for url in urls {
                 try Task.checkCancellation()
                 do {
-                    let (data, response) = try await session.data(for: Self.manifestRequest(url))
+                    let (data, response) = try await Self.boundedResponse(
+                        for: Self.manifestRequest(url),
+                        using: session,
+                        maximumBytes: maximumManifestBytes,
+                        tooLarge: SteamContentDirectoryError.responseTooLarge
+                    )
                     guard let httpResponse = response as? HTTPURLResponse else {
                         throw SteamContentDirectoryError.invalidResponse
                     }
 
+                    SteamDiagnosticLog.shared.append("Manifest: CDN \(server.host) returned HTTP \(httpResponse.statusCode), bytes=\(data.count).")
                     if (200..<300).contains(httpResponse.statusCode) {
                         guard data.count <= maximumManifestBytes else {
                             throw SteamContentDirectoryError.responseTooLarge(data.count)
@@ -313,8 +373,11 @@ struct SteamContentDirectoryClient {
                         for authenticatedURL in authenticatedURLs {
                             try Task.checkCancellation()
                             do {
-                                let (authenticatedData, authenticatedResponse) = try await session.data(
-                                    for: Self.manifestRequest(authenticatedURL)
+                                let (authenticatedData, authenticatedResponse) = try await Self.boundedResponse(
+                                    for: Self.manifestRequest(authenticatedURL),
+                                    using: session,
+                                    maximumBytes: maximumManifestBytes,
+                                    tooLarge: SteamContentDirectoryError.responseTooLarge
                                 )
                                 guard let authenticatedHTTP = authenticatedResponse as? HTTPURLResponse else {
                                     throw SteamContentDirectoryError.invalidResponse
@@ -347,6 +410,7 @@ struct SteamContentDirectoryClient {
                 } catch {
                     if Task.isCancelled { throw CancellationError() }
                     lastTransportError = error
+                    SteamDiagnosticLog.shared.append("Manifest: CDN \(server.host) transport failed: \(SteamDiagnosticLog.describe(error)).")
                 }
             }
         }
@@ -383,6 +447,7 @@ struct SteamContentDirectoryClient {
         }
 
         try Task.checkCancellation()
+        SteamDiagnosticLog.shared.append("Chunk: starting retrieval appID=\(appID), depotID=\(depotID), chunk=\(chunkIDHex).")
         let servers = try await loadServers(for: appID)
         var sawAuthorizationFailure = false
         var lastHTTPStatus: Int?
@@ -399,10 +464,16 @@ struct SteamContentDirectoryClient {
             ) {
                 try Task.checkCancellation()
                 do {
-                    let (data, response) = try await session.data(for: Self.resourceRequest(url))
+                    let (data, response) = try await Self.boundedResponse(
+                        for: Self.resourceRequest(url),
+                        using: session,
+                        maximumBytes: maximumChunkBytes,
+                        tooLarge: SteamContentDirectoryError.chunkResponseTooLarge
+                    )
                     guard let http = response as? HTTPURLResponse else {
                         throw SteamContentDirectoryError.invalidResponse
                     }
+                    SteamDiagnosticLog.shared.append("Chunk: CDN \(server.host) returned HTTP \(http.statusCode), bytes=\(data.count).")
                     if (200..<300).contains(http.statusCode) {
                         guard data.count <= maximumChunkBytes else {
                             throw SteamContentDirectoryError.chunkResponseTooLarge(data.count)
@@ -435,8 +506,11 @@ struct SteamContentDirectoryClient {
                         for authenticatedURL in authenticatedURLs {
                             try Task.checkCancellation()
                             do {
-                                let (authenticatedData, authenticatedResponse) = try await session.data(
-                                    for: Self.resourceRequest(authenticatedURL)
+                                let (authenticatedData, authenticatedResponse) = try await Self.boundedResponse(
+                                    for: Self.resourceRequest(authenticatedURL),
+                                    using: session,
+                                    maximumBytes: maximumChunkBytes,
+                                    tooLarge: SteamContentDirectoryError.chunkResponseTooLarge
                                 )
                                 guard let authenticatedHTTP = authenticatedResponse as? HTTPURLResponse else {
                                     throw SteamContentDirectoryError.invalidResponse
@@ -468,6 +542,7 @@ struct SteamContentDirectoryClient {
                 } catch {
                     if Task.isCancelled { throw CancellationError() }
                     lastTransportError = error
+                    SteamDiagnosticLog.shared.append("Chunk: CDN \(server.host) transport failed: \(SteamDiagnosticLog.describe(error)).")
                 }
             }
         }
@@ -591,9 +666,27 @@ struct SteamContentDirectoryClient {
 }
 
 
-/// Executes the verified, single-depot SteamPipe download path.
-/// The caller must supply the depot and manifest identifiers obtained from
-/// an authorized/validated source; hcontent_file alone is not treated as either.
+/// A single download-scoped source of manifest and chunk bytes.
+/// Implementations must keep temporary authorization data out of persistent task state and logs.
+struct SteamDepotResourceSource: @unchecked Sendable {
+    let depotKey: Data
+    let fetchManifest: @Sendable () async throws -> Data
+    let fetchChunk: @Sendable (String) async throws -> Data
+
+    init(
+        depotKey: Data,
+        fetchManifest: @escaping @Sendable () async throws -> Data,
+        fetchChunk: @escaping @Sendable (String) async throws -> Data
+    ) {
+        self.depotKey = depotKey
+        self.fetchManifest = fetchManifest
+        self.fetchChunk = fetchChunk
+    }
+}
+
+/// Executes SteamPipe downloads while preserving the existing Steam anonymous authorization path.
+/// Supply Station can inject a separate authorized resource source without duplicating the parser,
+/// chunk decoder, integrity checks, or transactional file writer.
 extension SteamContentDirectoryClient {
     func downloadAndSaveDepot(
         appID: UInt32,
@@ -602,6 +695,7 @@ extension SteamContentDirectoryClient {
         to outputDirectory: URL,
         cmClient: SteamCMAnonymousClient = SteamCMAnonymousClient(),
         maximumTotalDecodedBytes: UInt64 = 512 * 1024 * 1024,
+        maximumTotalOutputBytes: UInt64 = 512 * 1024 * 1024,
         maximumChunkBytes: Int = 64 * 1024 * 1024,
         progress: (@MainActor @Sendable (WorkshopDownloadProgress) -> Void)? = nil
     ) async throws -> [URL] {
@@ -610,16 +704,47 @@ extension SteamContentDirectoryClient {
         }
 
         try Task.checkCancellation()
+        SteamDiagnosticLog.shared.append("SteamPipe: starting depot download appID=\(appID), depotID=\(depotID), manifestID=\(manifestID).")
         await progress?(.init(phase: .requestingManifestAuthorization, completedUnits: 0, totalUnits: 0))
-        let requestCode = try await cmClient.requestManifestRequestCode(
-            appID: appID,
-            depotID: depotID,
-            manifestID: manifestID
-        )
+
+        let requestCode: UInt64?
+        do {
+            let grantedCode = try await cmClient.requestManifestRequestCode(
+                appID: appID,
+                depotID: depotID,
+                manifestID: manifestID
+            )
+            requestCode = grantedCode > 0 ? grantedCode : nil
+            if requestCode != nil {
+                SteamDiagnosticLog.shared.append("SteamPipe: Steam CM granted manifest request code (value withheld).")
+            } else {
+                SteamDiagnosticLog.shared.append("SteamPipe: CM returned no manifest request code; trying the public CDN manifest path without a code.")
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as SteamCMProtocolError {
+            try Task.checkCancellation()
+            guard !error.blocksUnauthenticatedManifestFallback else {
+                SteamDiagnosticLog.shared.append(
+                    "SteamPipe: CM explicitly refused manifest authorization; stopping without an unauthenticated CDN fallback: \(SteamDiagnosticLog.describe(error))."
+                )
+                throw error
+            }
+            requestCode = nil
+            SteamDiagnosticLog.shared.append(
+                "SteamPipe: CM authorization could not be checked because of a transport/protocol availability failure; trying the public CDN path without a code."
+            )
+        } catch {
+            try Task.checkCancellation()
+            requestCode = nil
+            SteamDiagnosticLog.shared.append(
+                "SteamPipe: CM authorization endpoint unavailable; trying the public CDN path without a code."
+            )
+        }
 
         try Task.checkCancellation()
         await progress?(.init(phase: .downloadingManifest, completedUnits: 0, totalUnits: 0))
-        let downloadedManifest = try await downloadAndParseManifest(
+        let manifestPayload = try await downloadManifestPayload(
             appID: appID,
             depotID: depotID,
             manifestID: manifestID,
@@ -637,14 +762,131 @@ extension SteamContentDirectoryClient {
 
         try Task.checkCancellation()
         await progress?(.init(phase: .requestingDepotKey, completedUnits: 0, totalUnits: 0))
-        let depotKey = try await cmClient.requestDepotDecryptionKey(
+        let depotKey: Data?
+        do {
+            depotKey = try await cmClient.requestDepotDecryptionKey(appID: appID, depotID: depotID)
+            SteamDiagnosticLog.shared.append("SteamPipe: received depot key (value withheld).")
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            try Task.checkCancellation()
+            depotKey = nil
+            SteamDiagnosticLog.shared.append("SteamPipe: depot key unavailable; encrypted filenames will be rejected.")
+        }
+
+        let fetchChunk: @Sendable (String) async throws -> Data = { chunkIDHex in
+            try Task.checkCancellation()
+            return try await self.downloadChunkPayload(
+                appID: appID,
+                depotID: depotID,
+                chunkIDHex: chunkIDHex,
+                cdnAuthTokenProvider: { host in
+                    try Task.checkCancellation()
+                    let token = try await cmClient.requestCDNAuthToken(
+                        appID: appID,
+                        depotID: depotID,
+                        hostName: host
+                    )
+                    return token.query
+                },
+                maximumChunkBytes: maximumChunkBytes
+            )
+        }
+
+        return try await persistDepotPayload(
             appID: appID,
-            depotID: depotID
+            depotID: depotID,
+            manifestID: manifestID,
+            manifestPayload: manifestPayload,
+            depotKey: depotKey,
+            fetchChunk: fetchChunk,
+            to: outputDirectory,
+            maximumTotalDecodedBytes: maximumTotalDecodedBytes,
+            maximumTotalOutputBytes: maximumTotalOutputBytes,
+            maximumChunkBytes: maximumChunkBytes,
+            sourceName: "SteamPipe",
+            progress: progress
         )
+    }
+
+    /// Downloads a manifest and chunks from a caller-supplied authorized source.
+    /// This is the seam used by descriptors such as Supply Station UGC.
+    func downloadAndSaveDepot(
+        appID: UInt32,
+        depotID: UInt32,
+        manifestID: UInt64,
+        to outputDirectory: URL,
+        resourceSource: SteamDepotResourceSource,
+        maximumTotalDecodedBytes: UInt64 = 512 * 1024 * 1024,
+        maximumTotalOutputBytes: UInt64 = 512 * 1024 * 1024,
+        maximumChunkBytes: Int = 64 * 1024 * 1024,
+        progress: (@MainActor @Sendable (WorkshopDownloadProgress) -> Void)? = nil
+    ) async throws -> [URL] {
+        guard maximumTotalDecodedBytes > 0, maximumChunkBytes > 0,
+              resourceSource.depotKey.count == 32 else {
+            throw SteamContentDirectoryError.invalidRequest
+        }
+
+        try Task.checkCancellation()
+        SteamDiagnosticLog.shared.append("Supply Station UGC: starting authorized depot download appID=\(appID), depotID=\(depotID), manifestID=\(manifestID).")
+        await progress?(.init(phase: .downloadingManifest, completedUnits: 0, totalUnits: 0))
+        let manifestPayload = try await resourceSource.fetchManifest()
+        try Task.checkCancellation()
+
+        return try await persistDepotPayload(
+            appID: appID,
+            depotID: depotID,
+            manifestID: manifestID,
+            manifestPayload: manifestPayload,
+            depotKey: resourceSource.depotKey,
+            fetchChunk: resourceSource.fetchChunk,
+            to: outputDirectory,
+            maximumTotalDecodedBytes: maximumTotalDecodedBytes,
+            maximumTotalOutputBytes: maximumTotalOutputBytes,
+            maximumChunkBytes: maximumChunkBytes,
+            sourceName: "Supply Station",
+            progress: progress
+        )
+    }
+
+    private func persistDepotPayload(
+        appID: UInt32,
+        depotID: UInt32,
+        manifestID: UInt64,
+        manifestPayload: Data,
+        depotKey: Data?,
+        fetchChunk: @Sendable (String) async throws -> Data,
+        to outputDirectory: URL,
+        maximumTotalDecodedBytes: UInt64,
+        maximumTotalOutputBytes: UInt64,
+        maximumChunkBytes: Int,
+        sourceName: String,
+        progress: (@MainActor @Sendable (WorkshopDownloadProgress) -> Void)?
+    ) async throws -> [URL] {
+        try Task.checkCancellation()
+        let manifestBytes = try SteamDepotManifestArchive.extractSinglePayload(
+            manifestPayload,
+            maximumUncompressedBytes: 64 * 1024 * 1024
+        )
+        let downloadedManifest = try SteamDepotManifestParser.parse(manifestBytes)
+        guard downloadedManifest.depotID == depotID,
+              downloadedManifest.manifestID == manifestID else {
+            throw SteamContentDirectoryError.invalidResponse
+        }
 
         try Task.checkCancellation()
         await progress?(.init(phase: .decryptingManifest, completedUnits: 0, totalUnits: 0))
-        let manifest = try downloadedManifest.decryptingFilenames(using: depotKey)
+        let manifest = try downloadedManifest.preparingForDownload(depotKey: depotKey)
+        SteamDiagnosticLog.shared.append("\(sourceName): manifest prepared; filenamesEncrypted=\(manifest.filenamesEncrypted), files=\(manifest.files.count), uniqueChunks=\(manifest.uniqueChunks.count).")
+
+        let maximumFileBytes = maximumChunkBytes > (256 * 1024 * 1024) / 4
+            ? 256 * 1024 * 1024
+            : maximumChunkBytes * 4
+        _ = try SteamDepotFileWriter.validateOutputBudget(
+            files: manifest.files,
+            maximumTotalOutputBytes: maximumTotalOutputBytes,
+            maximumFileBytes: maximumFileBytes
+        )
 
         var totalDecodedBytes: UInt64 = 0
         for chunk in manifest.uniqueChunks {
@@ -658,8 +900,14 @@ extension SteamContentDirectoryClient {
             totalDecodedBytes = next
         }
 
-        var decodedChunks: [Data: Data] = [:]
-        decodedChunks.reserveCapacity(manifest.uniqueChunks.count)
+        let chunkStoreDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("WorkshopChunks-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: chunkStoreDirectory,
+            withIntermediateDirectories: false
+        )
+        defer { try? FileManager.default.removeItem(at: chunkStoreDirectory) }
+
         await progress?(.init(
             phase: .downloadingChunks,
             completedUnits: 0,
@@ -668,30 +916,22 @@ extension SteamContentDirectoryClient {
 
         for (index, chunk) in manifest.uniqueChunks.enumerated() {
             try Task.checkCancellation()
-            let encrypted = try await downloadChunkPayload(
-                appID: appID,
-                depotID: depotID,
-                chunkIDHex: chunk.idHex,
-                cdnAuthTokenProvider: { host in
-                    try Task.checkCancellation()
-                    let token = try await cmClient.requestCDNAuthToken(
-                        appID: appID,
-                        depotID: depotID,
-                        hostName: host
-                    )
-                    return token.query
-                },
-                maximumChunkBytes: maximumChunkBytes
-            )
-
+            SteamDiagnosticLog.shared.append("\(sourceName): downloading chunk \(index + 1)/\(manifest.uniqueChunks.count).")
+            let encrypted = try await fetchChunk(chunk.idHex)
             try Task.checkCancellation()
+
             let decoded = try SteamDepotChunkProcessor.decode(
                 encrypted,
                 depotKey: depotKey,
                 chunk: chunk,
                 maximumOutputBytes: maximumChunkBytes
             )
-            decodedChunks[chunk.id] = decoded.data
+            SteamDiagnosticLog.shared.append("\(sourceName): chunk \(index + 1) decoded and integrity-checked; bytes=\(decoded.data.count).")
+            guard chunk.id.count == 20 else {
+                throw SteamDepotManifestError.invalidFile("invalid chunk identifier")
+            }
+            let chunkFileURL = chunkStoreDirectory.appendingPathComponent(chunk.idHex, isDirectory: false)
+            try decoded.data.write(to: chunkFileURL, options: .atomic)
             await progress?(.init(
                 phase: .downloadingChunks,
                 completedUnits: index + 1,
@@ -699,18 +939,18 @@ extension SteamContentDirectoryClient {
             ))
         }
 
-        // Check cancellation before entering the synchronous staging/publish operation.
         try Task.checkCancellation()
         await progress?(.init(
             phase: .assemblingFiles,
             completedUnits: 0,
             totalUnits: manifest.files.count
         ))
+        SteamDiagnosticLog.shared.append("\(sourceName): assembling \(manifest.files.count) output files.")
         let savedURLs = try SteamDepotFileWriter.writeAll(
             files: manifest.files,
-            decodedChunks: decodedChunks,
+            chunkDirectoryURL: chunkStoreDirectory,
             to: outputDirectory,
-            maximumFileBytes: min(maximumChunkBytes * 4, 256 * 1024 * 1024),
+            maximumFileBytes: maximumFileBytes,
             cancellationCheck: { try Task.checkCancellation() }
         )
         await progress?(.init(
@@ -718,7 +958,7 @@ extension SteamContentDirectoryClient {
             completedUnits: savedURLs.count,
             totalUnits: savedURLs.count
         ))
-        // The key is intentionally scoped to this operation and never persisted or logged.
+        SteamDiagnosticLog.shared.append("\(sourceName): completed successfully; savedFiles=\(savedURLs.count), appID=\(appID).")
         return savedURLs
     }
 }

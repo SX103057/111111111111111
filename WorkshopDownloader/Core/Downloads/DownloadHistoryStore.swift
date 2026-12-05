@@ -1,0 +1,492 @@
+import Darwin
+import Foundation
+
+enum DownloadHistoryMethod: String, Codable {
+    case directFile
+    case steamPipe
+    case other
+}
+
+extension WorkshopSourceKind {
+    var displayName: String {
+        switch self {
+        case .supplyStation: return "猫站"
+        case .steamAnonymous: return "Steam 工坊"
+        case .importedFile: return "本地文件"
+        }
+    }
+}
+
+struct DownloadHistoryEntry: Identifiable, Codable, Equatable {
+    let id: UUID
+    let source: WorkshopSourceKind
+    let sourceItemID: String
+    let title: String
+    let gameName: String?
+    let authorName: String?
+    let version: String?
+    let appID: String?
+    let publishedFileID: String?
+    let method: DownloadHistoryMethod
+    let relativePaths: [String]
+    let totalBytes: Int64
+    let completedAt: Date
+
+    var fileCount: Int { relativePaths.count }
+}
+
+enum DownloadHistoryStoreError: LocalizedError {
+    case storageUnavailable
+    case fileOutsideDocuments
+    case fileMissing
+    case fileDeletionFailed
+    case directoryCleanupFailed
+    case invalidRecord
+    case storeTooLarge
+
+    var errorDescription: String? {
+        switch self {
+        case .storageUnavailable:
+            return "无法访问应用下载历史目录。"
+        case .fileOutsideDocuments:
+            return "下载文件不在应用 Documents 目录内，未写入历史记录。"
+        case .fileMissing:
+            return "下载文件不存在或不是普通文件，未写入历史记录。"
+        case .fileDeletionFailed:
+            return "删除本地下载文件失败；历史记录已保留，请检查文件状态后重试。"
+        case .directoryCleanupFailed:
+            return "清理下载文件夹失败；历史记录已保留，请重试。"
+        case .invalidRecord:
+            return "下载历史记录格式无效。"
+        case .storeTooLarge:
+            return "下载历史文件超过允许大小，未覆盖原记录。"
+        }
+    }
+}
+
+/// Persists completed downloads in Application Support.
+/// Only relative paths inside Documents are stored, never absolute sandbox paths or URLs with tokens.
+struct DownloadHistoryStore {
+    private let fileManager: FileManager
+    private let directoryURL: URL?
+    private let maximumEntries: Int
+    private let maximumStoreBytes: Int
+
+    init(
+        fileManager: FileManager = .default,
+        directoryURL: URL? = nil,
+        maximumEntries: Int = 100,
+        maximumStoreBytes: Int = 1_048_576
+    ) {
+        self.fileManager = fileManager
+        self.directoryURL = directoryURL
+        self.maximumEntries = min(500, max(1, maximumEntries))
+        self.maximumStoreBytes = min(4_194_304, max(1_024, maximumStoreBytes))
+    }
+
+    func load() throws -> [DownloadHistoryEntry] {
+        let storeURL = try historyFileURL()
+        guard fileManager.fileExists(atPath: storeURL.path) else { return [] }
+
+        let attributes = try fileManager.attributesOfItem(atPath: storeURL.path)
+        guard let number = attributes[.size] as? NSNumber else {
+            throw DownloadHistoryStoreError.invalidRecord
+        }
+        let byteCount = number.intValue
+        guard byteCount >= 0, byteCount <= maximumStoreBytes else {
+            throw DownloadHistoryStoreError.storeTooLarge
+        }
+
+        let data = try Data(contentsOf: storeURL, options: .mappedIfSafe)
+        guard data.count <= maximumStoreBytes else {
+            throw DownloadHistoryStoreError.storeTooLarge
+        }
+
+        let entries: [DownloadHistoryEntry]
+        do {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            entries = try decoder.decode([DownloadHistoryEntry].self, from: data)
+        } catch {
+            throw DownloadHistoryStoreError.invalidRecord
+        }
+
+        guard entries.count <= 500,
+              entries.allSatisfy(Self.isValidEntry) else {
+            throw DownloadHistoryStoreError.invalidRecord
+        }
+
+        return Array(
+            entries.sorted { $0.completedAt > $1.completedAt }
+                .prefix(maximumEntries)
+        )
+    }
+
+    @discardableResult
+    func record(
+        source: WorkshopSourceKind,
+        sourceItemID: String,
+        title: String,
+        gameName: String? = nil,
+        authorName: String? = nil,
+        version: String? = nil,
+        appID: String? = nil,
+        publishedFileID: String? = nil,
+        method: DownloadHistoryMethod,
+        fileURLs: [URL],
+        documentsDirectory: URL,
+        completedAt: Date = Date()
+    ) throws -> [DownloadHistoryEntry] {
+        let cleanSourceItemID = sourceItemID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard Self.isValidText(cleanSourceItemID, maximumBytes: 256),
+              Self.isValidText(cleanTitle, maximumBytes: 512),
+              Self.isOptionalTextValid(gameName, maximumBytes: 256),
+              Self.isOptionalTextValid(authorName, maximumBytes: 256),
+              Self.isOptionalTextValid(version, maximumBytes: 128),
+              fileURLs.count > 0,
+              fileURLs.count <= 10_000,
+              (appID == nil) == (publishedFileID == nil),
+              appID.map({ UInt32($0) != nil && !$0.isEmpty }) ?? true,
+              publishedFileID.map({ UInt64($0) != nil && !$0.isEmpty }) ?? true else {
+            throw DownloadHistoryStoreError.invalidRecord
+        }
+
+        if source == .steamAnonymous, appID == nil || publishedFileID == nil {
+            throw DownloadHistoryStoreError.invalidRecord
+        }
+
+        var relativePaths: [String] = []
+        var totalBytes: Int64 = 0
+        for fileURL in fileURLs {
+            let (relativePath, fileSize) = try Self.relativeFileInfo(
+                for: fileURL,
+                documentsDirectory: documentsDirectory,
+                fileManager: fileManager
+            )
+            relativePaths.append(relativePath)
+            let (nextTotal, overflow) = totalBytes.addingReportingOverflow(fileSize)
+            guard !overflow else {
+                throw DownloadHistoryStoreError.invalidRecord
+            }
+            totalBytes = nextTotal
+        }
+
+        guard Set(relativePaths).count == relativePaths.count else {
+            throw DownloadHistoryStoreError.invalidRecord
+        }
+
+        let entry = DownloadHistoryEntry(
+            id: UUID(),
+            source: source,
+            sourceItemID: cleanSourceItemID,
+            title: cleanTitle,
+            gameName: Self.cleanOptionalText(gameName),
+            authorName: Self.cleanOptionalText(authorName),
+            version: Self.cleanOptionalText(version),
+            appID: appID,
+            publishedFileID: publishedFileID,
+            method: method,
+            relativePaths: relativePaths,
+            totalBytes: totalBytes,
+            completedAt: completedAt
+        )
+        guard Self.isValidEntry(entry) else {
+            throw DownloadHistoryStoreError.invalidRecord
+        }
+
+        var entries = try load()
+        entries.insert(entry, at: 0)
+        let boundedEntries = Array(
+            entries.sorted { $0.completedAt > $1.completedAt }
+                .prefix(maximumEntries)
+        )
+        try save(boundedEntries)
+        return boundedEntries
+    }
+
+    /// Deletes the entry's app-owned regular files before removing its history record.
+    /// Every path is re-resolved beneath Documents; missing files are tolerated and symlinks
+    /// that resolve outside the container are never followed or removed.
+    func remove(
+        id: UUID,
+        documentsDirectory: URL
+    ) throws -> [DownloadHistoryEntry] {
+        let entries = try load()
+        guard let entry = entries.first(where: { $0.id == id }) else {
+            return entries
+        }
+
+        let filesToDelete = entry.relativePaths.compactMap {
+            Self.existingFileURL(
+                for: $0,
+                documentsDirectory: documentsDirectory,
+                fileManager: fileManager
+            )
+        }
+
+        do {
+            for fileURL in filesToDelete {
+                try fileManager.removeItem(at: fileURL)
+            }
+            try Self.removeEmptyDownloadDirectories(
+                for: entry.relativePaths,
+                documentsDirectory: documentsDirectory
+            )
+        } catch let error as DownloadHistoryStoreError {
+            throw error
+        } catch {
+            throw DownloadHistoryStoreError.fileDeletionFailed
+        }
+
+        let remaining = entries.filter { $0.id != id }
+        try save(remaining)
+        return remaining
+    }
+
+    static func isSafeRelativePath(_ path: String) -> Bool {
+        guard !path.isEmpty,
+              path.utf8.count <= 2_048,
+              !path.hasPrefix("/"),
+              !path.hasSuffix("/"),
+              !path.contains("\\"),
+              !path.contains("\0") else {
+            return false
+        }
+
+        let components = path.split(separator: "/", omittingEmptySubsequences: false)
+        return !components.isEmpty && components.allSatisfy {
+            !$0.isEmpty && $0 != "." && $0 != ".."
+        }
+    }
+
+    /// Resolves a stored path only when every component is a real directory/file beneath Documents.
+    /// lstat is used instead of resolving symlinks: even an in-container link must not redirect
+    /// history deletion or file sharing to another download's file.
+    static func existingFileURL(
+        for relativePath: String,
+        documentsDirectory: URL,
+        fileManager: FileManager = .default
+    ) -> URL? {
+        guard isSafeRelativePath(relativePath) else { return nil }
+
+        let root = documentsDirectory.standardizedFileURL.resolvingSymlinksInPath()
+        let rootPrefix = root.path.hasSuffix("/") ? root.path : root.path + "/"
+        let components = relativePath.split(separator: "/", omittingEmptySubsequences: false)
+        guard !components.isEmpty else { return nil }
+
+        var current = root
+        for (index, component) in components.enumerated() {
+            let isLast = index == components.count - 1
+            current.appendPathComponent(String(component), isDirectory: !isLast)
+            let candidate = current.standardizedFileURL
+            guard candidate.path.hasPrefix(rootPrefix) else { return nil }
+
+            var metadata = stat()
+            let result = candidate.path.withCString { Darwin.lstat($0, &metadata) }
+            guard result == 0 else { return nil }
+
+            let itemType = metadata.st_mode & S_IFMT
+            if isLast {
+                guard itemType == S_IFREG else { return nil }
+            } else {
+                guard itemType == S_IFDIR else { return nil }
+            }
+            current = candidate
+        }
+
+        guard let attributes = try? fileManager.attributesOfItem(atPath: current.path),
+              attributes[.type] as? FileAttributeType == .typeRegular else {
+            return nil
+        }
+        return current
+    }
+
+    /// Removes only empty per-download folders under Documents/Downloads.
+    /// POSIX rmdir is intentional: unlike FileManager.removeItem, it cannot recursively
+    /// delete files that are not tracked by this history entry.
+    private static func removeEmptyDownloadDirectories(
+        for relativePaths: [String],
+        documentsDirectory: URL
+    ) throws {
+        let documentsRoot = documentsDirectory.standardizedFileURL
+            .resolvingSymlinksInPath()
+            .standardizedFileURL
+        let downloadsRoot = documentsRoot
+            .appendingPathComponent("Downloads", isDirectory: true)
+            .standardizedFileURL
+        let downloadsRootPath = downloadsRoot.path
+        let downloadsPrefix = downloadsRootPath.hasSuffix("/")
+            ? downloadsRootPath
+            : downloadsRootPath + "/"
+
+        // Do not clean through a Downloads symlink, even if its target is still inside Documents.
+        guard downloadsRoot.resolvingSymlinksInPath().standardizedFileURL.path == downloadsRootPath else {
+            return
+        }
+
+        var directoriesByPath: [String: URL] = [:]
+        for relativePath in relativePaths {
+            guard isSafeRelativePath(relativePath) else { continue }
+            let components = relativePath.split(separator: "/")
+            // A file directly inside Downloads has no item-specific folder to remove.
+            guard components.count >= 3, components[0] == "Downloads" else { continue }
+
+            var directory = downloadsRoot
+            for component in components.dropFirst().dropLast() {
+                directory.appendPathComponent(String(component), isDirectory: true)
+                let normalized = directory.standardizedFileURL
+                guard normalized.path.hasPrefix(downloadsPrefix) else { break }
+                directoriesByPath[normalized.path] = normalized
+            }
+        }
+
+        let deepestFirst = directoriesByPath.values.sorted {
+            $0.pathComponents.count > $1.pathComponents.count
+        }
+        for directory in deepestFirst {
+            let normalized = directory.standardizedFileURL
+            guard normalized.path.hasPrefix(downloadsPrefix),
+                  normalized.resolvingSymlinksInPath().standardizedFileURL.path == normalized.path else {
+                continue
+            }
+
+            var metadata = stat()
+            let metadataResult = normalized.path.withCString {
+                Darwin.lstat($0, &metadata)
+            }
+            if metadataResult != 0 {
+                let errorCode = errno
+                if errorCode == ENOENT { continue }
+                throw DownloadHistoryStoreError.directoryCleanupFailed
+            }
+
+            // lstat must identify a real directory, not a symbolic link.
+            guard (metadata.st_mode & S_IFMT) == S_IFDIR else { continue }
+
+            let removalResult = normalized.path.withCString { Darwin.rmdir($0) }
+            if removalResult == 0 { continue }
+
+            let errorCode = errno
+            // Non-empty folders may contain files not owned by this history entry; preserve them.
+            if errorCode == ENOENT || errorCode == ENOTEMPTY || errorCode == EEXIST {
+                continue
+            }
+            throw DownloadHistoryStoreError.directoryCleanupFailed
+        }
+    }
+
+    private func historyFileURL() throws -> URL {
+        let directory: URL
+        if let directoryURL {
+            directory = directoryURL
+        } else if let applicationSupport = fileManager.urls(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask
+        ).first {
+            directory = applicationSupport.appendingPathComponent(
+                "WorkshopDownloader",
+                isDirectory: true
+            )
+        } else {
+            throw DownloadHistoryStoreError.storageUnavailable
+        }
+
+        do {
+            try fileManager.createDirectory(
+                at: directory,
+                withIntermediateDirectories: true
+            )
+        } catch {
+            throw DownloadHistoryStoreError.storageUnavailable
+        }
+        return directory.appendingPathComponent("download-history.json")
+    }
+
+    private func save(_ entries: [DownloadHistoryEntry]) throws {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.sortedKeys]
+        let data = try encoder.encode(entries)
+        guard data.count <= maximumStoreBytes else {
+            throw DownloadHistoryStoreError.storeTooLarge
+        }
+
+        do {
+            try data.write(to: historyFileURL(), options: .atomic)
+        } catch let error as DownloadHistoryStoreError {
+            throw error
+        } catch {
+            throw DownloadHistoryStoreError.storageUnavailable
+        }
+    }
+
+    private static func relativeFileInfo(
+        for fileURL: URL,
+        documentsDirectory: URL,
+        fileManager: FileManager
+    ) throws -> (String, Int64) {
+        // Keep the caller's lexical path; resolving it first could record a symlink target.
+        let root = documentsDirectory.standardizedFileURL
+        let file = fileURL.standardizedFileURL
+        let rootPrefix = root.path.hasSuffix("/") ? root.path : root.path + "/"
+
+        guard file.path.hasPrefix(rootPrefix) else {
+            throw DownloadHistoryStoreError.fileOutsideDocuments
+        }
+
+        let relative = String(file.path.dropFirst(rootPrefix.count))
+        guard isSafeRelativePath(relative) else {
+            throw DownloadHistoryStoreError.invalidRecord
+        }
+
+        // Reject symlinks in the file or any parent directory before recording it.
+        guard let resolved = existingFileURL(
+            for: relative,
+            documentsDirectory: documentsDirectory,
+            fileManager: fileManager
+        ), let attributes = try? fileManager.attributesOfItem(atPath: resolved.path),
+           attributes[.type] as? FileAttributeType == .typeRegular,
+           let size = attributes[.size] as? NSNumber,
+           size.int64Value >= 0 else {
+            throw DownloadHistoryStoreError.fileMissing
+        }
+        return (relative, size.int64Value)
+    }
+
+    private static func isValidEntry(_ entry: DownloadHistoryEntry) -> Bool {
+        isValidText(entry.sourceItemID, maximumBytes: 256)
+            && isValidText(entry.title, maximumBytes: 512)
+            && isOptionalTextValid(entry.gameName, maximumBytes: 256)
+            && isOptionalTextValid(entry.authorName, maximumBytes: 256)
+            && isOptionalTextValid(entry.version, maximumBytes: 128)
+            && ((entry.appID == nil && entry.publishedFileID == nil)
+                || (entry.appID.flatMap { UInt32($0) } != nil
+                    && entry.publishedFileID.flatMap { UInt64($0) } != nil))
+            && (entry.source != .steamAnonymous
+                || (entry.appID != nil && entry.publishedFileID != nil))
+            && !entry.relativePaths.isEmpty
+            && entry.relativePaths.count <= 10_000
+            && entry.relativePaths.allSatisfy(isSafeRelativePath)
+            && Set(entry.relativePaths).count == entry.relativePaths.count
+            && entry.totalBytes >= 0
+    }
+
+    private static func isValidText(_ value: String, maximumBytes: Int) -> Bool {
+        !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && value.utf8.count <= maximumBytes
+            && !value.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+    }
+
+    private static func isOptionalTextValid(_ value: String?, maximumBytes: Int) -> Bool {
+        guard let value else { return true }
+        return value.utf8.count <= maximumBytes
+            && !value.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+    }
+
+    private static func cleanOptionalText(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let cleaned = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? nil : cleaned
+    }
+}

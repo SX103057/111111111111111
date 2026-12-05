@@ -147,7 +147,6 @@
 10. 在真实 iPad 和用户实际网络环境做最终验收。
 
 ## 10. 最近一次验证快照（2026-12-01）
-
 - 最近一次 CI 验证的代码提交：`9f64f24e358cad353b09de68499ab05f21818aca`。本文件之后可能有仅修改文档的 commit；每次开发前必须重新从 GitHub 读取 `main` ref，不要依赖这里的 SHA 作为当前分支 HEAD。
 - 最新代码验证 Actions：<https://github.com/SX103057/111111111111111/actions/runs/46582608689>，对应代码提交 `9f64f24e358cad353b09de68499ab05f21818aca`，结果 `success`。
 - Actions 步骤结果：Xcode generic iOS device 构建成功；8 项 smoke tests 通过；实时 Steam 内容目录 probe 成功；未签名 IPA 打包和上传成功。
@@ -297,8 +296,7 @@
 - 新增纯函数式 `SteamDepotFileAssembler.assemble(file:decodedChunks:maximumFileBytes:)`：依据每个 chunk 的 offset 排序并组装完整文件；验证 decoded length、Steam zero-seeded Adler32、chunk 连续覆盖（拒绝 gap/overlap）、文件总长度及 SHA-1；拒绝将符号链接当普通文件组装；默认单文件上限 256 MiB。当前仅返回 Data，不负责网络下载或落盘。
 - 新增 2 项 smoke tests：乱序 chunk 组装 + SHA-1 验证；错误 Adler32 / gap 拒绝。测试总数由 16 增至 18。实现提交 `a720da43e58608bfc6f7827ae83b35469c6323a4`，测试提交 `fb7cb7f911e6ea16461626c6da11fc3c3ef29916`。
 - 新 CI run `46595150224`（实现提交）处于 in_progress；随后测试提交触发 `46595153981`，当前 pending，最终应以 HEAD `fb7cb7f...` 的 run 为准。尚未确认 assembler 编译/测试通过；不要把文件组装写成已验证。
-- 当前 HEAD（代码提交）`fb7cb7f911e6ea16461626c6da11fc3c3ef29916`；本上下文文档提交本身会在其后更新 HEAD。
-- 仍未实现：VZip/LZMA；chunk下载队列/并发与重试；将 assembler 接入真实 chunk 下载；完整文件落盘；目录创建与文件安全策略；大文件流式处理；真实完整 Workshop 文件端到端验证；UI入口集成。当前不能宣称已完成完整 Workshop 下载。
+- 当前 HEAD（代码提交）`fb7cb7f911e6ea16461626c6da11fc3c3ef29916`；本上下文文档提交本身会在其后更新 HEAD。- 仍未实现：VZip/LZMA；chunk下载队列/并发与重试；将 assembler 接入真实 chunk 下载；完整文件落盘；目录创建与文件安全策略；大文件流式处理；真实完整 Workshop 文件端到端验证；UI入口集成。当前不能宣称已完成完整 Workshop 下载。
 - 下一步：检查 run `46595153981` 的 Xcode build 与 18 smoke tests；通过后，再实现可控内存/临时文件策略的文件写入层和真实单文件端到端下载验证。VZip/LZMA 需要独立格式研究与测试，不能假定所有项目只使用 VZstd。
 - 已知警告：GitHub Actions `actions/checkout@v4` 和 `actions/upload-artifact@v4` 使用的 Node.js 20 将被强制升级到 Node.js 24，属于 CI action runtime deprecation warning，不是本次编译/测试失败原因。
 
@@ -449,7 +447,6 @@
 - Scope limitations: progress/cancel is currently integrated for the Steam UGC depot download path, not yet the simpler `file_url` DownloadManager path. Chunk progress advances after each complete chunk is decoded and checksum-verified; it does not stream byte-level progress. File assembly reports an indeterminate phase, though cancellation checks are active during chunk assembly and staged publication. Pause/resume and queue management are still unimplemented.
 - Next priorities: validate more real Workshop samples and multi-file manifests, implement cancellable/progress-aware direct `file_url` downloads, then design pause/resume and queue support. Keep VZip real-sample verification and VZd/VSZd delta support as separate format coverage tasks.
 
-
 ### 10.27 Unified progress and cancellation for direct file_url downloads（2026-12-01 12:53 UTC；CI pending）
 
 - Current implementation commits: direct downloader progress `99230043ea6916ca34f04202fcabd3fd7c39fe9f`; shared progress model `d7ddf3a3cef9ad1ced5c26b4490c0a990e4299de`; UI task unification `3977ec0da2e3add48d7ce551c4fdd330e254193a`; progress tests and smoke-test source inclusion `324212248ae7632a35f4def93e5bd67c79ccb698` / `fa5ab80320c5b6a7711308fe986bc169c53d183b`; final actor-isolated completion callback fix `4f9eac38ae4104f19a306d69a2f040be006564d4`.
@@ -576,3 +573,844 @@
 - 当前分叉的 8 个主分支提交包括直接下载 continuation race 修复、HTTP 404 fixture/test、workflow 变更以及上下文文档更新；feature branch 已独立带入部分同类变更，但还没有吸收 main 的全部提交。不能只凭两边 CI 各自通过就认为合并后的树通过。
 - 已修订 README：此前 README 状态落后，错误地把 VZstd、完整文件组装和 PICS 实现描述为未完成或未验证。新 README 明确区分 main 与 PR feature 状态、单样本验证范围、unsigned IPA 和实机测试缺口。
 - 下一步首要工作：建立基于当前 main 的整合分支，采用三方合并方式保留 main 的 direct-download continuation/HTTP 404 改动及 feature 的 PICS parser/UI wiring；重新跑 Release、27+ smoke、direct HTTP probes、PICS probe 和 full UGC probe。合并后 CI 成功才可合并 PR。随后再扩展不同 AppID 的 PICS 映射覆盖，不急于开始下载队列。
+
+
+### 10.41 基于当前 main 的整合分支 CI 成功（2026-12-02）
+
+- 整合分支：`feat/pics-workshop-depot-integrated`，测试 HEAD `02037ef02f31bd60f4998df702b7aa51c3509854`；基于当时最新 main 创建，当前尚未合并回 main。
+- Actions run 105：<https://github.com/SX103057/111111111111111/actions/runs/46722323778>，第三次尝试（attempt 3）于 2026-12-01 19:50:32 UTC 完成，overall success。前两次尝试因 macOS runner 未分配而 cancelled，第三次获得 runner 后完整执行；不能将前两次取消归因于代码错误。
+- Job `142933378571` 所有步骤成功：Xcode 26.6 generic iOS arm64 Release build；27 项 smoke tests；本地 HTTP direct-download progress/cancellation/404 integration；Steam live directory；公开 PICS AppInfo；匿名 CM/manifest/depot-key/chunk；unsigned IPA packaging/upload。
+- 测试日志明确显示：27 smoke tests passed；PICS AppID 646570 -> workshopdepot=646570；匿名 CM LogonResponse accepted；manifest HTTP 458 bytes 并解析出 1 file/1 chunk；Steam 返回 32-byte depot key（密钥未记录）；chunk decode encoding=vzstd，4678 bytes，Adler32 `7FAA0C8E`；完整 depot download + file assembly + SHA-1 + staged write 成功（files=1）。
+- 新 unsigned IPA artifact ID `15531712998`，artifact ZIP 539,829 bytes，SHA-256 `ba525e14a0c61bcd8b860f0c118e1b56956e539026a3e20b2bc07cbcbeaf5240`，创建于 2026-12-01 19:50:25 UTC，到期 2026-12-08 19:50:23 UTC。Artifact 是未签名 IPA，未在真实 iPad 安装/运行。
+- 本次 CI 是整合分支验证，不等于 main 已包含 PICS 改动；尚未合并。PR #1 是旧的 diverged feature branch，保留作为历史草稿，不可盲目合并。应为当前整合分支建立新的 PR 指向 main，并在审查后再决定是否合并。
+- 测试仍只有一个在线公开样本 AppID 646570 / PublishedFileID 3677098410；不能泛化所有游戏。VZd/VSZd 等尚未支持格式、真实 iPad 实测、国内网络实测仍是缺口。
+
+
+### 10.42 新整合 PR #2 已建立并确认可合并（2026-12-02）
+
+- 新 Draft PR #2：<https://github.com/SX103057/111111111111111/pull/2>，标题 `Integrate Steam PICS Workshop depot resolution`，base `main`，head `feat/pics-workshop-depot-integrated`。
+- PR 创建后 GitHub 首次返回 mergeable=false（计算中）；随后重新读取 PR API，状态为 open/draft，`mergeable=true`、`mergeable_state=clean`。compare 显示整合分支 ahead 4、behind 0，无分叉。
+- PR #2 head SHA：`9c4b7a62c5ad19889da959c37b74555cf7bdad35`；base SHA：`d86cbe7c192041e4ed411e3bf51e6da179427cbb`；10 files changed。PR 未合并，保持 draft，等待进一步审查/确认。
+- 旧 PR #1 保持未关闭状态，不影响 PR #2；不要误将旧 PR #1 当作当前可合并分支。
+- CI run 105 验证的是代码 HEAD `02037ef...`，之后只更新了 README / PROJECT_CONTEXT 文档；因此功能代码与 CI 验证完全一致，PR head 的后续提交不改变已验证的应用代码。
+
+### 10.43 PICS parser key-scope regression tests added; CI pending（2026-12-02）
+
+- 在 `Tests/ManifestParserSmokeTests.swift` 的 AppInfo parser 测试中新增两项边界断言：`common.workshopdepot` 不得被误识别为 `depots.workshopdepot`；`depots.workshopdepot` 若为嵌套对象而非 UInt32 scalar 必须拒绝。
+- 代码提交：`9a6a89f61a916eaea4b844cbec5d91ad9aa6bbc9`，分支 `feat/pics-workshop-depot-integrated`。
+- Actions run 106：<https://github.com/SX103057/111111111111111/actions/runs/46733318684>，Job ID `142950318275`，已创建并排队；尚无编译/测试结果。
+- 新测试通过前不得更新为已验证；run 106 完成后检查完整步骤、日志、artifact。
+- PR #2 随分支更新自动包含该提交；仍保持 draft、未合并。
+
+### 10.44 Run 106 retry succeeded; expanded PICS multi-AppID probe queued（2026-12-02）
+- Actions run 106（`46733318684`）第 2 次尝试成功，Job `142961293153` 全部步骤成功。27 项 smoke tests、2 MiB direct-download progress、取消后无半成品、HTTP 404 清理、Steam directory、单 AppID PICS、匿名 CM/manifest/depot-key/VZstd/file assembly/SHA-1/staged write，以及 unsigned IPA packaging/upload 均成功。
+- Run 106 unsigned IPA artifact：ID `15534939392`，539,829 bytes，SHA-256 `68852eaa021c6f5cdad3d3a2d810a265e97ae13a9aacba76dc73c562bec14796`，expires `2026-12-08T20:31:19Z`。Unsigned only; no physical-device install.
+- Strict PICS parser tests were present in the tested branch: `common.workshopdepot` is ignored; nested `depots.workshopdepot` object is rejected; duplicate key, invalid UTF-8, embedded NUL, and token-flood inputs are rejected. The 27-test count includes the AppInfo/PICS fixtures.
+- Expanded the non-blocking live PICS diagnostic probe from only AppID 646570 to public app IDs [570, 730, 440, 4000, 646570]. It reports whether each returned workshopdepot equals or differs from the appID, and reports unavailable/denied results without guessing or bypassing access controls. Increased only this diagnostic step timeout to 8 minutes.
+- Code commit `0743befcc7b6c110e440042ac530acff9f8f66ea`; workflow timeout commit / branch head `e051ac43f2306e4022717277fa36e54891913f36`. CI run `46739309746` is pending for the final head; immediately preceding run `46739301733` was cancelled by concurrency when the workflow file update arrived. Do not interpret that cancelled attempt as a test failure.
+- PR #2 remains open Draft and unmerged. Physical iPad install, real domestic-network test, broader UGC sample coverage, and VZd/VSZd support remain outstanding.
+
+### 10.45 Run 107 multi-AppID PICS probe succeeded; expanded ten-app probe queued（2026-12-02）
+- Actions run `46739309746` on code HEAD `e051ac43f2306e4022717277fa36e54891913f36` completed successfully. Xcode 26.6 iOS arm64 Release build succeeded; 27 smoke tests passed; direct-download progress/cancel/HTTP 404 integration checks passed; live Steam directory, PICS, anonymous CM/UGC probes passed; unsigned IPA packaged and uploaded.
+- Multi-AppID live PICS query succeeded for five public apps: 570, 730, 440, 4000, 646570. Every response included a nonzero `depots.workshopdepot` equal to the AppID. This is evidence only for these five AppIDs, not a universal Steam rule. No observed sample differs yet.
+- Run 107 unsigned IPA artifact ID `15538915412`, 539,828 bytes, SHA-256 `f0a9b98a5cd61ba8b90963fb604708a38d577449257f271a4d90b8cb0a59015e`, expires `2026-12-08T20:41:10Z`. Unsigned; no device installation.
+- Extended diagnostic probe to ten AppIDs: [570, 730, 440, 4000, 646570, 252490, 221100, 255710, 294100, 105600]. Code commit `97506ede2ec69399fecbdf66a8100af5e854454c`; waiting for CI run. This is diagnostic only; no access-control bypass or guessed depot IDs.
+- PR #2 remains open Draft, unmerged, mergeable clean before the latest probe-only commit. VZd/VSZd support, physical iPad test and domestic-network test remain outstanding.
+
+
+### 10.46 Run 108 ten-AppID PICS probe and full integration CI succeeded (2026-12-02)
+
+- Actions run `46742813942`: <https://github.com/SX103057/111111111111111/actions/runs/46742813942>; job `142984286321`; overall success. Tested code HEAD `97506ede2ec69399fecbdf66a8100af5e854454c`.
+- Xcode 26.6 generic iOS arm64 Release build succeeded; 27 parser/protocol/chunk/writer/download smoke tests passed; local HTTP direct-download 2 MiB progress/content verification, cancellation/no-partial-file, and HTTP 404 cleanup checks passed.
+- Live Steam content-server directory probe succeeded: appID 570, cellID 0, 7 eligible SteamCache servers, HTTPS mandatory for all.
+- Ten-app live PICS AppInfo probe succeeded for all ten IDs: 570, 730, 440, 4000, 646570, 252490, 221100, 255710, 294100, 105600. Each returned a nonzero `depots.workshopdepot` equal to its AppID. This remains a ten-sample observation, not a universal rule; retain runtime PICS resolution and do not hardcode the mapping.
+- Full live Workshop UGC sample again succeeded through depot download, chunk decode, file assembly, SHA-1 verification and staged write (`files=1`). This still validates only the known public sample AppID 646570 / PublishedFileID 3677098410, not broad item compatibility.
+- Unsigned IPA packaging/upload succeeded. Artifact ID `15538182768`, name `WorkshopDownloader-unsigned-IPA`, 539,838 bytes; artifact ZIP SHA-256 `a3e7e30d33d1dab0864f332e4d799e040dba8d106d3b09a0c3314930d03339f3`; download: <https://github.com/SX103057/111111111111111/actions/runs/46742813942/artifacts/15538182768>; expires `2026-12-08T20:55:29Z`. Unsigned; not installed or tested on physical iPad.
+- PR #2 remains Draft and unmerged. Physical iPad install/runtime, domestic-network direct-connect testing, broader real UGC item coverage, VZd/VSZd support, and bounded streaming of manifest/chunk HTTP responses remain outstanding.
+
+### 10.47 Bounded streaming HTTP response limits implemented; CI pending (2026-12-02)
+
+- Identified that manifest/chunk byte limits were previously checked only after URLSession.data(for:) had buffered the complete response. This left a memory-exhaustion gap despite the post-download size checks.
+- Replaced the content-directory JSON, manifest, chunk, and authenticated retry response reads in SteamContentDirectoryClient with a shared URLSession.bytes(for:) incremental reader. It checks Content-Length for early rejection, enforces the byte cap while consuming unknown-length/chunked responses, checks task cancellation, and cancels the underlying URLSessionDataTask immediately on oversize.
+- Limits: Steam content-server directory JSON 2 MiB; manifest 64 MiB; chunk 64 MiB. Both unauthenticated and official-token retry paths use the same bounded reader.
+- Added local HTTP fixtures for an oversized Content-Length response and an oversized chunked response without a known total length. Added a CI probe that expects both to be rejected after crossing a 1,024-byte test cap.
+- Code commits: acdd6aad4cf842e373d7d0a8c52e73bb713e12d7 (streaming reader/call-site conversion), a8fc922335fd5ba496915a46f30907f8031b9432 (oversize test fixtures/probe), f4a5a4ad40aafa6eb638ca5714501a22b10801f2 (workflow probe), 9559e3eb764808f4d24940f9a3e6ef1678212353 (counter overflow guard), and d2a591bd4d69e15e52400b8c2b847c219e776408 (cancel transfer immediately on size rejection).
+- Latest CI run 46745322075 tests head d2a591bd4d69e15e52400b8c2b847c219e776408; as of this note the job is queued and has not validated the changes. Earlier rapid-push attempts were cancelled by workflow concurrency and must not be counted as test failures or passes.
+- Remaining memory pressure issue: decoded depot chunks are still accumulated in memory before file assembly; bounded HTTP reads address network-response buffering but do not yet make the full depot pipeline disk-streaming.
+### 10.48 Run 116 validates bounded streaming response limits (2026-12-02)
+
+- Actions run 46745322075 / run number 116: <https://github.com/SX103057/111111111111111/actions/runs/46745322075>; job 142993328882; completed success. It built tested code head d2a591bd4d69e15e52400b8c2b847c219e776408.
+- Xcode 26.6 generic iOS arm64 Release build succeeded; all 27 smoke tests passed; direct-download progress/content, cancellation/no-partial-file, HTTP 404 handling, and bounded-response probes all ran in the successful local HTTP integration step.
+- Log explicitly reports: `BOUNDED HTTP response checks succeeded: Content-Length and chunked bodies stopped above 1024 bytes`. This validates both known-length and unknown-length/chunked oversized response rejection.
+- Live Steam content-server directory probe, ten-AppID PICS AppInfo probe (all 10 returned workshopdepot equal to AppID), anonymous CM/UGC probe, unsigned IPA packaging and artifact upload all completed successfully. Full live UGC sample remains the single public item AppID 646570 / PublishedFileID 3677098410.
+- Unsigned IPA artifact ID 15539989966, 547,936 bytes; ZIP SHA-256 `f3128865dc43adc4d9441e075331e3797c5aac84f2545c091ddea24eb088a5bb`; expires 2026-12-08T21:14:24Z. Download: <https://github.com/SX103057/111111111111111/actions/runs/46745322075/artifacts/15539989966>. Not signed or installed on physical iPad.
+- Docs-only commits after the tested code updated PROJECT_CONTEXT.md and docs/STEAM_UGC_PROTOCOL.md; latest PR head may therefore be newer than the exact tested code SHA, but the tested implementation SHA is recorded above.
+- Remaining: decoded depot chunks still accumulate in memory before assembly; VZd/VSZd delta formats remain unsupported; broader UGC coverage, physical iPad runtime and domestic-network tests remain outstanding.
+### 10.49 Disk-backed chunk spool and streaming file assembly implemented; CI pending (2026-12-02)
+
+- Replaced the in-memory `[Data: Data]` collection in `downloadAndSaveDepot` with a private temporary chunk directory. Each decoded chunk is written under its 40-character SHA identifier and released before the next chunk is processed; the temporary directory is removed with `defer` on success, failure or cancellation.
+- Added a disk-backed `SteamDepotFileAssembler.write` path. It reads one chunk at a time, validates chunk ID length, regular-file type, decoded length, Adler32, exact contiguous offsets and file bounds, writes bytes through FileHandle, and incrementally computes CommonCrypto SHA-1. It deletes partial staged output on any error.
+- Added a transactional `SteamDepotFileWriter.writeAll(files:chunkDirectoryURL:...)` path that stages all outputs and publishes only after every file has passed validation. The previous in-memory dictionary writer remains for unit-test/backward compatibility; the live depot pipeline now calls the disk-backed overload.
+- Added a smoke test covering multi-chunk ordering, streamed SHA-1 verification, and rollback/cleanup after invalid final SHA-1. Test suite count is now 28.
+- Code commits: f8567cf4b4f8b2c92d17d7f6f4bee6eda34102cc (streaming assembler), bc28b4919333a4988d936772b2593af8368f980b (transactional disk-backed writer), 2d253aa0b4455e6799059ec300b2422575f3321a (chunk spool in live depot path), 48438df153f64c65b329ee17273d9a5609a1f590 and 3eb2c9390c65633f88fb0a77054910406fc5d5e1 (disk writer test and assertion fix), de6d7abacd275583be3d5c1d1a74608665080212 (negative-limit and SHA update checks).
+- Latest CI run 46748186575 / run 122 tests code SHA de6d7abacd275583be3d5c1d1a74608665080212; it is queued and has not validated the implementation yet. Rapid-push runs 117-121 were cancelled by concurrency and are not test failures/passes.
+- Memory is now bounded to network response buffers plus the current encrypted/decoded chunk and the current file chunk during assembly, subject to existing 64 MiB chunk and 256 MiB file limits. The final file is written directly to disk instead of allocating a full output Data. This has not yet been confirmed by CI or physical-device profiling.
+
+### 10.50 Run 122 validates disk-backed depot pipeline; follow-up hardening queued (2026-12-02)
+
+- Actions run 46748186575 / run number 122: <https://github.com/SX103057/111111111111111/actions/runs/46748186575>; job 143003696587; completed success. It tested code SHA `de6d7abacd275583be3d5c1d1a74608665080212`.
+- Xcode 26.6 generic iOS arm64 Release build succeeded. All 28 smoke tests passed, including the initial disk-backed writer test. Direct-download progress/cancellation/404 and bounded Content-Length/chunked response tests passed.
+- Live Steam directory, ten-AppID PICS probe, anonymous CM authorization, manifest, depot-key, VZstd chunk decode, full one-file depot download, file assembly, SHA-1 and staged write all succeeded. The ten PICS AppIDs all returned workshopdepot equal to AppID; this is a ten-sample observation, not a universal guarantee.
+- Unsigned IPA artifact ID `15540914191`, 549,741 bytes; uploaded archive SHA-256 `bdb58e4a2ee33ffda1854ed9348d78747798ec11f5e99d5d4a347338ee0d1fd9`; expires `2026-12-08T21:34:47Z`. Artifact: <https://github.com/SX103057/111111111111111/actions/runs/46748186575/artifacts/15540914191>. This artifact predates the follow-up fixes below; unsigned and not installed on a physical iPad.
+- Post-run source review found the chunk spool directory's UUID interpolation had been escaped, making the path constant rather than unique. Fixed in commit `5b2b269b08c605176ed13074fb8df52e99e1a2c1`; confirmed current source contains real Swift interpolation. Also made the derived per-file size cap overflow-safe in `34e3d5c679af4011c8fe8675023d9bbcdfbe0792`.
+- Added tests for rejecting a symlinked chunk-store entry without modifying its external target, and for cancellation cleanup in the disk-backed writer. Test path interpolation was corrected in `bb2ce3f9f7d59ba387346fab394f12e66450fca2`.
+- Latest validation run 126 is `46753330071`, testing head `5b2b269b08c605176ed13074fb8df52e99e1a2c1`; as of this note it is queued. Do not treat the follow-up fixes/tests as CI-validated until run 126 completes.
+- PR #2 remains Draft and unmerged. Physical iPad install/runtime, domestic-network direct-connect testing, broader live UGC coverage, VZd/VSZd delta formats, and real-device memory/disk-space profiling remain outstanding.
+
+
+### 10.51 Run 126 success; aggregate output budget hardening queued (2026-12-02)
+
+- Actions run 46753330071 / run number 126: <https://github.com/SX103057/111111111111111/actions/runs/46753330071>; job 143022060875; completed success on code SHA `5b2b269b08c605176ed13074fb8df52e99e1a2c1`.
+- Xcode generic iOS arm64 Release build passed; all 28 smoke tests passed, including disk-backed symlink rejection and cancellation cleanup; local HTTP progress/cancel/404/bounded response tests passed.
+- Live probes: Steam content directory; PICS AppInfo 10/10 successful (each returned workshopdepot equal to AppID, sample-only); anonymous CM login and manifest request code; manifest parse (one file/one chunk); 32-byte depot key; VZstd decode 4,678 bytes with Adler32 `7FAA0C8E`; full one-file UGC depot download, SHA-1 verification and staged write succeeded.
+- Unsigned IPA artifact ID `15545296303`, 550,423 bytes; uploaded archive SHA-256 `eb60c089034be8d7183f66e863342b59968f9ce73d4eb2dff9ae6825df351555`; expires `2026-12-08T21:57:35Z`. Artifact: <https://github.com/SX103057/111111111111111/actions/runs/46753330071/artifacts/15545296303>. Unsigned, not installed/tested on a physical iPad.
+- Further review found that each file had a 256 MiB cap and unique decoded chunks had a 512 MiB cap, but a manifest with many individually valid files could still request a much larger aggregate output. Added checked aggregate output-size accounting with a default 512 MiB cap, performed before chunk downloads, plus acceptance/rejection smoke tests. Commit `90b7cf2ff8ba66e12c103ddab4fc55045137cb09`.
+- Actions run 127 / ID `46755053346` is queued to validate this aggregate output budget change. Do not claim it is validated until it completes.
+- PR #2 remains Draft and unmerged. Physical-device install/runtime, domestic-network direct-connect, broader UGC samples, VZd/VSZd delta support and device disk/memory profiling remain open.
+
+
+### 10.52 Run 127 success — aggregate output budget validated (2026-12-02)
+
+- Actions run 46755053346 / run number 127: https://github.com/SX103057/111111111111111/actions/runs/46755053346; job 143028234396; completed success against code SHA `90b7cf2ff8ba66e12c103ddab4fc55045137cb09`.
+- Xcode 26.6 generic iOS arm64 Release build succeeded. All 28 smoke tests passed; the aggregate output budget acceptance/rejection assertions run inside the disk-backed writer smoke test. Local HTTP progress/cancel/404/bounded-response checks passed.
+- Live Steam checks passed: content-server directory, 10/10 public PICS AppInfo lookups (all returned workshopdepot equal to AppID; this is a finite sample), anonymous CM authorization, manifest request code, manifest fetch/parse, 32-byte depot key, VZstd chunk decode (4,678 bytes; Adler32 `7FAA0C8E`), and full one-file UGC depot download with file assembly, SHA-1 verification and staged write.
+- Unsigned IPA artifact ID `15544319030`, 550,612 bytes; uploaded artifact archive SHA-256 `8727ae3af686209e596e75f41612b9ee2f1ebe7eea5c60c8419d8ef574a35a8d`; expires `2026-12-08T22:11:55Z`. Artifact: https://github.com/SX103057/111111111111111/actions/runs/46755053346/artifacts/15544319030. It is unsigned and has not been installed/tested on a physical iPad.
+- Aggregate regular-file output is now capped at 512 MiB by default, with each file capped at 256 MiB; checked UInt64 accounting rejects an oversized manifest before chunk downloads begin.
+- PR #2 remains Draft and unmerged. Physical-device install/runtime, domestic-network direct-connect, wider real UGC coverage, VZd/VSZd delta formats, and device disk/memory profiling remain outstanding.
+
+
+### 10.53 Bound metadata HTTP response bodies (2026-12-02; CI run 133 pending)
+
+- Review found that the small JSON responses used by Steam's CM directory and GetPublishedFileDetails API were read with `URLSession.data(for:)`, without an explicit response-body cap. The CDN directory/manifest/chunk paths already use incremental bounded reads.
+- Generalized `SteamContentDirectoryClient.boundedResponse` so callers can supply their own typed size-limit error.
+- Steam CM directory JSON now has a 512 KiB cap; Steam Workshop details JSON has a 2 MiB cap. Both use incremental `URLSession.bytes(for:)` reads, reject oversized Content-Length early, and stop chunked/unknown-length responses as soon as the cap is crossed.
+- Extended the local HTTP bounded-response probe to exercise CDN, CM-directory and Workshop-details error types against both Content-Length and chunked oversized fixtures. Added `SteamWorkshopClient.swift` to the smoke-test compile command.
+- Code commits are on the integration branch; latest code/workflow commit `fe0cbb9a4c6e110f1af6b85bd33d1ea2b4a58555`. Actions run 133 / ID `46758810053` is queued; do not treat this hardening as CI-validated until the run completes.
+- Run 127 remains the latest successful validation of the previous code state. PR #2 remains Draft and unmerged.
+
+
+### 10.54 Run 133 confirmed; engineering review notes and next action (2026-12-02)
+
+- Run 46758810053 / #133 completed successfully on code SHA `fe0cbb9a4c6e110f1af6b85bd33d1ea2b4a58555`: arm64 Release build, 28 smoke tests, bounded-response tests for CDN/CM/Workshop-details against known-length and chunked responses, live Steam probes and full single-sample UGC flow, unsigned IPA packaging.
+- Artifact ID `15548049458`; 550,821 bytes; archive SHA-256 `0e28ae6d861bcbc2a5d0144fa7fff235288d2cdb17a2953f68d5acbf4d76ef50`; expiry 2026-12-08 22:46 UTC. Unsigned, not installed on device.
+- Current next security/reliability review target: `DownloadManager`'s direct URLSessionDownloadTask. It currently downloads into the URLSession temporary location and only checks/moves after completion; no configured maximum response size. Add a size cap, progress-callback cancellation path, final temp-file size check, cleanup, and local integration test for both declared and unknown length if feasible. Important limitation: URLSessionDownloadTask buffers to temporary storage; delegate-based cancellation is best-effort and not as precise as the incremental byte-reader used for small API/manifest/chunk response bodies.
+- Workflow experience notes for future assistant work: do not assume GitHub API tree/commit calls succeed; verify commit SHA and branch head after each write. Rapid sequential pushes can cancel CI due `cancel-in-progress`; batch changes, then run CI and inspect job steps/logs/artifact. CI pass validates the tested commit SHA only, not later edits, IPA signing, installation, device runtime, or network behavior in the user's location. Keep all claims scoped to the test evidence.
+- Avoid repeatedly rebuilding project summaries without code progress. Preferred cycle: inspect source and tests -> identify concrete risk -> implement narrowly -> add fixture/test -> batch commit -> verify CI -> record the exact SHA/run/artifact -> move to the next issue.
+
+### 10.56 Direct URL downloads now stream to a bounded app-owned staging file (2026-12-02; CI pending)
+
+- Replaced the `URLSessionDownloadTask` delegate in `DownloadManager` with a `URLSessionDataTask`/`URLSessionDataDelegate` implementation.
+- HTTP response status is validated before accepting the body. A positive `expectedContentLength` above the configured cap is rejected before body delivery.
+- Each received Data callback is checked with overflow-safe cumulative byte accounting before it is written to the app-owned staging file. The buffer that would cross the cap is not written, and the task is cancelled.
+- Successful responses close and move the staging file into Downloads only after completion. HTTP errors, network errors, cancellation and size-limit errors remove the staging file. The default direct-file limit remains 256 MiB.
+- Integration tests now assert that known-length/chunked oversize failures, HTTP 404, and cancellation do not leave hidden staging files. Existing byte-progress/content verification stays in place.
+- This bounds the app-owned staging file to the configured cap. It does not promise a hard limit on URLSession's internal networking buffers or the transient Data callback size.
+- Must not call this change CI-validated until the new Actions run completes and its exact tested SHA is confirmed.
+
+### 10.57 Run 135 success — direct downloads are now bounded streaming writes (2026-12-02)
+
+- Actions run 46767128152 / #135: https://github.com/SX103057/111111111111111/actions/runs/46767128152; job 143070710039; completed success on code SHA `b1b68e88c6d873d1ddbf4b236e67c857d7040001`.
+- Xcode generic iOS arm64 Release build succeeded; all 28 smoke tests passed. Local HTTP integration tests passed for full 2 MiB payload byte equality and progress, cancellation/no published partial file, HTTP 404 rejection, and Content-Length + chunked over-limit responses. New assertions confirmed `.workshop-download-*.part` staging files were removed after size-limit, HTTP error, and cancellation.
+- Direct downloader uses URLSessionDataTask/URLSessionDataDelegate. It rejects a known Content-Length above the configured 256 MiB default before accepting the response, checks overflow-safe cumulative bytes before each callback buffer is written, writes accepted bytes to a private app-owned staging file, and publishes only on successful completion. This bounds the staging file, not URLSession's internal networking buffers or an individual Data callback.
+- Live content-server directory, ten-AppID PICS AppInfo probe (10/10; each same-as-appID in this finite sample), and anonymous CM manifest authorization succeeded. The live diagnostic fetched/parsed a manifest and decoded the 4,678-byte VZstd chunk (Adler32 `7FAA0C8E`). However, the subsequent independent full-depot download probe ended with HTTP 502 from Steam content servers. That probe is non-blocking; do not report full UGC as passing for Run 135. Run 134's separate full sample had succeeded, so this may be transient but requires another observation.
+- Unsigned IPA artifact ID `15550789272`, 553,905 bytes; uploaded archive SHA-256 `ba6ee2dba0ec5bc923f8ac04d176bc9723973ee9385e5f5fd8c007481b2207fb`; expires `2026-12-08T23:12:23Z`. Artifact: https://github.com/SX103057/111111111111111/actions/runs/46767128152/artifacts/15550789272. Unsigned and not installed on a physical iPad.
+- Follow-up: repeat the live UGC probe once without code changes to distinguish a transient 502 from a repeatable failure. Do not add blind CDN retries without observing candidate-level status and keeping retry count/time bounded.
+
+### 10.58 Run 135 second attempt confirms transient Steam HTTP 502; exact-limit coverage added (2026-12-03)
+
+- Re-ran job 143072734285 (attempt 2) of Actions run 46767128152 without changing source code. It completed success on the same tested code SHA b1b68e88c6d873d1ddbf4b236e67c857d7040001.
+- Direct-download tests again passed: 2 MiB payload equality/progress, cancellation cleanup, HTTP 404 cleanup, known-length and chunked over-limit rejection, staging cleanup.
+- Live Steam full UGC sample succeeded on attempt 2: manifest fetched/parsed, 4,678-byte VZstd chunk decoded with Adler32 7FAA0C8E, and full depot file assembly/SHA-1/staged write completed (files=1). The HTTP 502 from attempt 1 did not reproduce on the unchanged code revision; classify it as a transient server/CDN response observation, not a code regression.
+- Attempt-2 IPA artifact ID 15552610142, 553,905 bytes, archive SHA-256 feef54836739ccdef635c011b2338d70f4b0ad6b754a3857fba0047d4545689d; expires 2026-12-08T23:26:47Z. Same code SHA; unsigned and not installed.
+- New test refinement: exercise inclusive byte boundary. Exactly 1,024 bytes should succeed for both Content-Length and chunked responses; 1,025 bytes should fail for both. The tests also assert staging-file cleanup. This refinement awaits its own CI.
+
+### 10.59 Exact-size boundary test fixture correction and VZd/VSZd scope review (2026-12-03; Run 137 pending)
+
+- Exact-size test commit `efcd6da596d85f8568f7340e867a23b02cdc90a2` introduced 1,024-byte success and 1,025-byte rejection fixtures for known Content-Length and chunked bodies. Review caught that the old `/oversized-known.bin` and `/oversized-chunked.bin` fixtures were also used by `runBoundedResponseProbe`; they were restored in commit `de10acf2bb8377c95b59432b6e7c8e723dbe4cf9` before the corrected CI run. Run 136 (older fixture state) was cancelled by `cancel-in-progress`; it is not a pass/fail result. Run 137 is validating the corrected branch head.
+- Important test-workflow lesson: before renaming or replacing local HTTP fixture routes, search every consumer in the smoke-test executable and workflow; fixture reuse is shared test infrastructure.
+- Format research: VZd/VSZd are delta-patch stream formats, not additional ordinary full chunk encodings. Public MIT reference implementation separates normal chunk decode (VZa/VSZa/ZIP/raw) from delta patch reconstruction; delta reconstruction requires an authorized source manifest/chunk, target manifest, patch metadata (`ContentDeltaChunks`/patch method), and source bytes. Method 1 is decompressed XOR; method 2 uses preset-dictionary decompression (VZd=LZMA, VSZd=Zstd). The Steam content patch retrieval flow is separate from ordinary `/chunk/{sha}` downloads.
+- Product scope consequence: fresh downloads of one selected Workshop manifest do not need VZd/VSZd patch reconstruction. Treat delta patches as a later bandwidth optimization/update feature, only after the app persists source manifests/chunks and correctly queries/validates Steam patch metadata. Do not add bare VZd/VSZd to the normal chunk decoder without source-chunk context.
+
+
+### 10.60 Steam Workshop public search API review (2026-12-03; research only)
+- Official Steamworks docs for `IPublishedFileService/QueryFiles` list a required `key` parameter and describe it as a Steamworks Web API user authentication key. This is not an anonymous no-key search route. Do not embed a personal/user API key in the iOS app, and do not claim this endpoint meets the current no-login product requirement. The docs also require query parameters such as appID, query type, file type and tag filters. Source: https://partner.steamgames.com/doc/webapi/iPublishedFileService
+- The separate `ISteamPublishedItemSearch` methods (RankedByPublicationOrder / RankedByTrend / RankedByVote / ResultSetSummary) explicitly require a publisher authentication key and state that the API must be called from a secure server, never directly from clients. This is not suitable for a direct-from-iOS implementation without an authorized backend. Source: https://partner.steamgames.com/doc/webapi/isteampublisheditemsearch
+- By contrast, `ISteamRemoteStorage/GetPublishedFileDetails` documents only a count and known published-file IDs; it supports metadata lookup once an item ID is already known, not free-text discovery. Source: https://partner.steamgames.com/doc/webapi/ISteamRemoteStorage
+- Conclusion for v1: keep manual AppID + PublishedFileID entry and known-ID metadata lookup. Do not implement an undocumented private endpoint or scrape HTML as though it were a stable supported API. A Steam Community browser link can be evaluated later as a user-assisted discovery path, but no such integration has been validated yet.
+- Search support remains a product limitation, not a blocker for the existing download pipeline. Revisit only if a documented anonymous route or a legitimate backend authorization model becomes available.
+
+### 10.61 Run 137 success — exact direct-download boundary validated (2026-12-03)
+
+- Actions run `46982678803` / Run 137: https://github.com/SX103057/111111111111111/actions/runs/46982678803. Job `143827827273` completed success against application/test code SHA `de10acf2bb8377c95b59432b6e7c8e723dbe4cf9`.
+- Xcode 26.6 generic iOS arm64 Release build succeeded. All 28 smoke tests passed.
+- Local HTTP direct-download integration succeeded: 2 MiB payload/progress; cancellation cleanup; HTTP 404 cleanup; exact inclusive size boundary (1,024 bytes accepted and 1,025 bytes rejected) for both Content-Length and chunked framing. The existing CDN/CM/Workshop metadata-response limit probes also passed for known-length and chunked over-limit fixtures.
+- Live Steam directory probe succeeded: AppID 570, cellID 0, 9 eligible SteamCache endpoints, all requiring HTTPS.
+- Public PICS AppInfo probe succeeded for all ten IDs: 570, 730, 440, 4000, 646570, 252490, 221100, 255710, 294100, 105600. Every response contained a nonzero `depots.workshopdepot` equal to its AppID. This is a ten-sample observation, not a universal rule; runtime AppInfo parsing remains required.
+- Anonymous Steam CM logon and `GetManifestRequestCode` succeeded (`granted=true`) for the known public Workshop sample AppID 646570 / PublishedFileID 3677098410. Manifest HTTP fetch returned 458 bytes and parsed as one file / one unique chunk. Steam authorized a 32-byte depot decryption key (key value was not logged); VZstd decoding produced 4,678 bytes and manifest Adler32 `7FAA0C8E`; complete depot download, file assembly, SHA-1 verification and staged write succeeded (`files=1`).
+- Unsigned IPA artifact ID `15660043913`, size 553,905 bytes; archive SHA-256 `60c6e1b5273f689aa14ac13cb0d3b9d886bbe006cdfe37c8f96d714b62b52537`; expires `2026-12-09T22:20:12Z`. Artifact URL: https://github.com/SX103057/111111111111111/actions/runs/46982678803/artifacts/15660043913. Unsigned only; not installed or tested on a physical iPad.
+- Docs-only follow-up commits recorded API research after the tested code SHA. The feature branch remains PR #2, open Draft and unmerged. The above run validates code SHA `de10acf2...`, not any later application-code edits.
+- Next narrow improvement: localize `DirectDownloadError.sizeLimitExceeded` from English to Chinese, add a smoke assertion for the localized message, and update the app's help/settings copy to state the 256 MiB ordinary direct-download limit. Keep this as one code/test commit and rerun CI.
+
+### 10.62 Direct-download size-limit error localized; Run 138 pending (2026-12-03)
+
+- Code commit `c75eb2f20439aee5053f2ef8300d79ee9bcaaabe` updates `DirectDownloadError.sizeLimitExceeded` to a Chinese message that includes the configured byte limit, adds an exact smoke assertion for that message, and exposes the ordinary direct-download cap as 256 MiB in the Settings screen.
+- GitHub Actions Run 138 / ID `46984301090` was created for this code commit and is currently in progress. Do not call the localization or UI copy CI-validated until the exact run completes successfully.
+- This change does not alter the 256 MiB default, the HTTP streaming / staging logic, or the separate SteamPipe UGC per-chunk / per-file / aggregate limits.
+- After Run 138 completes: inspect all steps/logs/artifact and record the exact tested SHA. If successful, continue with persistent download history and queue design; keep Steam public keyword search deferred because official API docs require authentication keys (see section 10.60).
+
+### 10.63 Run 138 validates localized direct-download size feedback (2026-12-03)
+
+- Actions run `46984301090` / Run 138: https://github.com/SX103057/111111111111111/actions/runs/46984301090; job `143833676160`; completed success on code SHA `c75eb2f20439aee5053f2ef8300d79ee9bcaaabe`.
+- Xcode 26.6 generic iOS arm64 Release build succeeded; all 28 smoke tests passed, including the exact Chinese `DirectDownloadError.sizeLimitExceeded` message assertion.
+- Local HTTP tests passed: 2 MiB payload/progress; cancellation cleanup; HTTP 404; exact 1,024-byte acceptance / 1,025-byte rejection for Content-Length and chunked; bounded CDN/CM/Workshop metadata responses.
+- Live PICS AppInfo probe again succeeded for 10/10 requested public AppIDs. Anonymous CM + one known public Workshop full-depot pipeline also succeeded: manifest fetch/parse, authorized depot key, VZstd chunk decode, file assembly, SHA-1 and staged write. These online full-download results still cover one known public item only.
+- Unsigned IPA artifact ID `15661587376`, 553,342 bytes; archive SHA-256 `e9d8e8641dbf5e39ab842fc7511585c14450381eedf6c27521b135f0b152fab3`; expires `2026-12-09T22:24:35Z`. Artifact URL: https://github.com/SX103057/111111111111111/actions/runs/46984301090/artifacts/15661587376. Unsigned and not installed on a physical iPad.
+- Latest verified application code SHA is `c75eb2f...`; the following work on persistent download history has not yet been implemented or CI-validated.
+- Next feature scope: persist completed download metadata and safe relative paths in Application Support, restore the Downloads list after relaunch, and add bounded JSON-store tests. Do not persist absolute sandbox paths or pretend this is a resumable transfer queue; resume/pause is a separate future feature.
+
+### 10.64 Reference-project study: Cat Station and WorkshopAndroidDownloader (2026-12-03)
+
+- User clarification: these projects are learning/reference sources, not a requirement to force a Cat Station integration. Do not implement a third-party route merely because its source code exists. Verify the service contract, permission, stability and actual need first.
+- `MiaoNest/maozhan-local-updates` is a public repository described as the Cat Station local-app update list. GitHub repository metadata currently reports no declared license. Its `main` branch contains update metadata, STS2 version/date information, hot IDs and author data; it is not itself a general-purpose mod file server.
+- Its `scripts/update_authors.py` references a Workshop catalog URL at `workshop.apricityx.top/api/workshop/mods` for AppID 2868840; its descriptor refresher references `stsmod.com/api/downloads/browser/descriptor` as a fallback. These are observations from project scripts, not a complete documented public API contract. Do not assume anonymous access, long-term stability or permission for bulk use without more verification.
+- The `descriptors` branch snapshot was generated at `2026-12-02T14:24:46Z` and contained 59 entries for AppID 2868840. All 59 had per-item `requestCode`; the latest `expiresAt` in that snapshot was `2026-12-02T14:35:10Z`; none of the 59 had a depot key or endpoint list in that snapshot. These request codes were already expired at the time of review. Never embed or reuse snapshot request codes as durable URLs.
+- The main-branch historical descriptor format has included depot-key fields and CDN endpoints. The refresher workflow uses Steam refresh-token/shared-secret repository secrets to create new descriptors. Do not copy secrets, tokens, depot keys, or credential workflows into this iOS client; do not store any such values in download history or logs. Prefer runtime Steam-authorized flows already implemented in this project.
+- `Apricityx/WorkshopAndroidDownloader` declares Apache-2.0. Its repository structure is useful for learning separation between catalog/browse/detail, Steam protocol, download engine, download center, and library/finalization. Its Steam browse flow reads `/workshop/browse/` HTML/SSR page data and parses both legacy markup and SSR data; that is a web-page integration, not a documented stable Web API. Its detail enrichment uses `GetPublishedFileDetails` for known IDs.
+- The Android reference's JSON-backed download center persists queued/running/paused/success/failed task state, while the current iOS change persists completed history only. This is an architectural reference, not copied Kotlin code. Current iOS download pause/resume and task-queue persistence remain separate future work.
+- No code has been copied from either reference repository in this research pass. `THIRD_PARTY_NOTICES.md` remains accurate: WorkshopAndroidDownloader is an Apache-2.0 research reference only. Do not copy code from MiaoNest/maozhan-local-updates without a license grant/confirmed license.
+- Integration decision: keep `SupplyStationClient` as an explicit not-configured adapter until the actual Cat Station source the user wants is identified and its endpoint/response/access rules are verified. A unified history model is prepared to label `.supplyStation` entries as 猫站, but no Cat Station network download is claimed to work.
+
+### 10.65 Multi-source completed-download history implementation; Run 139 queued (2026-12-03)
+
+- Code commit `19d6d3900c434adcf63f1be3255c404487f46ae0` adds `Core/Downloads/DownloadHistoryStore.swift`, registers it in Xcode and the smoke-test compiler, connects both Steam direct-file and SteamPipe success paths to the store, and replaces the Downloads placeholder with a persistent completed-history list.
+- The history schema is source-neutral: `WorkshopSourceKind` plus source item ID/title, optional game/author/version and Steam identifiers, download method, Documents-relative file paths, aggregate bytes and completion time. `.supplyStation` is displayed as 猫站 for future entries; the adapter itself is still not configured.
+- Storage is bounded JSON in Application Support (default 100 entries / 1 MiB, hard-capped by initializer limits). Only files inside the app Documents tree are accepted; history stores safe relative paths, never absolute sandbox paths or download URLs/tokens. Path traversal, empty components, backslashes and files outside Documents are rejected. Deleting a history row deletes only the history record, not the actual downloaded files.
+- New smoke test `testDownloadHistoryStore` covers Steam multi-file and Cat Station-source round trips, app relaunch/reload, chronological ordering, aggregate byte count, relative-path-only persistence, outside-Documents rejection, history retention limit, record removal and corrupt JSON rejection. Total smoke-test count is now 29.
+- Actions Run 139 / ID `46988580819` completed successfully for exact code SHA `19d6d3900c434adcf63f1be3255c404487f46ae0`; job `143848990329`. Xcode 26.6 generic iOS arm64 Release build succeeded; all 29 smoke tests passed, including `testDownloadHistoryStore`; direct-download progress/cancellation/HTTP status/size-boundary checks and bounded HTTP response checks succeeded. The live ten-AppID PICS probe succeeded (all ten returned `workshopdepot` equal to AppID; finite sample only), and the known public UGC sample AppID 646570 / PublishedFileID 3677098410 completed manifest, VZstd chunk decoding, file assembly, SHA-1 validation and staged write. Unsigned IPA artifact ID `15663152875`, 587,412 bytes, SHA-256 `b6ec6c457e22f26a5c4175476c2ec9acbbc3870ec2feb6de335111f73ede52c0`, expires `2026-12-09T22:54:48Z`. It is unsigned and not installed on a physical iPad.
+
+
+### 10.66 Run 139 completed-download history CI validation (2026-12-03)
+
+- Actions Run 139: https://github.com/SX103057/111111111111111/actions/runs/46988580819; job `143848990329`; tested application code SHA `19d6d3900c434adcf63f1be3255c404487f46ae0`; completed success.
+- Xcode 26.6 generic iOS arm64 Release build succeeded. All 29 smoke tests passed, including `testDownloadHistoryStore`. The test covers Steam multi-file and Cat Station-source round trips, store recreation/reload, chronological ordering, aggregate size, relative-path-only serialization (no absolute Documents path or URL), outside-Documents rejection, retention cap, history-record removal, path traversal checks and corrupt JSON rejection.
+- Existing direct-download local HTTP integration checks passed; the live PICS AppInfo diagnostic returned successful responses for all ten requested public AppIDs (570, 730, 440, 4000, 646570, 252490, 221100, 255710, 294100, 105600), each with `workshopdepot` equal to its AppID. This is a ten-sample observation, not a universal guarantee.
+- The one known public UGC sample (AppID 646570 / PublishedFileID 3677098410) again passed: anonymous CM, manifest retrieval/parse, VZstd chunk decode (4,678 bytes; Adler32 `7FAA0C8E`), file assembly, SHA-1 validation and staged write. This remains one-item online end-to-end coverage.
+- Unsigned IPA artifact ID `15663152875`, 587,412 bytes, SHA-256 `b6ec6c457e22f26a5c4175476c2ec9acbbc3870ec2feb6de335111f73ede52c0`, expiry `2026-12-09T22:54:48Z`. Artifact URL: https://github.com/SX103057/111111111111111/actions/runs/46988580819/artifacts/15663152875. No signing, physical installation or target-network validation has occurred.
+- PR #2 remains open, Draft and unmerged. The current branch head after docs-only updates may differ from the tested application code SHA; the exact validated implementation SHA is `19d6d390...`.
+- Next engineering target: keep completed history separate from active transfer state. Design a persistent task ledger for queued/running/failed/cancelled tasks, mark tasks left `running` as interrupted on relaunch, and expose retry as a fresh attempt initially. Do not label a transfer as resumable until direct-download HTTP Range/ETag behavior and SteamPipe manifest/chunk checkpoint semantics are implemented and tested. Pause/resume is not equivalent between the two download methods.
+
+
+### 10.67 Download-history file sharing and path revalidation (2026-12-03; Run 142 succeeded)
+
+- Added `DownloadHistoryStore.existingFileURL(for:documentsDirectory:fileManager:)`. It validates relative-path syntax, resolves symlinks, checks the target remains beneath the resolved Documents root, and returns only existing regular files. Missing files, directories and symlinks escaping Documents return nil.
+- The Downloads history rows show SwiftUI `ShareLink` only after this resolver returns a valid file URL. A moved/deleted file is displayed as unavailable; persisted strings are not blindly converted into shareable URLs.
+- Smoke coverage in `testDownloadHistoryStore` verifies in-container resolution, external-symlink rejection and missing-file handling.
+- Code commits: `cf4c6333195c5d3a9c9c30d2cfaff811c497e5e1` (resolver), `738cda0d14b554c0c99030fcebda8b6c8f0ac413` (regression tests), `c0a514d4ffdcc9fc8017c911d3212dae60ed231e` (ShareLink UI).
+- Actions Run 142 / ID `46990193597` completed successfully for exact application code SHA `c0a514d4ffdcc9fc8017c911d3212dae60ed231e`; all 29 smoke tests, iOS arm64 Release build, local HTTP probes, Steam diagnostic probes, one public UGC sample and unsigned IPA packaging/upload passed. Full results and artifact are recorded in section 10.68.
+- CI does not validate behavior of the system share sheet or the app's sandbox on a real iPad. Device verification remains outstanding.
+
+### 10.68 Run 142 validates safe download-history file sharing (2026-12-03)
+
+- Actions Run 142 / ID `46990193597`: https://github.com/SX103057/111111111111111/actions/runs/46990193597; job `143854793706`; exact application code SHA `c0a514d4ffdcc9fc8017c911d3212dae60ed231e`; completed success.
+- Xcode 26.6 generic iOS arm64 Release build succeeded. All 29 smoke tests passed; `testDownloadHistoryStore` now also checks that normal in-container files resolve, symlinks escaping Documents are rejected, and missing files are unavailable. The UI's SwiftUI ShareLink compiles successfully.
+- Local HTTP integration passed: 2 MiB payload/progress, cancellation and no partial file, HTTP 404 cleanup, exact 1,024-byte acceptance / 1,025-byte rejection for both Content-Length and chunked bodies, and bounded CDN/CM/Workshop response checks.
+- Live Steam content-server directory probe succeeded. PICS AppInfo succeeded for all ten requested public AppIDs (570, 730, 440, 4000, 646570, 252490, 221100, 255710, 294100, 105600); each returned a nonzero `workshopdepot` equal to its AppID. This remains a ten-sample observation only.
+- The one public UGC sample AppID 646570 / PublishedFileID 3677098410 completed anonymous CM authorization, manifest retrieval/parse, VZstd chunk decode, file assembly, SHA-1 verification and staged write. This remains one-item end-to-end coverage.
+- Unsigned IPA artifact ID `15665465176`, 593,176 bytes, uploaded ZIP SHA-256 `f15f4f0ed234aff525844ea5c4659f0e1a4683c02f4e258cedcecfae3b93332b`; expires `2026-12-09T23:00:10Z`. Artifact URL: https://github.com/SX103057/111111111111111/actions/runs/46990193597/artifacts/15665465176. Unsigned; not installed on a physical iPad.
+- PR #2 remains open, Draft and unmerged. The latest docs-only branch head is newer than the tested application code SHA; Run 142 validates exactly `c0a514d4...`.
+- Remaining verification: sign with the user's own legitimate certificate, install on a physical iPad, test history restoration after app relaunch, open the system share sheet for an existing file, then move/delete the file and confirm the row is marked unavailable. Also test on the intended network; none of these device/network checks are covered by CI.
+
+### 10.69 Persistent download task-state ledger validated (2026-12-03; Run 143)
+
+- Code commit `607e5f9f9ec0cc862d237ba818b34432e187ef38` adds `Core/Downloads/DownloadTaskStore.swift`, registers it in the Xcode project and CI smoke-test compiler, and integrates task-state writes into the current direct-file and SteamPipe download flows.
+- The separate task ledger records source, source item ID, title, AppID/PublishedFileID where applicable, download method, status, attempt count, timestamps and a sanitized error summary. It does not store direct URLs, file URLs, request codes, CDN tokens or depot keys.
+- Supported states: queued, running, completed, failed, cancelled and interrupted. State transitions are validated; failed/cancelled/interrupted can transition to queued for a new attempt and increment the attempt counter. Completed tasks cannot restart via an invalid transition.
+- On app restoration, queued/running tasks are marked interrupted with an explanation that the next attempt starts from the beginning. This app version does not replay queued work, schedule background tasks or resume partial transfers.
+- Retention is bounded (default 100 records / 1 MiB, hard caps 500 / 4 MiB). The store does not evict queued/running tasks; it prunes terminal records first and reports capacity reached if all retained entries are live.
+- The Downloads screen displays non-completed task statuses separately from completed file history. The current UI remains single-active-download; this is a persistent state ledger, not yet a multi-item FIFO executor. A new user-visible retry action has since been added in code commit `773aa53771a4618604f5c28b02e78dec71c98c78`; see section 10.70 for its pending CI result.
+- Smoke test `testDownloadTaskStore` covers persistence/reload, status transitions, relaunch interruption, retry attempt count, cancelled/completed transitions, completed-state transition rejection, URL/token redaction, active-task retention and invalid Steam IDs. Total smoke count: 30.
+- Actions Run 143 / ID `46991541744`: https://github.com/SX103057/111111111111111/actions/runs/46991541744; job `143859563380`; tested code SHA `607e5f9f9ec0cc862d237ba818b34432e187ef38`; completed success. Xcode 26.6 generic iOS arm64 Release, all 30 smoke tests, local HTTP integration, live Steam directory/PICS/anonymous CM sample and unsigned IPA packaging/upload succeeded.
+- Run 143 unsigned IPA artifact ID `15665302515`, 621,240 bytes, uploaded ZIP SHA-256 `d9fdd6e6e68dd089f844d93939c0c5ab7841a5722c0e4d11423ac6b6a9b67a0e`, expires `2026-12-09T23:08:04Z`. Artifact URL: https://github.com/SX103057/111111111111111/actions/runs/46991541744/artifacts/15665302515. Unsigned; not installed on a physical iPad.
+- The PICS ten-AppID sample and one public UGC sample remain finite diagnostic coverage; they do not establish universal Workshop compatibility.
+- Next: add a user-visible retry action for failed/cancelled/interrupted Steam tasks using saved AppID + PublishedFileID and a fresh details lookup. Then separately design a real FIFO task executor. Do not claim pause/resume or byte-range/SteamPipe checkpoint continuation until implemented and tested.
+
+
+### 10.70 User-visible retry for interrupted Steam tasks added; Run 144 pending (2026-12-03)
+
+- Code commit `773aa53771a4618604f5c28b02e78dec71c98c78` adds a `从头重试` action to failed, cancelled and interrupted Steam task rows.
+- Retrying uses the saved AppID and PublishedFileID to fetch fresh `GetPublishedFileDetails` metadata. It then reuses the recorded method (ordinary `file_url` direct download or SteamPipe UGC), but reuses no previous URL, manifest request code, CDN token or depot key.
+- The existing task transitions back to queued then running, increments its attempt count, and ends completed/cancelled/failed. A metadata lookup or method-availability failure is recorded as failed. The actual download code accepts an existing task ID so retry does not create a duplicate task row.
+- Retry is a full attempt from the beginning, not resume. It is limited to Steam direct-file/SteamPipe tasks; other source methods are not offered the button. The user interface still allows only one active transfer at a time.
+- Actions Run 144 / ID `46992007387`: https://github.com/SX103057/111111111111111/actions/runs/46992007387; job `143861233239`; tested code SHA `773aa53771a4618604f5c28b02e78dec71c98c78`; completed success. Xcode 26.6 generic iOS arm64 Release, all 30 smoke tests, local HTTP integration, live Steam directory/PICS/anonymous CM sample and unsigned IPA packaging/upload passed.
+- Run 144 artifact ID `15666165473`, 631,002 bytes; uploaded ZIP SHA-256 `851b80b20ccbad99fa8ee73bd9c2e14219315ee3d7942369fa0d7753c6ecccf2`, expires `2026-12-09T23:12:49Z`. Unsigned and not installed on a physical iPad.
+- The retry lookup currently uses the same cancellable task object but has no dedicated lookup progress display; the task can be cancelled during an active transfer using the existing download control, while the brief detail re-query phase is not separately surfaced as a progress stage.
+
+
+### 10.71 Run 144 validates fresh-details Steam retry (2026-12-03)
+
+- Actions Run 144 / ID `46992007387`, job `143861233239`, tested code SHA `773aa53771a4618604f5c28b02e78dec71c98c78`; overall success.
+- Xcode 26.6 generic iOS arm64 Release build succeeded; all 30 smoke tests passed. Existing local HTTP integration (payload/progress, cancellation cleanup, HTTP 404, exact size boundaries and bounded responses), live Steam directory, ten-AppID PICS, anonymous CM/UGC and one-item full depot flow also succeeded.
+- The added UI retry button compiles: failed/cancelled/interrupted Steam tasks re-query `GetPublishedFileDetails` using the saved AppID and PublishedFileID, then re-run the originally recorded direct-file or SteamPipe method using the same task row. Old URLs/request codes/tokens/keys are not persisted or reused.
+- Unsigned IPA artifact `15666165473`, 631,002 bytes, SHA-256 `851b80b20ccbad99fa8ee73bd9c2e14219315ee3d7942369fa0d7753c6ecccf2`; expires `2026-12-09T23:12:49Z`. No signing or physical device test.
+- Run 144 does not validate actual tap/retry behavior on a physical iPad; it validates compilation plus the existing task-store tests and integration suite. The UI retry path itself has not been exercised against a real failed task/device scenario.
+- Next architecture step: convert download entry points to enqueue FIFO tasks; add an explicit nextQueued task selection in the persistent store, one MainActor worker, and tests that prove creation-order execution, no parallel transfers, cancellation stops the active task but preserves later queued items, and relaunch converts pending queued/running tasks to interrupted rather than unexpectedly auto-starting.
+
+
+### 10.72 FIFO download executor initial implementation and CI correction history (2026-12-03)
+
+- Initial code commit `71585b3d120db26613167e25849f2c1e6db89c3f` introduced persistent FIFO selection via `DownloadTaskStore.nextQueuedTask()`; its initial `createdAt` ordering was later replaced by the monotonic `queueOrder` in section 10.74.
+- The Downloads UI can now enqueue another queried Steam item while a transfer is active; the lookup button is no longer blocked by a download. The item action changes to “加入下载队列” while another transfer is running.
+- One MainActor queue worker drains queued tasks sequentially. It re-fetches current Steam details for each item, then dispatches by the recorded method (direct `file_url` or SteamPipe UGC). Task URLs/request codes/tokens/keys are not persisted.
+- The queue worker and the active item transfer are separate Tasks. The cancel button cancels only the active transfer Task; the worker remains alive and continues with later queued items. A failure in one item is recorded, then the worker continues to the next queued item.
+- Retry now returns a failed/cancelled/interrupted item to queued and starts or joins the same FIFO worker; it no longer launches a separate parallel retry execution path.
+- Added FIFO unit assertions: the oldest queued record is selected first, and after it transitions to running the next-oldest queued record is selected. The existing smoke count remains 30.
+- Run 145 / ID `46993978745` was cancelled by workflow concurrency after a test assertion correction; it was not a code failure. Run 146 / ID `46994039388` failed at Xcode compile because a ContentView struct closing brace was missing; tests were skipped. Commit `1a2f457d032273db26b404549b8c4e1635190ec8` fixed the brace and passed in Run 147.
+- Scope: one active transfer, sequential queue execution only. On relaunch, queued/running tasks still become interrupted and are not auto-resumed. No pause/resume or byte-range/SteamPipe chunk checkpoint support.
+- Run 149 later validated queue tail ordering and the cancellation-preserves-next-task store behavior; see section 10.74. Remaining hardening: backward-compatible task JSON migration and stopping the worker if persistence fails.
+
+
+### 10.73 Run 147 validates the initial FIFO queue executor (2026-12-03)
+
+- Actions Run 147 / ID `46994227977`; job `143869128046`; tested code SHA `1a2f457d032273db26b404549b8c4e1635190ec8`; completed success.
+- Xcode 26.6 generic iOS arm64 Release build succeeded. All 30 smoke tests passed, including FIFO selection: oldest queued task is selected first; after it transitions to running, the next queued item becomes next.
+- Local HTTP integration passed: 2 MiB direct-download payload/progress, cancellation cleanup, HTTP 404 cleanup, exact 1,024/1,025-byte size-boundary tests for Content-Length and chunked responses, and bounded CDN/CM/Workshop response limits.
+- Live Steam directory probe, ten-AppID PICS AppInfo probe and one known public UGC sample all succeeded. The public UGC sample still validates one item only; the ten AppID mapping results remain a finite diagnostic sample.
+- Run 147 unsigned IPA artifact ID `15665828147`, 630,754 bytes, uploaded ZIP SHA-256 `50c8921d2136624c39872737b1b8a1f372d9bbad1bf3df8f04bbdc933463c93c`, expires `2026-12-09T23:26:22Z`. Artifact URL: https://github.com/SX103057/111111111111111/actions/runs/46994227977/artifacts/15665828147. Unsigned; not installed on a physical iPad.
+- Implemented FIFO semantics: one MainActor worker, one active transfer Task, new items can be queried/enqueued during an active transfer, cancel affects only the active transfer and the worker continues with later queued tasks, retry re-enters the same queue and re-fetches current Steam details. The app remains a single-transfer-at-a-time queue, not concurrent downloading.
+- Remaining review: define requeue ordering explicitly (a retried older task currently retains its original createdAt when FIFO selection sorts by createdAt), and ensure task-store write failures cannot cause a queued task to be selected repeatedly. Add tests for retries returning to the queue tail and storage/state-transition failure handling before calling the executor fully hardened.
+- Physical iPad UI testing is still outstanding: enqueue multiple different IDs while one transfer runs, observe order, cancel active item while later tasks continue, relaunch with queued tasks and confirm they appear interrupted rather than auto-starting. No pause/resume or byte-range/SteamPipe checkpoint continuation.
+
+
+### 10.74 Run 149 validates monotonic FIFO queue ordering (2026-12-03)
+- Code SHA `4fd9cc76cb93b0833e7fd34881fd02a2337f0480`; Actions Run 149 / ID `46994982155`; job `143871986860`; completed success.
+- `DownloadTaskRecord` now carries a monotonically increasing `queueOrder`. New entries receive the next sequence; retrying failed/cancelled/interrupted tasks receives a fresh sequence and therefore joins the queue tail. `nextQueuedTask()` orders by this sequence rather than creation timestamp precision.
+- Added tests proving a retry of an older task stays behind items already waiting, and cancelling the active task leaves the next queued item selectable.
+- Xcode 26.6 generic iOS arm64 Release build succeeded; all 30 smoke tests passed. Local HTTP integration and live Steam directory/PICS/anonymous CM/public UGC probes all succeeded.
+- Unsigned IPA artifact ID `15665119339`, 631,836 bytes, uploaded ZIP SHA-256 `a440e2d9446f0babafbac73f2fe1bb5566737a72438b7c0b0b95a5448b563971`; expires `2026-12-09T23:31:01Z`. URL: https://github.com/SX103057/111111111111111/actions/runs/46994982155/artifacts/15665119339. Unsigned; not installed on a physical iPad.
+- Run 149 validates exact code SHA `4fd9cc76...`. The subsequent compatibility/storage-failure hardening below is not covered by Run 149.
+
+### 10.75 Legacy task migration and queue persistence-failure stop added; later validated in Run 152 (2026-12-03)
+
+- Code commit `74b96cf79ff8b81c06ba22ee4f4410da7bdebbb4` adds backward decoding when older task JSON lacks `queueOrder` (decodes as zero), migrates all such legacy records to a stable sequence sorted by `createdAt` and UUID, then atomically writes the normalized file.
+- Added a regression fixture matching the prior task JSON shape without `queueOrder`; it asserts the old task loads with a valid queue sequence and the on-disk JSON is rewritten with the new field.
+- The FIFO worker now stops after a transfer if `taskStoreError` is non-nil. This prevents repeated selection of a task that remains queued because the transition to running could not be persisted.
+- Actions Run 150 / ID `46995461078` for SHA `74b96cf79ff8b81c06ba22ee4f4410da7bdebbb4` was cancelled by workflow concurrency before its job was assigned; it is not a code failure and produced no test result. Commit `f2d639dfe19bc226578916298dc6377e72d278db` then added validation before writing migrated records and a regression asserting invalid legacy files remain byte-for-byte unchanged. These final migration changes were compiled and tested successfully in Run 152; see section 10.77.
+
+### 10.76 Migration write safety refinement; Run 151 failed and Run 152 pending (2026-12-03)
+
+- Commit `f2d639dfe19bc226578916298dc6377e72d278db` validates every normalized legacy task record before writing the migration. A legacy entry whose source item identifier contains a URL or otherwise violates the current record rules is rejected without changing the original JSON file.
+- Its regression supplies an old-format task JSON with a URL-valued `sourceItemID`, expects `invalidRecord`, and asserts that the original bytes remain unchanged.
+- Actions Run 151 / ID `46995906395` tested the migration code but failed during iOS arm64 Release compilation because the local task array was declared `let` and later mutated. No smoke tests or IPA packaging ran on that attempt.
+- Fix commit `63f5b68b8253bf448df02f4340f82aec8e6d3c00` changes the local array to `var` and makes the invalid-legacy-file assertion perform throwing I/O before the `precondition` autoclosure.
+- Run 152 / ID `46997056856` then completed successfully for that exact code SHA. See section 10.77 for the full validation and artifact.
+
+
+
+### 10.77 Run 152 validates legacy task migration and queue-state hardening (2026-12-03)
+
+- Actions Run 152: https://github.com/SX103057/111111111111111/actions/runs/46997056856 ; job `143879210687`; exact tested application-code SHA `63f5b68b8253bf448df02f4340f82aec8e6d3c00`; completed **success**.
+- Xcode 26.6 generic iOS arm64 Release build succeeded. All 30 smoke tests passed, including persistent FIFO retry-to-tail, preserving the next queued task after cancellation, decoding legacy task JSON without `queueOrder`, assigning stable queue order, atomically rewriting valid legacy data, and rejecting invalid legacy data without changing its original bytes.
+- Local HTTP integration passed: 2 MiB direct download payload/progress, cancellation with no published partial file or leftover staging file, exact 1,024-byte acceptance and 1,025-byte rejection for both Content-Length and chunked responses, and bounded CDN/CM/Workshop metadata responses.
+- Live Steam content-server directory probe succeeded: appID 570 returned 11 eligible SteamCache endpoints, all requiring HTTPS.
+- Live PICS AppInfo succeeded for all ten diagnostic AppIDs: 570, 730, 440, 4000, 646570, 252490, 221100, 255710, 294100 and 105600. All ten returned a nonzero `workshopdepot` equal to the AppID. This remains a finite sample, not a universal mapping guarantee; keep runtime PICS resolution.
+- Anonymous CM/UGC full-flow probe succeeded for public sample AppID 646570 / PublishedFileID 3677098410: anonymous logon, manifest request-code grant, 458-byte manifest parse (one file/one chunk), authorized 32-byte depot key (secret value not logged), VZstd decode (4,678 bytes; Adler32 `7FAA0C8E`), file assembly, SHA-1 verification and staged write.
+- Unsigned IPA artifact ID `15668781389`, uploaded ZIP size 636,202 bytes, SHA-256 `41670e07f90bb8d72697de80fe2420a88f77f852f1e74e46111751c4cfa3a8aa`; expires `2026-12-09T23:49:08Z`. Download: https://github.com/SX103057/111111111111111/actions/runs/46997056856/artifacts/15668781389. This is an unsigned artifact, not signed or installed on a physical iPad.
+- Run 151's build failure was corrected by `63f5b68...`; Run 152 is the successful validation for the correction and legacy migration. The following branch-head changes are docs-only.
+- Remaining actual validation: install/sign on physical iPad, exercise queue UI (enqueue multiple entries, cancel active while later entries continue, relaunch and confirm interrupted tasks do not auto-start), test real target-network/domestic direct connection, and increase live full-UGC sample coverage. No pause/resume or byte-range/SteamPipe checkpoint support.
+
+
+### 10.78 Run 153 validates multi-record legacy migration ordering (2026-12-03)
+
+- Test-only commit `d3c677ca3785bbf6beefe172a44196e9d73b5048` expands the legacy `download-tasks.json` migration fixture from one record to three. Application source is unchanged from the Run 152-tested SHA `63f5b68b8253bf448df02f4340f82aec8e6d3c00`.
+- The fixture asserts earlier `createdAt` receives the earlier queue sequence, equal timestamps are deterministically tie-broken by UUID, all three records survive migration, and an invalid legacy file is rejected without any byte changes.
+- Actions Run 153 / ID `46998624994`, job `143884790633`, tested exact commit `d3c677ca3785bbf6beefe172a44196e9d73b5048`; completed **success**. Xcode 26.6 iOS arm64 Release build and all 30 smoke tests passed.
+- Local HTTP integration passed: 2 MiB direct-download payload/progress, cancellation/no partial file, exact 1,024/1,025-byte boundaries for Content-Length and chunked framing, and bounded CDN/CM/Workshop response bodies.
+- Live Steam directory probe succeeded: AppID 570 returned 9 eligible SteamCache endpoints, all HTTPS mandatory. PICS AppInfo succeeded for ten AppIDs (570, 730, 440, 4000, 646570, 252490, 221100, 255710, 294100, 105600); all ten returned nonzero workshopdepot equal to their AppID. This finite sample is not a universal rule.
+- Anonymous CM/UGC probe succeeded again for the public sample AppID 646570 / PublishedFileID 3677098410, including authorization, manifest, VZstd chunk decode, file assembly, SHA-1 verification and staged write.
+- Unsigned IPA artifact ID `15668399043`, uploaded ZIP size 636,202 bytes, SHA-256 `a9abab5346a10f38f335042e72e8cdad1fac30a0419e56533053566a1a267a1f`; expires `2026-12-09T23:55:16Z`. Download: https://github.com/SX103057/111111111111111/actions/runs/46998624994/artifacts/15668399043. Unsigned; not installed on a physical iPad.
+- Run 153 verifies the broader test fixture and rebuilds the same application source already validated by Run 152. Remaining: real iPad install/runtime, queue UI test, target-network verification and broader full-UGC item coverage.
+
+
+### 10.79 Exportable Steam diagnostics added; expanded stage coverage is awaiting final CI (2026-12-03)
+
+- Initial diagnostics UI and bounded logger landed in commit `3ee074a62df093e9fa5d953f9e288f02a1569a4c`; Actions Run 155 / ID `47001409693` completed successfully. This validates the first implementation only.
+- The logger writes timestamped events to Application Support/Diagnostics/steam-diagnostics.log, retains at most approximately 1 MB, and is exposed under Settings → Diagnostics with ShareLink export and a clear action. It is local-only; no automatic upload or telemetry was added.
+- Expanded instrumentation landed in `b82fdd1a33bdb2dc654d117cc64646512f42fe50`, covering Steam details lookup, CDN directory selection, manifest requests, per-chunk CDN attempts, SteamPipe manifest/key/decrypt/assemble stages, direct-download staging and high-level failures.
+- Follow-up fixes: `347b13a3f2873d112c865788cd3c8e4825ef902f` fixes Swift interpolation in high-level failure logs; `924c9832e8bd1940bad699e0ebb7532ee07cfb69` and `74bc34987c8c7f7fcd2940fac910129cb63d88c1` preserve NSError domain/code for typed PICS/CM errors; `f9f95eaaca9234f793bf3dc40cbeb4ab90fc026b` moves log storage from purgeable Caches to Application Support.
+- Current branch head at the time of this note is `f9f95eaaca9234f793bf3dc40cbeb4ab90fc026b`; Actions Run 160 / ID `47003234208` was pending at the last check. Do not claim the expanded coverage compiles until that exact head's run completes.
+- Privacy: the logger deliberately omits packet bodies, depot key values, manifest request-code values and CDN auth query values. Common credential-labelled fields and URL query strings are redacted from error descriptions. Public AppID/PublishedFileID, manifest identifiers, chunk hashes, CDN hostnames, response status/size and underlying error domain/code may appear. Users should still inspect an exported log before sharing it.
+- Remaining limitations: Steam CM WebSocket lifecycle events are more detailed than before but the logger is not a packet capture; direct download logs do not include the full remote URL; no remote log upload exists. Physical iPad installation and a real failing-network reproduction remain outstanding.
+
+
+- Follow-up commit `6bd0f3a3f731cc07d3714b367955665c58cbea13` adds explicit CM directory fetch/HTTP status/JSON decode/accepted-endpoint diagnostics. The previous Run 160 was cancelled by workflow concurrency after this final source change; the new code SHA is awaiting its own CI result. Current code head is `6bd0f3a3f731cc07d3714b367955665c58cbea13`.
+
+- Final follow-up commit `806d1050148cd9c6f8f2aee93754c10ada84bdff` adds PICS access-token lifecycle stage messages and explicit CM service-method send/response milestones. Secret token values and request bodies remain withheld. Run 161 was superseded by this commit; Run 162 / ID `47003626678` is queued for the latest source.
+
+### 10.80 Run 163 构建交付与首个真实设备下载验证（2026-12-03）
+
+- Run 163 / ID `47005222362`，提交 `389b8dfeae859b51c76f680205c1bd70c2d28a33`，结果 `completed / success`。该提交仅增加本节对应的构建重建记录文件，用于重新生成可交付 IPA；应用功能代码基线包含前述诊断日志实现。
+- Xcode generic iOS device 构建、30 项 smoke tests、direct-download 本地 HTTP 集成测试、Steam directory/PICS/匿名 CM/公开 UGC 在线探测、unsigned IPA 打包和上传均成功。
+- Artifact ID `15671109426`，名称 `WorkshopDownloader-unsigned-IPA`，大小 655,454 bytes；ZIP SHA-256：`7c9dffe63e66d4d5670739b48e81c05258903d7900aaccc8776817cbfafdd46b`；到期时间 `2026-12-10T00:42:53Z`。已实际下载并校验 SHA-256 与 GitHub artifact digest 一致，`unzip -t` 检查无错误。该 IPA 为未签名产物。
+- **首次用户真实设备下载反馈：** 用户于 2026-12-03 报告，使用当前交付版本下载公开样本 PublishedFileID `3677098410` 成功。该样本对应 AppID `646570`。因此该样本的完整下载路径现有 CI 在线端到端验证和用户真实设备实测两项证据；此前“尚未真机验证”的状态对该样本已更新为通过。
+- 实测范围仅限 AppID `646570` / PublishedFileID `3677098410`。尚不能据此推断其他 Workshop 项目、不同内容类型、不同网络环境或所有 iOS 设备均可正常下载。
+- 下一步优先在真实设备验证：不同公开条目、下载队列多任务顺序、取消当前任务后后续任务继续、重启后 queued/running 项目转为 interrupted 且不自动启动；同时记录实际网络环境，验证国内直连情况。若出现失败，先从设置页导出诊断日志并检查敏感信息，再分析。
+
+
+### 10.81 STS2 首要应用场景确立（2026-12-03）
+
+- 产品优先目标调整为《Slay the Spire 2》（STS2）Steam Workshop 下载；Steam Workshop AppID 已核实为 `2868840`。底层 Steam 下载协议保持通用，不把协议实现写死为 STS2。
+- 发现页默认 AppID 设为 `2868840`，用户仍可编辑 AppID，因此不会移除其他 Steam 游戏的通用能力。
+- STS2 Workshop 页面：`https://steamcommunity.com/app/2868840/workshop/`。当前无登录客户端仍采用手动输入 PublishedFileID → GetPublishedFileDetails → direct file / SteamPipe UGC 下载；不嵌入需要认证的搜索 API key，不依赖未经验证的 HTML 抓取。
+- STS2 Mod 常见交付内容为 JSON manifest，按 Mod 实际需要附带 DLL 和/或 PCK；不假定每个 Mod 都同时包含三者。必须保留 manifest 的原始相对路径和同一 Mod 的文件关系，不扁平化、不擅自重命名、不自动修改内容。
+- 当前 UGC 文件保存到 `Documents/Downloads/Workshop-{PublishedFileID}`，每个条目独立目录；Steam manifest 的相对路径由安全文件组装流程保留。当前没有面向 STS2 的专用 manifest 结构检查器，也没有自动部署到 PC 的能力。
+- **重要样本区分：** 用户真机验证成功的 PublishedFileID `3677098410` 对应 AppID `646570`，只能证明 Steam UGC 通用下载链路在该样本上成功，不能作为 STS2 AppID `2868840` 的专项验收结果。
+- STS2 专项验收必须至少覆盖：仅含 PCK/资源的 Mod、含 DLL 的 Mod、包含依赖库的 Mod、多文件/多层目录 Mod、较大文件 Mod；每个测试都记录 PublishedFileID、返回的文件清单、文件数量/大小、SHA-1 校验结果和真机结果。只使用公开且可匿名访问的条目；Steam 拒绝授权时停止。
+- 不在 iOS 上执行 DLL、PCK 或其他 Mod 内容。下载器职责是安全下载、保留目录结构、提供导出；用户在目标电脑上按 STS2 的 Mod 加载方式使用。
+- 下一步优先级：① 用 STS2 公开样本验证 AppID 2868840 的详情查询、PICS workshopdepot 解析和真实 UGC 完整下载；② 对照真实 Mod 目录检查文件结构是否完整；③ 真机测试导出/分享；④ 再考虑 STS2 专用条目列表、收藏/历史和更新检查。未取得真实样本前不臆造 PublishedFileID 或声称兼容性。
+
+
+### 10.82 Steam Workshop 链接输入（2026-12-03）
+
+- 发现页现可粘贴完整 Steam Workshop item URL，或直接输入数字 PublishedFileID。
+- 新增 `SteamWorkshopItemInput.publishedFileID(from:)`，只接受纯数字 ID，或 `steamcommunity.com/sharedfiles/filedetails/?id=...` 形式的 http/https 链接；仅允许 steamcommunity.com / www.steamcommunity.com 主机，ID 必须为正 UInt64。其他主机、其他路径、空值、非数字 ID 均拒绝。
+- 查询前会将输入规范化为数字 PublishedFileID，后续 Steam API 逻辑不变。
+- 自动化 smoke tests 新增 11 项链接解析断言：数字输入、空白裁剪、https/http 标准链接、附加 query 参数、0、非 Steam 主机、错误路径、尾随非数字字符、空输入。
+- 实现提交：`3c116fd953f76ca7f62758e8db645c064f35d8e4`；测试修正提交：`2e260faf414f13ac5f3c1b731f347909fbc84bee`。
+- 修正数字输入 ID=0 与 UInt64 溢出值均拒绝；增加对应测试。最终代码提交 `833362dd93d99784ec11adef345fbbad7089349d`。对应 CI Run 167（`47007410608`）已创建，当前待运行；在 Run 167 成功前，不把新增测试标为 CI 已通过。
+- Steam Workshop 当前官方页面确认 AppID `2868840`。示例条目必须逐项确认仍公开、未被移除且允许匿名详情访问后，才能纳入专项真机样本；搜索结果或网页可见不等于 Steam API 一定允许下载。
+
+
+### 10.83 Run 167：Workshop URL 输入通过 CI；合集与依赖关系边界核实（2026-12-03）
+
+- Actions Run 167：`47007410608`，代码提交 `833362dd93d99784ec11adef345fbbad7089349`，结果 `completed / success`。Xcode generic iOS arm64 Release build、31 项 smoke tests、direct-download 本地 HTTP 进度/取消测试、Steam directory/PICS/匿名 CM 在线探测和 unsigned IPA 打包/上传均成功。
+- Artifact ID `15673251770`，名称 `WorkshopDownloader-unsigned-IPA`，ZIP 大小 658,767 bytes，SHA-256 `1d33e89b5b075bd4f71d71ad71bdfce9377752cc6eb0deb2f0401944cb4f3429`，到期时间 `2026-12-10T00:58:58Z`。已下载至本地并校验 SHA-256 与 GitHub artifact digest 一致，`unzip -t` 无错误；内部 IPA 文件大小 663,816 bytes。此产物未签名，尚未据此声称真机安装成功。
+- Workshop URL 输入支持纯数字 ID 和 Steam Community 标准详情 URL；ID=0、UInt64 溢出、非 Steam 主机和错误路径被拒绝。11 项解析测试已通过。
+- 官方 Steam Web API 文档列出 `ISteamRemoteStorage/GetCollectionDetails`，用于获取合集详情；`IPublishedFileService` 的查询参数 `return_children` 表示返回子条目 ID。子条目/合集成员不等于 Mod 的运行依赖，不能将 `children` 直接标记为必需依赖或自动递归下载。
+- 当前 `SteamWorkshopClient` 请求中包含 `includechildren=true`，但当前详情模型尚未解析或展示 `children`。后续若支持合集，应作为单独的“合集成员”能力实现，先核实返回格式、条目类型与公开访问行为；依赖识别应另行依据 Mod 作者明确声明的元数据/说明。不能从合集成员关系推断依赖。
+- 本次文档核对来源：Steamworks `ISteamRemoteStorage` Web API 文档与 `IPublishedFileService` Web API 文档。参考链接：`https://partner.steamgames.com/doc/webapi/ISteamRemoteStorage`、`https://partner.steamgames.com/doc/webapi/IPublishedFileService`。
+- 下一步：先做真实 STS2 公开条目端到端验收；并单独评估合集展示需求。不要把合集递归下载混入普通 Mod 下载流程。
+
+
+---
+
+## 2026-12-03 最新状态补充：STS2 Manifest Request Code
+
+- 真机样本：AppID `2868840` / PublishedFileID `3737335127`。
+- 已成功：Steam Workshop 详情 HTTP 200、匿名 CM Logon、PICS AppInfo；解析出 `workshopdepot=2868840`。
+- 阻塞：`ContentServerDirectory.GetManifestRequestCode#1` 返回 `EResult=15 (AccessDenied)`。失败发生在 manifest 授权阶段，尚未进入 CDN manifest 或 chunk 下载。
+- 不能把 EResult 15 单独解释成“必然没有游戏许可”。还需排查 AppID、DepotID、ManifestID、branch 是否对应同一公开分支。
+- 本次代码修正：Manifest Request Code 请求显式携带 `app_branch="public"`；新增 Protobuf smoke assertion；诊断日志记录请求参数元组但不记录 request code、CDN token 或 depot key。
+- 下一步：重新构建并在相同 STS2 样本上复测。若仍为 AccessDenied，核对公开 AppInfo 的 Manifest/branch 关系；若参数正确仍拒绝，则按 Steam 授权边界停止。
+- 猫站公开脚本采用服务器端 Steam 账号登录并申请临时 request code/depot key；这只能让客户端免登录，不能证明资源本身免许可，也不是纯匿名授权方案。
+
+
+## 2026-12-03 CI verification and STS2-specific probe
+
+- Commit `7b228a94cbb51872f370e68e6e85fe96e46f0c47` passed Run `47009765529`: Xcode arm64 Release build, 31 smoke tests, direct-download progress/cancellation checks, live Steam directory/PICS checks, generic anonymous CM manifest request, and unsigned IPA packaging.
+- The generic live CM test used AppID `646570` / PublishedFileID `3677098410` and successfully received a manifest request code. This is protocol evidence only; it does not establish STS2 access.
+- Artifact ID `15672914459`, SHA-256 `4fc1d18ae79bff21d16a280daab2072beaf904c46d66a98fd62b3be52145d54a`, unsigned IPA inside ZIP size 664331 bytes.
+- A separate non-blocking CI probe is being added for STS2 AppID `2868840` / PublishedFileID `3737335127`, fetching current public item details and requesting the manifest code with branch `public`.
+
+ 
+## 2026-12-03 — Run 169 STS2 authorization result and next step
+
+- Run 169 ID 47010445612, retry attempt 2, completed successfully; commit 8cdad325c96fecb3cb32020c711205c659bd9395.
+- Xcode iOS arm64 Release build, 31 smoke tests, local direct-download tests, Steam directory/PICS probes, generic anonymous CM authorization probe, STS2-specific probe step, IPA packaging and artifact upload all completed successfully.
+- Important distinction: the workflow succeeded, but the STS2 authorization probe itself reported EResult=15 (AccessDenied). The exact target tuple was AppID 2868840 / DepotID 2868840 / ManifestID 6635831939682559514 / branch public. Anonymous CM Logon and PICS AppInfo succeeded; Manifest Request Code was denied.
+- SteamDB lists STS2 workshopdepot=2868840; regular install depots are 2868841/2868842/2868843. Do not compare the UGC hcontent_file manifest with regular install-depot public manifests.
+- Explicit app_branch=public did not fix the denial. No evidence identifies the precise server-side reason. Do not continue blind protocol changes or bypass Steam access checks.
+- Latest unsigned IPA artifact ZIP SHA-256: 5017ed1da6d76d46afd1372dd1670cf0cbd17968074b366ec522e86671347c35; contained IPA SHA-256: 10a8a0cd9fd4857c7fce4705039b727b36075df2ed121299a9a688278ceff69a. The verified file is available at /mnt/data/WorkshopDownloader-Run47010445612-attempt2-unsigned.ipa; artifact expires 2026-12-10.
+- Next: add a specific user-facing AccessDenied explanation for ContentServerDirectory.GetManifestRequestCode#1 with EResult 15, test it, then shift effort back to product usability and a documented authorization limitation rather than repeated live retries.
+
+ 
+## 2026-12-03 — Public Workshop browse feature added
+
+- Commit after 37ee02b9 adds an initial public Steam Community Workshop browser to the iOS app.
+- Default AppID is STS2 2868840. Search uses the public /workshop/browse/ HTML route with trending sort, seven-day window and 30 results/page.
+- Parser supports legacy workshopItem HTML and Valve SSR valve-ssr-data renderContext, including creator name resolution.
+- UI exposes search and next-page loading; selecting a result reuses the existing details lookup. Existing download authorization and public visibility checks remain unchanged.
+- No Steam credentials or third-party proxy are used. Manual URL/PublishedFileID entry remains as fallback.
+- Added two parser smoke tests; expected suite count is now 34.
+- Next: wait for CI; then live-test the STS2 browse page on iPad. Do not claim live browsing works until the actual response is verified. Keep SteamPipe AccessDenied separate from browse success.
+ 
+## 2026-12-03 — Live STS2 browse verification added
+
+- Added optional flag --live-sts2-workshop-browse-probe and a non-blocking CI step for the public Steam Community browse route.
+- SSR results are filtered to the requested AppID; numeric HTML entities are decoded correctly.
+- CI output is limited to count, pagination state, PublishedFileID and title byte count. No credential-bearing URLs or user data are logged.
+- Next: check CI live probe. If Steam blocks GitHub's network or changes markup, the result is diagnostic only; verify on the iPad before claiming live browsing works.
+
+ 
+## 2026-12-03 — Browse probe command correction
+
+- Corrected the CI live browse step to invoke $RUNNER_TEMP/manifest-parser-tests, the actual executable created by the workflow's swiftc step.
+- Legacy HTML results are now filtered by the requested AppID as SSR results already are.
+
+
+## 2026-12-03 — Run 175：公开 STS2 工坊浏览验证
+
+- Run `47015972751`，commit `20a08215e909b825c90ee264d214b7ee58f54e56`，结果 `completed / success`。Xcode iOS Release build、34 项 smoke tests、direct-download progress/cancellation、Steam directory/PICS/匿名 CM probes、STS2 manifest authorization probe、Workshop browse probe、unsigned IPA packaging/upload 均完成。
+- Live STS2 Workshop browse probe：AppID `2868840` 第 1 页解析 `30` 条，`hasNextPage=true`；前 5 条均有 PublishedFileID、非空标题和 preview URL 标记。仅证明 GitHub runner 上请求/解析成功，iPad 实际网络仍待验证。
+- STS2 Manifest Request Code probe 仍返回 `EResult=15 (AccessDenied)`；不要把公开列表浏览成功误认为下载授权成功。
+- Artifact ID `15676496186`，ZIP SHA-256 `daaebfc3d274f0c2d5da828d89d8847131d1dc28c584588a31eddb0bd630ddb9`；内部 IPA SHA-256 `cb5db76775a7bfd9af5f040898574a92b31dd4d1f290f3940d2bec5515a83a6a`。已下载并通过 ZIP 完整性检查，未签名。
+- 发现并修正产品说明中的过期描述：发现页已支持关键词搜索，不再是“当前不支持关键词搜索”；设置页现区分“公开工坊浏览已接入、待 iPad 真机验证”与下载数据源状态。
+- 下一步：让用户在 iPad 上验证工坊搜索与预览图；继续完善空状态、搜索错误反馈、详情信息展示和批量导出体验。Steam 授权失败按服务端结果处理，不绕过。
+
+
+## 2026-12-03 — Workshop UX / network resilience follow-up
+
+- User feedback: workshop list ranking/order feels inconsistent; tapping “查看” puts details at the bottom rather than opening a detail page; pagination appends to the list; requests time out on mainland China networks.
+- Changes on `feat/pics-workshop-depot-integrated`:
+  - `ContentView.swift`: Workshop item details now open in a dedicated sheet; pagination now has Previous/Next and replaces the current page instead of appending; empty page feedback clarified.
+  - `SteamWorkshopClient.swift`: stable first-occurrence deduplication for both SSR and legacy parsers; Steam response order is retained without client-side re-sort.
+  - Steam browse and details requests now use 30-second request timeout and one retry after 2 seconds for transient timeout/DNS/connection errors. Error messages distinguish timeout from network unavailability.
+  - `Tests/ManifestParserSmokeTests.swift`: SSR fixture now contains a duplicate and a second item; asserts duplicates are removed while the original order is preserved.
+- Commits: `dee730483019754444c4a8b2a2f6c8426a3c1b47` (detail sheet/pagination), `df17e53094e6f71bc144ed850e1f40a22227dea5` (browse retries), `98358b03068fe2bd59c923da174dd8b707b8ba64` (stable order/dedup), `0beef3ee88707804687ffcfaa95a7a15cbdb19a9` (parser regression test), `a55c738ff2e7b80385c37b3d8c0ae7f578747da9` (details retries).
+- Run 180 `47020129996` and Run 181 `47020583034` both completed successfully. Latest Run 181 passed Release build, 34 smoke tests, direct-download progress/cancel tests, live Steam directory/PICS/anonymous CM probes, STS2 manifest probe step, public STS2 Workshop browse probe, and IPA packaging.
+- Latest live browse result: STS2 AppID `2868840`, page 1, 30 items, hasNextPage=true. First five records had PublishedFileID, nonempty titles and preview markers.
+- STS2 manifest request remains denied with EResult 15 (AccessDenied); no authorization bypass is implemented.
+- Latest artifact ID `15679580422`, ZIP SHA-256 `8f9459efb7dce131c99de65e05c8e4dc38b4800c35dbeb9570041d81c2673057`, inner IPA SHA-256 `0e8c5163445c7e6d61094d6755f36d57cc05343ae7fa065d6cecef7a027d1c0a`; both ZIP and IPA integrity checks passed. Unsigned, expires 2026-12-10.
+- Remaining unknowns: actual iPad navigation behavior, Steam's server-side result ordering versus parser order, preview CDN reachability, and mainland China direct connectivity. A 30-second timeout + one retry improves resilience but cannot overcome an unreachable Steam endpoint. Do not claim these issues are fixed on-device until the user tests the new IPA.
+
+---
+
+## 2026-12-03 — 工作经验与当前状态更新（Workshop 排序）
+
+### 当前分支与验证状态
+
+- 当前工作分支：`feat/pics-workshop-depot-integrated`。本轮操作前已重新读取分支头；当前代码头为 `7f03c23a0d5b3f3942ecedb3374370f199517ac9`。
+- 排序功能已提供五个选项：近 7 天热门（`trend + days=7`）、近 30 天热门（`trend + days=30`）、最多订阅（`totaluniquesubscribers`）、最近更新（`lastupdated`）、最新发布（`mostrecent`）。
+- CI Run `47028680040`（提交 `0a2eb20c6ecee82c06daa02a1a8af7c1b0a6d59b`）已成功：iOS Release 编译通过、38 项 smoke tests 通过、本地直链进度/取消测试通过、未签名 IPA 已上传。
+- 同一 Run 的在线 STS2 工坊探测中，五种排序均返回 30 条记录，前 10 个 ID 的顺序各不相同（5/5 成功、5 种不同顺序）。这证明请求参数改变了 Steam 返回结果，但**不同顺序本身不能证明每种排序的语义正确**。
+- 为验证排序语义，后续测试会通过 `GetPublishedFileDetails` 批量读取结果的 `subscriptions`、`time_updated`、`time_created`，检查最多订阅、最近更新、最新发布三种结果是否按对应字段递减。对应修订提交为 `7f03c23a0d5b3f3942ecedb3374370f199517ac9`；其 Actions Run `47030706594` 当前正在执行，**尚未验证通过**。先前未修正元组比较的测试提交 Run `47030675342` 已因后续提交触发并发取消，不应作为失败或成功依据。
+- 当前最新 IPA artifact（Run `47028680040`）ID `15682666917`，ZIP 大小 737,304 bytes，未签名；它对应提交 `0a2eb20`，不包含后续排序元数据核验测试代码。若需要包含最新代码的 IPA，必须等待 Run `47030706594` 成功并检查其新 artifact。
+- STS2 下载授权仍未解决：AppID `2868840`、DepotID `2868840`、ManifestID `6635831939682559514`、branch `public` 的匿名 `GetManifestRequestCode` 返回 `EResult=15 (AccessDenied)`。详情查询、匿名 CM Logon、PICS AppInfo 和公开工坊列表浏览成功，不能替代 Manifest 授权成功。不得通过账号凭据转交、伪造授权或绕过 Steam 检查解决。
+
+### 本轮沉淀的开发经验（后续代理必须遵守）
+
+1. **先查真实仓库，再动手。** 每次“继续”先读取当前分支头、相关文件和最近 Actions；不要只相信聊天摘要或旧的项目文档。确认工作分支与目标分支，不要误把旧仓库或 `main` 当作当前开发分支。
+2. **一次提交围绕一个完整逻辑单元。** 先准备所有相关文件，再创建 blob/tree/commit；更新分支时使用刚读取的 expected SHA。避免多个紧邻提交造成 Actions 互相取消。若必须修复，先确认上一个 Run 状态，再提交修复。
+3. **CI 结果必须绑定精确 commit SHA。** Run 成功只证明它实际检出的那个 SHA。检查 run 的 `head_sha` 是否等于当前分支头；不能拿前一个提交的成功结果替最新代码背书。
+4. **区分构建通过与在线探测通过。** 当前 workflow 的 Steam 在线探测步骤设置了 `continue-on-error: true`，所以整个 job 绿色不代表所有在线探测均成功。必须检查 step 结论与日志里的明确结果；`queued/in_progress` 不算完成。
+5. **区分“参数被接受”与“语义正确”。** 排序结果各不相同，只能说明参数影响了排序/筛选。要核验排序含义，需读取同一批条目的真实元数据并验证单调顺序；若元数据缺失，报告覆盖率，不能静默跳过后声称正确。
+6. **不要把推测写成接口事实。** `trend + days=30`、`totaluniquesubscribers`、`lastupdated`、`mostrecent` 已在当前 STS2 页面探测中返回不同列表；但只有进一步核验元数据，才能确认其排序含义。没有证据的下载量/收藏量排序不能伪装成已支持功能。
+7. **日志只记录诊断所需的最小信息。** 可记录公开 AppID、PublishedFileID、HTTP 状态、分页、排序参数、错误码和数量；不得记录 Steam 密码、Cookie、刷新令牌、request code、CDN token、depot key 或签名私钥。用户可见日志功能应优先提供可导出的诊断文件，并在导出前避免敏感字段。
+8. **测试分层。** 解析器/协议 fixture 测试验证确定性逻辑；本地 HTTP 测试验证下载进度、取消、状态码和大小限制；Steam 在线探测验证当前服务端行为；iPad 实机测试验证真实网络、界面、预览图和文件导出。四类证据不可互相替代。
+9. **成功样本不能外推全部游戏。** AppID `646570` / PublishedFileID `3677098410` 的完整匿名下载成功，只证明该公开样本。STS2 的 `EResult=15` 必须单独报告，不能用通用样本覆盖。
+10. **遇到授权拒绝要停止盲目改协议。** 先核对 AppID、DepotID、ManifestID、branch 与公开 AppInfo 的一致性；若参数已核对仍被拒绝，就把它作为当前访问边界记录，不尝试复用他人会话或绕过授权。
+
+### 下一步执行顺序
+
+1. 等待 Run `47030706594` 完成，检查是否编译通过、38 项测试是否通过、三种元数据排序是否递减且覆盖率是否完整。
+2. 若测试失败，只修复明确的编译/测试问题；更新前重新读取 branch head 和 expected SHA。
+3. 若排序元数据核验通过，再更新本文件记录具体验证结果；若失败或字段缺失，按实际情况修正选项或标记为未经验证。
+4. 后续优先改善搜索相关性诊断、列表/详情体验和日志导出；不要反复重试已明确返回 AccessDenied 的 STS2 Manifest 请求，除非出现新的授权或参数证据。
+5. 仍需用户在 iPad 上验证当前 IPA 的真实搜索、预览图、分页、详情弹窗、下载/导出和目标网络表现。GitHub Actions 不能替代实机验收。
+
+
+## 2026-12-03 — Run 190 排序元数据核验结果（修订）
+
+- Run `47030706594` 对应代码提交 `7f03c23a0d5b3f3942ecedb3374370f199517ac9`，已完成且 overall conclusion 为 success。
+- Xcode generic iOS Release build、38 项 smoke tests、本地 HTTP 下载进度/取消测试、unsigned IPA 打包和上传均成功。
+- STS2 Workshop browse 在线探测：五种 sort 均返回 30 项且有下一页；前十 ID 顺序 5/5 不同。此结果仅证明请求返回了不同列表。
+- 元数据请求对三个排序组均完整取得 10/10 项字段，但单调性检查结果：
+  - `mostSubscribed / subscriptions`：`descending=false`，值为 1095160, 897830, 471266, 325114, 326397, 313938, 324519, 278297, 255159, 221674。
+  - `recentlyUpdated / time_updated`：`descending=false`，值为 1796269955, 1796269957, 1796269589, 1796269591, 1796269590, 1796269589, 1796269577, 1796269591, 1796269588, 1796269590。
+  - `mostRecent / time_created`：`descending=true`，值为 1796263395, 1796259989, 1796257893, 1796255405, 1796255396, 1796240462, 1796239042, 1796238425, 1796236935, 1796233648。
+- 因此不能把“最多订阅”和“最近更新”标记为已通过语义验证；目前证据也不足以直接断言 Steam 的排序参数无效。可能涉及排序规则与详情元数据不完全一致、服务端缓存或页面排序逻辑差异，均需进一步证据，不能擅自下结论。
+- Workflow 对在线探测设置了 `continue-on-error: true`，所以 Run 绿色不代表上述两项指标通过。今后必须把编译/本地测试结果与在线排序语义结果分开汇报。
+- Run 190 unsigned IPA artifact：ID `15682648928`，ZIP 737,304 bytes，SHA-256 `275901f3535af0b6c5fbb30f76158caeb5e67021ebdceea154e9d0cfe8277c3f`，保留至 2026-12-10。该 IPA 对应 `7f03c23`，未签名，未实机验证。
+- 当前分支头在本次记录前为文档提交 `814e84f0a57bd15cd7c026c3b088ae85f0d6dd09`；本节是对上文“Run 正在执行”的结果修订。
+- 下一步：不要先改排序参数猜测修复。应分别保存同一时间窗口的原始 browse 返回顺序和详情元数据，检查详情 API 是否完整、是否存在缓存/时间戳并列，再与 Steam 页面显示排序交叉核验。若仍不能证明语义，UI 说明保持保守；先继续产品体验和可导出诊断日志。
+
+## 2026-12-03 — 诊断日志脱敏独立测试与 Run 193
+
+- 修正诊断日志脱敏：完整遮蔽 Authorization Bearer/Basic、Proxy-Authorization、Cookie/Set-Cookie、常见 Steam/API token、request code、depot key，以及带 query 的 HTTP(S)/WebSocket URL。
+- 发现并修正上一版测试的假阳性风险：Cookie 规则会遮蔽同一行剩余内容，因此不同敏感字段必须逐个输入、逐个断言。现在测试分别验证 Bearer、Basic、Cookie/Steam session、refresh token/request code/depot key、URL query token，并检查无敏感信息的普通日志内容仍保留。
+- Run 47031962728（代码提交 7351d5d594f6b6937a2255cdba395561bb433114）完成，overall success：
+  - iOS Release generic-device build 成功。
+  - 39 项 smoke tests 全部通过，包含独立脱敏测试。
+  - 本地 HTTP 下载进度/取消测试通过。
+  - Steam Content Server Directory、PICS AppInfo、匿名 CM 授权在线探测通过。
+  - STS2 匿名 Manifest Request Code 仍返回 EResult=15；未获得 manifest request code，未进入 manifest/chunk 下载。此项在线探测为 non-blocking，整体 CI 绿色不代表 STS2 匿名下载可用。
+  - STS2 Workshop 五种排序各返回 30 项、均有下一页，前十顺序 5/5 不同；但订阅数排序和更新时间排序仍未通过元数据递减核验，创建时间排序通过。当前值：
+    - subscriptions：1095188, 897864, 471280, 325119, 326397, 313941, 324531, 278305, 255169, 221677（descending=false）
+    - time_updated：1796270493, 1796270410, 1796270195, 1796270185, 1796270017, 1796269955, 1796269957, 1796269589, 1796269591, 1796269590（descending=false）
+    - time_created：1796263395, 1796259989, 1796257893, 1796255405, 1796255396, 1796240462, 1796239042, 1796238425, 1796236935, 1796233648（descending=true）
+  - 未签名 IPA artifact ID 15683453626，大小 737,721 bytes，SHA-256 2dce90caa3a1b5f32ecda70fd62ed50af08e75fe48820acb1fa2c3dcaf0f049d，保留至 2026-12-10。该 IPA 未签名，未实机验证。
+- 下一项代码清理：Workshop 搜索诊断中的 descriptionMatchesQuery 实际比较的是 SSR short_description，应改名为 shortDescriptionMatchesQuery，避免将短摘要误称为完整描述。详情页的完整描述来自 Details API description，不要将两种字段混为一谈。
+
+## 2026-12-03 — Run 194：最新字段命名修正与 IPA
+
+- 代码提交 `91531449cd2e7242d9c090aef6c72a57d9ba14a8`，Run `47032360358`（run_number 194）已完成，overall success。
+- Xcode 26.6 generic iOS Release build 成功；39 项 smoke tests 全部通过；本地 HTTP 下载进度/取消测试通过。
+- Workshop 搜索诊断字段已由 `descriptionMatchesQuery` 改为 `shortDescriptionMatchesQuery`，明确表示它只检查 SSR 的 `short_description`，不代表完整详情描述。
+- 通用公开样本 AppID `646570` / PublishedFileID `3677098410` 完成在线端到端下载：匿名 CM Logon、Manifest Request Code、Manifest 获取与解析、Depot Key、VZstd chunk 解码、checksum、文件组装、SHA-1 和 staged write 均成功。该结果只适用于该样本，不可外推到所有 AppID。
+- STS2（AppID/DepotID `2868840`，ManifestID `6635831939682559514`，branch `public`）匿名 CM Logon 与 PICS AppInfo 成功，但 `ContentServerDirectory.GetManifestRequestCode#1` 返回 `EResult=15 (AccessDenied)`。因此 STS2 Manifest/Chunk 下载仍未开始，不能宣称 STS2 下载已打通。
+- STS2 Workshop 五种排序均返回 30 项且有下一页，前十项顺序 5/5 不同；元数据核验仍显示 `mostSubscribed/subscriptions` 与 `recentlyUpdated/time_updated` 非递减，`mostRecent/time_created` 递减。前两项排序语义尚未得到验证，不能仅凭列表不同宣称正确。
+- 本次 unsigned IPA artifact：ID `15683264540`，名称 `WorkshopDownloader-unsigned-IPA`，上传大小 737,773 bytes；artifact ZIP SHA-256 `288018d7654132e3c4a3951867767ba64ca903d71fdc80a97ea6415c7f10fcd5`。下载地址：<https://github.com/SX103057/111111111111111/actions/runs/47032360358/artifacts/15683264540>。未签名、未进行 iPad 实机验证，保留 7 天。
+- 在线 Steam 探测步骤为 non-blocking；Run overall success 仅代表 job 成功，不代表 STS2 Manifest 探测成功。
+- 下一步：优先在 iPad 安装并验证本次 IPA 的搜索、分页、详情、预览图、下载队列和文件导出；继续分析搜索词命中完整描述/分类的情况，避免仅凭 short_description 本地诊断误判 Steam 搜索结果。不要盲目重试已明确 AccessDenied 的 STS2 Manifest 请求，也不要绕过 Steam 授权。
+
+
+## 2026-12-03 — 搜索相关性诊断增强（待 CI 验证）
+
+- 重新核对分支 HEAD：`fc8c5aeb88f94ce9ac08f40ff3f1af2c28e2c6bc`；Run 194 对应代码 SHA 为 `91531449cd2e7242d9c090aef6c72a57d9ba14a8`，Run overall success，但在线探测仍需逐项读取日志。
+- 现有 Workshop SSR 解析只提供 `title`、`short_description`、`tags`；详情 API 的 `description` 才是完整描述。此前仅检查前三项，不能据此断言 Steam 搜索返回了无关内容。
+- 在线 STS2 Workshop 探测增加固定关键词 `baselib` 的只读诊断：取搜索前 10 条，批量调用公开 GetPublishedFileDetails，分别输出标题、短简介、标签、完整描述是否命中，以及完整描述是否存在和字符数。不会输出完整描述或认证材料。
+- 这项改动只增强 CI 诊断，不会在 App 每次搜索时额外请求 10 条详情，也不改变用户看到的搜索结果或 Steam 排序参数。
+- 排序元数据核验暂时保持原样：不同列表顺序不等于排序语义已验证；mostSubscribed 与 recentlyUpdated 仍须保留“未证实”状态。
+- STS2 匿名 Manifest Request Code 的 EResult=15 仍作为访问边界处理，不因本次搜索诊断改动而重试或绕过。
+- 下一步：等待本次代码提交的 CI，核对 query diagnostic 是否拿到详情 API 的完整描述；若完整描述也没有命中，则继续检查 Steam 的分类/过滤条件和 SSR queryKey，而不是本地过滤搜索结果。
+
+
+## 2026-12-03 — Run 195 搜索完整描述诊断结果
+
+- Run 195：`47033864865`，提交 `c90ea74742338c25feae2c412be6441766a3097a`，overall success。
+- iOS Release generic-device build 成功；39 项 smoke tests 全部通过；本地 HTTP 下载进度/取消测试通过；unsigned IPA 成功打包并上传。
+- 新增 `baselib` 搜索诊断：Workshop browse 返回 30 项且有下一页；抽查前 10 项，GetPublishedFileDetails 均返回 `result=1`，完整描述 10/10 包含 `baselib`，标题 0/10，标签 0/10，短简介只有部分命中。由此确认 Steam 搜索命中完整描述；之前仅检查标题/短简介/标签导致的“无关结果”判断不成立。不要在客户端按这三个字段强行过滤。
+- 这次详情诊断仅运行于 CI 在线探测，不增加 App 搜索时的详情请求。
+- 排序仍未通过元数据递减核验：mostSubscribed 的 subscriptions 前 10 项为 `1095239,897926,471303,325122,326413,313954,324540,278305,255193,221695`，不是递减；recentlyUpdated 的 time_updated 前 10 项也不是递减；mostRecent 的 time_created 前 10 项递减。三项元数据均完整 10/10。五种排序仍各返回 30 项、有下一页，前十顺序 5/5 不同。不能把“列表不同”当成排序语义验证成功。
+- STS2 anonymous Manifest Request Code 仍返回 `EResult=15`。通用公开样本 `3677098410` 本次 CM anonymous logon 和 request-code 调用成功，但随后的 manifest 请求返回 HTTP 503；因此本次在线探测不构成该样本完整下载成功的新证据，既有端到端成功记录仍以之前实测记录为准。
+- Run 195 IPA artifact：ID `15685061207`，大小 `737771` bytes，SHA-256 `1a3bd30c3dbd6ca9a7ed1c3e27dd2e377537899c9b37ad25db1bfc30e0742487`，保留至 2026-12-10。未签名、未实机验证。
+- 下一步：继续查 Steam Workshop `totaluniquesubscribers` / `lastupdated` 的服务端排序语义，比较同一批 ID 的 browse 顺序和详情元数据，检查请求参数组合与缓存/快照时差；在获得证据前不改参数、不重排列表。
+
+## 2026-12-03 — Workshop sort parameter A/B probe（待 CI 验证）
+
+- 新增只读在线对照：对 `mostSubscribed` 与 `recentlyUpdated`，比较现有参数与额外加入 `browsefilter=trend` 后的前 10 个 PublishedFileID。
+- 两组请求保留相同的 `browsesort`、`actualsort`、AppID、section、分页参数；只改变是否包含 `browsefilter=trend`，记录列表是否相同。
+- 目的：验证新版 Workshop 页面常见的 `browsefilter=trend` 是否影响当前列表；在结果出来前不修改 App 正式请求参数。
+- 参考背景：Steam 官方 Workshop 更新说明列出 Most Subscribed、Last Updated、Most Recent 标签；Steam 社区曾有用户报告 Most Subscribed 排序与订阅数不一致。该报告是旁证，不足以单独证明当前 STS2 排序异常由 Steam 服务端造成。
+- 下一步：根据 A/B 结果判断是否继续测试其他参数组合；仍以实测为准。
+
+## 2026-12-03 — Run 196：browsefilter A/B 结果与当前验证状态
+
+- Run 47034647252（run_number 196）对应提交 `19df072387a0761f77915c412cfd46c9e5a80a29`，已完成，overall conclusion 为 success；job `144007684943` 成功。
+- Xcode 26.6 generic iOS Release build 成功；39 项 smoke tests 全部通过；本地 HTTP 下载进度/取消测试通过；未签名 IPA 打包及上传成功。
+- Steam Workshop 五种排序在线探测均成功返回 30 项并有下一页，前十顺序仍为 5/5 不同。
+- 排序语义核验仍未通过两项：
+  - `mostSubscribed / subscriptions`：metadata 10/10，但 `descending=false`；值为 `1095268,897946,471307,325129,326406,313955,324549,278310,255201,221689`。
+  - `recentlyUpdated / time_updated`：metadata 10/10，但 `descending=false`；值为 `1796271411,1796271378,1796271413,1796271412,1796271414,1796271413,1796271411,1796271412,1796271412,1796271413`。
+  - `mostRecent / time_created`：`descending=true`；值为 `1796269086,1796263395,1796259989,1796257893,1796255405,1796255396,1796240462,1796239042,1796238425,1796236935`。
+- `browsefilter=trend` A/B 结果：对 `mostSubscribed` 和 `recentlyUpdated`，加入该参数后的前 10 个 PublishedFileID 与当前请求完全一致（两组均 `sameTop10AsCurrent=true`）。因此该参数不是当前异常的修复方案；未修改 App 正式请求参数。
+- 当前正式请求仍使用 `browsesort` 与 `actualsort` 同值：`totaluniquesubscribers`、`lastupdated` 等；A/B 仅额外添加 `browsefilter=trend`，并未证明其他参数组合、排序缓存或 Steam 服务端逻辑的原因。不得据此断言 Steam 排序接口一定有 bug。
+- `baselib` 搜索诊断再次抽查前 10 条：详情 API 均返回 `result=1`，完整描述 10/10 命中，标题 0/10、标签 0/10、短简介仅部分命中。维持结论：Steam 搜索可命中完整描述，不要只按标题/标签/短简介本地过滤。
+- 通用公开样本 AppID `646570` / PublishedFileID `3677098410` 本次在线探测再次完成端到端下载：匿名 CM Logon、Manifest Request Code、Manifest 获取/解析、Depot Key、VZstd chunk 解码、size/CRC32/Adler32 校验、文件组装、SHA-1 和 staged write 全部成功。此结果只证明该公开样本，不代表 STS2。
+- STS2 AppID/DepotID `2868840`、ManifestID `6635831939682559514`、branch `public` 的匿名 Manifest Request Code 仍返回 `EResult=15 (AccessDenied)`；未获取 manifest request code，未开始 STS2 manifest/chunk 下载。不要绕过授权或复用他人会话。
+- Run 196 IPA artifact：ID `15684862480`，大小 `737767` bytes，artifact ZIP SHA-256 `d0febb7b611a7c6b0c2f1eadd50cc485aa694647b7d8475fcc6ffe4c0e5ffeb4`，保留至 2026-12-10。下载地址：<https://github.com/SX103057/111111111111111/actions/runs/47034647252/artifacts/15684862480>。未签名、未实机验证。
+- 下一步：不再重复测试 `browsefilter=trend`。应调查 Steam 当前 Workshop 页面实际生成的查询参数组合，逐项比较 `browsesort`、`actualsort`、`section`、可能的筛选参数与排序值；每次只改变一个变量，记录完整前十 ID，再对候选结果做元数据核验。还需检查页面排序和详情元数据的采样时间差及并列时间戳。未有明确证据前，不改正式参数、不在客户端伪造排序。
+
+
+## 2026-12-03 — Run 197：Workshop 排序参数矩阵与最新构建
+
+- 代码提交：`43d626b8704f56c204f04e798415d1cee5a346aa`；Actions Run 197：`47035570960`，job `144010787407`，结果 `success`。
+- Xcode 26.6 generic iOS Release build 成功；自动化 smoke-test 步骤成功；本地 HTTP 下载进度/取消步骤成功；Steam 目录、PICS、匿名 CM、STS2 manifest 和 Workshop 在线探测均执行完成；unsigned IPA 打包、上传成功。
+- 新增排序参数矩阵只用于 CI 在线诊断，未修改 App 正式请求参数。对 `mostSubscribed` 与 `recentlyUpdated` 各比较四种变体：
+  - `browsefilter_trend`：与 baseline 前 10 个 PublishedFileID 完全相同（两种 sort 均 `sameTop10AsCurrent=true`）。
+  - `browsesort_only`：与 baseline 前 10 个 ID 完全相同（两种 sort 均 true）。
+  - `without_section`：与 baseline 前 10 个 ID 完全相同（两种 sort 均 true）。
+  - `actualsort_only`：两种 sort 均变成与当前 trending7Days 相同的前 10 个 ID（`3847749746,3845211404,3847110148,3847215646,3846346496,3847225139,3848453998,3847941496,3845260588,3847700108`），与各自 baseline 不同。
+- 这组结果支持一个有限结论：在当前 STS2 页面查询中，`browsesort` 是维持两种目标排序结果的关键参数；仅保留 `actualsort` 不足以维持目标排序，而额外添加 `browsefilter=trend` 或移除 `section` 都没有改变前 10 项。它尚不能解释 Steam 为什么返回的订阅数/更新时间元数据与列表顺序不一致，也不能证明所有 AppID 都遵循相同逻辑。
+- baseline 在线探测：五种 sort 均返回 30 项且有下一页；五种前十顺序互不相同。mostSubscribed 的 `subscriptions` 字段 10/10 存在但未严格递减（`1095276,897959,471319,325134,326401,313950,324553,278310,255211,221689`）；recentlyUpdated 的 `time_updated` 10/10 存在但未严格递减（`1796271997,1796271411,1796271378,1796271413,1796271412,1796271414,1796271413,1796271411,1796271412,1796271412`）；mostRecent 的 `time_created` 严格递减。排序语义仍未完全验证，不能只凭列表不同认定排序正确。
+- STS2 AppID/DepotID `2868840`、ManifestID `6635831939682559514`、branch `public` 的匿名 Manifest Request Code 仍被 Steam 以 `EResult=15 (AccessDenied)` 拒绝；没有 manifest/chunk 下载。继续尊重 Steam 授权边界，不重试绕过。
+- 通用公开样本 `646570 / 3677098410` 的 details 在线请求成功（`result=1`、`visibility=0`、`banned=0`）；本次 Run 197 的日志未将该次流程报告为完整端到端下载成功，不应把旧 run 的成功结果误记为本次新验证。
+- unsigned IPA artifact：ID `15686325467`，大小 737,795 bytes，ZIP SHA-256 `51e9a984376c7158c6579240c0515f44e1b91eeced9ea12ec77b502876818537`，保留至 2026-12-10 04:31:56 UTC。下载地址：<https://github.com/SX103057/111111111111111/actions/runs/47035570960/artifacts/15686325467>。未签名，未进行 iPad 实机验证。
+- 下一步：保留正式参数不变；调查 Steam 页面实际排序参数与服务端排序结果的关系，重点确认 `browsesort` 对所有目标排序的映射，并针对 `subscriptions` / `time_updated` 非递减问题采集同一批 ID 的详情元数据与时间戳，避免把数据快照时差、并列值或字段语义误判为排序错误。之后优先推动用户侧 iPad 安装验证。
+
+
+## 2026-12-03 — Run 198：移除冗余 actualsort 后验证
+
+- 代码提交：`a2c0ef856431f43269063d07352906281604b86c`；Actions Run 198：`47036446832`，job `144013722785`，结果 `success`。
+- 正式 Workshop browse 请求移除了 `actualsort`，保留 `browsesort`、`section=readytouseitems`、`appid`、`searchtext`、`childpublishedfileid`、语言、分页和每页数量等原参数。Run197 参数矩阵已证明：`browsesort` 单独存在与 baseline 前十 ID 一致；`actualsort` 单独存在会退回 trending7Days 前十 ID。Run198 实际请求验证五种 sort 均成功返回 30 项、hasNextPage=true，五种前十顺序互不相同。
+- 构建与测试：Xcode 26.6 generic iOS Release build 成功；39 项 smoke tests 通过；本地 HTTP 下载进度与取消验证通过；unsigned IPA 打包及上传成功。
+- Run198 最新 sort 前十 ID：
+  - trending7Days：`3847749746,3845211404,3847110148,3847215646,3846346496,3847225139,3848453998,3847941496,3845260588,3847700108`
+  - trending30Days：`3843957561,3833267664,3839332861,3841981500,3839934327,3801467393,3838432138,3841341540,3835187613,3847749746`
+  - mostSubscribed：`3737335127,3747602295,3747501308,3737322022,3748603697,3747497501,3747526103,3748331824,3749708876,3747952763`
+  - recentlyUpdated：`3842857277,3849909692,3848546237,3846128886,3846033589,3845481869,3843563400,3827736489,3826059674,3823009966`
+  - mostRecent：`3849933237,3849909692,3849892430,3849880394,3849870011,3849869901,3849771707,3849760697,3849755840,3849743831`
+- 详情元数据仍存在排序指标不完全递减的现象：mostSubscribed 的 `subscriptions` 为 10/10，但 `descending=false`；recentlyUpdated 的 `time_updated` 为 10/10，但 `descending=false`；mostRecent 的 `time_created` 严格递减。现阶段不能据此断言 Steam 的浏览排序失效；需要区分服务端索引排序字段、详情 API 字段语义、缓存/采样时间差和并列值。
+- 在线下载验证：通用公开样本 AppID `646570` / PublishedFileID `3677098410` 本次再次完成 Steam details、匿名 CM manifest request code、manifest、Depot Key、VZstd chunk decode、完整性校验、SHA-1、staged write，`files=1`。STS2 AppID/DepotID `2868840` / ManifestID `6635831939682559514` / public branch 的匿名 Manifest Request Code 仍返回 `EResult=15 (AccessDenied)`，没有 manifest/chunks。
+- unsigned IPA artifact：ID `15684913824`，大小 737,669 bytes，SHA-256 `d2450ad80fa292ce83d84948ef100231eb45b3c2ec8f0d87188c436b1afaf07c`，保留至 2026-12-10 04:37:17 UTC。地址：<https://github.com/SX103057/111111111111111/actions/runs/47036446832/artifacts/15684913824>。未签名、未实机验证。
+- 下一步：排序请求参数已简化，避免继续重复验证已证实的参数。优先分析 Steam 详情 API 的 `subscriptions` / `time_updated` 是否等价于浏览页内部排序字段；必要时对 30 项列表而非仅前十项采集指标。STS2 Manifest 授权问题继续保留为独立阻塞，不尝试绕过 Steam 权限。
+
+
+## 2026-12-03 — Run 200：SSR 排序字段探针首次成功
+
+- Run 200：`47037198349`，代码提交 `eaca031dc82525a6b72c8f097848b77a28d153f8`，job `144016371525`，overall success。
+- Xcode 26.6 generic iOS Release build 成功；39 项 smoke tests 通过；本地 HTTP 下载进度/取消验证通过；五种 Workshop sort 均返回 30 项、hasNextPage=true，前十顺序 5/5 不同；unsigned IPA 打包及上传成功。
+- SSR 正则修正后，首次成功读取 Steam 页面 `valve-ssr-data` 的 `renderContext.queryData`。结果对象 keys 包含 `subscriptions`、`lifetime_subscriptions`、`lifetime_favorited`、`time_updated`、`time_created`、`views`、`favorited` 等。此前探针未把 `lifetime_subscriptions` 纳入候选值比较，这是继续核对“最受订阅”排序的关键遗漏。
+- 当前 SSR 结果中，mostSubscribed 前十的 `subscriptions` 为 `1095345,898010,471327,325143,326412,313957,324573,278316,255238,221695`，并非严格递减；但 `lifetime_subscriptions` 字段虽存在，Run200 尚未输出其数值，因此目前仍不能判断排序是否按该字段。
+- recentlyUpdated 前十 SSR `time_updated` 值为 `1796272861,1796272845,1796272689,1796272642,1796272528,1796272270,1796272271,1796272270,1796272271,1796272270`。差异集中在末尾约 1 秒，可能涉及秒级时间戳并列/更新竞争；不能简单认定排序失效，下一轮会直接在同一 SSR 快照内检查。
+- 详情 API 与 SSR 的 subscriptions 数值相差约 1–2，说明两次读取并非完全同一快照；后续排序判断优先使用 SSR 同一响应里的字段，避免混用请求时间。
+- 参数矩阵维持既有结论：`browsesort` 单独存在与 baseline 前十相同；仅 `actualsort` 会退回 trending7Days；`browsefilter=trend` 和移除 section 不改变前十。正式请求仍只保留 `browsesort`。
+- STS2 anonymous Manifest Request Code 仍返回 `EResult=15 (AccessDenied)`，未获取 manifest/chunks；不绕过 Steam 授权。
+- unsigned IPA artifact：ID `15685799652`，大小 737,669 bytes，artifact ZIP SHA-256 `484fecb052489e45528f13cfa7c1cac0860ba2450f243fa1666d9b32b15b8e0b`，下载地址：<https://github.com/SX103057/111111111111111/actions/runs/47037198349/artifacts/15685799652>。未签名、未进行 iPad 实机验证。
+- 下一步：扩展 SSR 探针，直接输出同一响应前十项的 `subscriptions`、`lifetime_subscriptions`、`lifetime_favorited`、`time_updated`、`time_created` 是否递减；以同一 SSR 快照为准，之后再决定是否需要调整排序参数。不要根据详情 API 的单独字段推断 Steam 页面内部排序字段。
+
+
+## 2026-12-03 — Run 201：同一 SSR 快照排序字段结果
+
+- Run 201：`47037913982`，提交 `735e128b60e0623e5d3db52afaa3dfba6758ac95`，job `144018669958`，overall success。Xcode 26.6 iOS Release 构建成功；39 项测试通过；本地 HTTP 下载进度/取消验证通过；五种 Workshop sort 均返回 30 项且有下一页；unsigned IPA 打包上传成功。
+- SSR 诊断首次直接拿到页面内部字段。mostSubscribed 前十的 `subscriptions` 并非递减（`1095365,898030,471335,325150,326420,313960,324575,278316,255245,221696`），但 `lifetime_subscriptions` 严格递减（`1315530,1067871,652604,462334,445961,416114,407231,360601,360233,350621`）。这强烈支持 Steam 页面排序使用累计订阅量，而不是当前 `subscriptions`。这是当前样本的强证据，不应外推所有 AppID。
+- 同一 SSR 快照中，recentlyUpdated 的 `time_updated` 前十为 `1796273161,1796273162,1796273090,1796272861,1796272845,1796272689,1796272642,1796272528,1796272270,1796272271`，出现两处局部逆序；因此不能称为严格按该字段降序。可能是秒级时间戳并列附近的索引/刷新时序，也可能实际排序指标不同，尚未证实。
+- mostSubscribed 的 `lifetime_favorited` 并非递减；recentlyUpdated 的 `time_created` 也并非递减。mostRecent 的 `time_created` 仍严格递减。
+- Run 201 artifact：ID `15686596264`，737,669 bytes，SHA-256 `68dedd5e00e04275b60ae4f1dad2aa7e8ed9a3fa55626e60d6be20c0e6b50c58`，链接 <https://github.com/SX103057/111111111111111/actions/runs/47037913982/artifacts/15686596264>。未签名、未实机验证。
+- 下一步：将同一 SSR 快照的排序单调性检查从前十扩展到全部 30 项，分别输出递减/递增判断与完整数值。若累计订阅量仍严格递减，可将 mostSubscribed 视为已获得字段级验证；recentlyUpdated 若仍有逆序，再单独研究其内部索引语义。正式 App 请求参数暂不变。
+
+
+## 2026-12-03 — Run 202：SSR 完整 30 项排序核验
+
+- Run 202：`47038345748`，代码提交 `b9ff6da3cf5203ae03f5aae1567a19b812ec646e`，job `144020118749`，overall success。Xcode 26.6 generic iOS Release build 成功；39 项 smoke tests 通过；本地 HTTP 下载进度/取消验证通过；Steam 在线探测步骤完成；unsigned IPA 打包和上传成功。
+- 五种 Workshop sort 均返回 30 项且 `hasNextPage=true`，前十 ID 顺序 5/5 不同。当前正式请求参数继续只使用 `browsesort`，本轮未改动生产排序逻辑。
+- 同一 SSR 快照对 mostSubscribed 全部 30 项的字段核验：
+  - `subscriptions`：不递减也不递增，不能解释页面排序。
+  - `lifetime_subscriptions`：前 30 项整体呈明显递减趋势，但并非严格递减；第 26/27 项出现 `176508 → 176511` 的小幅逆序，其余主体序列持续下降。因此它比 `subscriptions` 更接近页面排序指标，但仍不能称为严格字段级证明。
+  - `lifetime_favorited`：多处逆序，不符合列表顺序。
+- 同一 SSR 快照对 recentlyUpdated 全部 30 项：
+  - `time_updated` 不严格递减，局部值集中在相同秒或相邻秒（例如 `1796272270/1796272271`、`1796271411–1796271414`），说明秒级整数时间戳不足以完全重建内部排序；不能据此断言服务端排序错误。
+  - `time_created` 明显不符合该列表顺序。
+- 当前较稳妥结论：mostSubscribed 的内部排序可能使用比当前 `subscriptions` 更接近 `lifetime_subscriptions` 的累计指标，但单一 30 项快照仍有一处逆序，尚未证实具体排序键；recentlyUpdated 也不能仅靠 SSR 的秒级 `time_updated` 完全解释。保持现有正式参数，不在客户端二次排序、不伪造排序结果。
+- `baselib` 查询诊断：返回 30 项且有下一页；抽查前 10 项详情 API 均成功，完整描述 10/10 命中关键词，标题 0/10、标签 0/10、短简介仅部分命中。维持结论：Steam 搜索可命中完整描述，不能只按标题/标签/短简介本地过滤。
+- 参数矩阵再次确认：`browsefilter=trend`、仅 `browsesort`、移除 `section` 均与 baseline 前十一致；仅 `actualsort` 会退回与 trending7Days 相同的前十。因此保留正式请求仅 `browsesort`，不再重复已证实的参数试验。
+- STS2 匿名 Manifest Request Code 仍为 `EResult=15 (AccessDenied)`；未获取 manifest/chunks。此状态是访问控制结果，不绕过、不复用他人凭据。
+- Run 202 unsigned IPA artifact：ID `15687810852`，737,669 bytes，artifact ZIP SHA-256 `7fd82beb7d297b77bea5660cee1559992716f8b1371833061f8fc7ccdf2fdc34`，链接 <https://github.com/SX103057/111111111111111/actions/runs/47038345748/artifacts/15687810852>。保留至 2026-12-10；未签名、未进行 iPad 实机验证。
+- 下一步：不再为 mostSubscribed/recentlyUpdated 盲目增加同类字段输出。若继续研究排序，应找同一页面实际请求的服务端排序定义或可重复的多快照证据；优先推进 iPad 对当前 IPA 的搜索、分页、详情、下载与导出实测。通用公开样本的下载能力与 STS2 的访问拒绝应继续分开记录。
+
+
+## 2026-12-03 — Search request state hardening
+
+- Review found that the search TextField's keyboard submit path remained active while a request was in flight. Although the search button and sort picker were disabled, keyboard submission could start overlapping requests; response timing could then overwrite the displayed results with an older query.
+- Added a main-actor in-flight guard to ignore overlapping browse requests.
+- A page-1 search now clears the previous result set and pagination flag immediately. If the new query fails, stale results from the previous query are not left visible as though they belong to the new query.
+- This is a narrow UI state fix. Steam request parameters, server result ordering, parsers, and download behavior are unchanged.
+- Validation required: current iOS Release build and all smoke/integration checks. Physical iPad keyboard/network behavior remains unverified until device testing.
+
+
+## 2026-12-03 — Run 203 validation and search-input consistency
+
+- Run 203：`47051622376`，HEAD `fece5817eaeb2a9c3c67531e5270ad8081909230`，job `144064709757`，overall success。Xcode iOS Release build succeeded；39 smoke tests passed；local HTTP progress/cancellation checks passed；Steam online probes completed；unsigned IPA artifact uploaded。
+- Live STS2 Workshop browse returned 30 items and `hasNextPage=true` for all five configured sorts: trending 7 days, trending 30 days, most subscribed, recently updated, and most recent. Each returned a distinct first-page ordering. Existing production sort parameters remain unchanged.
+- Run 203 unsigned IPA artifact: ID `15693272861`, 738,102 bytes, artifact ZIP SHA-256 `8b12232cc30c1d7b778aba8a52ccb8497cd1311b3dda52b7e61aaec796d3eda4`; link <https://github.com/SX103057/111111111111111/actions/runs/47051622376/artifacts/15693272861>. Unsigned; not installed or tested on a physical iPad.
+- STS2 anonymous Manifest Request Code still returns `EResult=15 (AccessDenied)`; no manifest/chunks downloaded and no access control bypass attempted.
+- Further UI review found AppID and search query fields remained editable during an active browse request. This could display results for the captured old query while the visible fields had already changed. Disable both inputs during browse requests, matching the existing disabled sort picker and search button. No network, sorting, parser, or download behavior change.
+- PR #2 remains open and draft; GitHub reports mergeable/clean. Do not merge without explicit user authorization.
+
+
+## 2026-12-03 — Lookup interaction state hardening
+
+- Review found that Workshop result-row “查看” buttons remained active while a details lookup was in progress. A second tap could replace the visible AppID/PublishedFileID inputs while the first request was still completing, leaving the form and returned detail sheet out of sync.
+- Added an in-flight guard inside `lookupItem()` and disabled result-row lookup actions while browsing or looking up.
+- Disabled AppID and PublishedFileID text inputs during an active details lookup so the displayed identifiers remain consistent with the request in flight.
+- No Steam request parameters, search behavior, detail parsing, download queue, or authorization behavior changed.
+- Validation required: iOS Release build and existing smoke/integration checks. Physical iPad interaction remains unverified.
+
+
+## 2026-12-03 — Workshop description BBCode normalization
+
+- User reported raw BBCode fragments such as [h2], [hr], [url], and [img] appearing in the full description.
+- Root cause: the existing plain-text normalizer handled HTML tags/entities only; Steam Workshop descriptions can contain BBCode and full-width bracket variants.
+- Added text-safe normalization for headings, separators, paragraphs, lists, emphasis, links, and image references. Full-width square brackets are normalized before parsing.
+- Link targets and image URLs remain visible as plain text; the app does not load remote images or activate links embedded in untrusted descriptions.
+- Unknown well-formed BBCode markers are removed while their inner text is preserved; common malformed horizontal-rule fragments are normalized.
+- Added smoke coverage for the mixed-format sample and full-width heading tags.
+- Validation: Run206 (pagination boundary test addition) succeeded before this change. New BBCode behavior awaits the next CI run and iPad verification.
+
+
+## 2026-12-03 — Run 207 follow-up: malformed BBCode and test count
+
+- Run 207 (47055176163) succeeded: generic iOS Release build, smoke tests, local HTTP progress/cancellation checks, online probe steps, and unsigned IPA packaging/upload all completed successfully.
+- Follow-up review found the sample input already included `[hr]l/hr]`, but the test asserted only that a separator existed; it did not assert that the malformed trailing fragment was removed. The prior cleanup regex could not match `l/hr]` because its leading letter prevented the negative lookbehind from matching at the slash.
+- Tightened malformed horizontal-rule recovery to handle the orphan fragment and added a regression assertion that `l/hr]` does not remain in the rendered description.
+- Corrected the smoke-test success message from 39 to 41, matching the number of test invocations in the runner.
+- Follow-up validation required: new CI run. IPA remains unsigned and has not been verified on a physical iPad.
+
+ 
+## 2026-12-03 — Workshop browse metrics surfaced
+
+- Added optional SSR-backed metrics to browse items: lifetime unique subscriptions, lifetime favorites, and views.
+- Browse rows display these as “累计订阅 / 累计收藏 / 浏览” when Steam supplies them. The app does not label subscriptions as downloads: the public SSR payload does not expose a confirmed download-count field.
+- Missing metric fields remain nil, preserving compatibility with legacy HTML results and partial SSR records. No client-side reordering is performed; Steam's server result order remains authoritative.
+- Added parser smoke assertions for numeric metric extraction and missing-field behavior.
+- Validation required: CI build and smoke tests. Counts are informational only and do not imply a new server-side sort option.
+
+
+## 2026-12-03 — Run 209: Workshop metrics display
+
+- Current branch HEAD: `d01a33902474f84658437ee43b98f7f9fac02d32`; commit message: `feat: show Steam Workshop popularity metrics`.
+- Actions Run 209: `47056767866`, result success. Xcode iOS Release build succeeded; **41 smoke tests passed**; local HTTP progress/cancellation checks passed; Steam online probe steps completed; unsigned IPA packaging/upload succeeded.
+- Run 209 artifact: `15694049398`, 743,980 bytes; artifact ZIP SHA-256 `49f88598c8159ae945ea274cb449e0655b2372a0924c07927f734f12534625c6`; link <https://github.com/SX103057/111111111111111/actions/runs/47056767866/artifacts/15694049398>. Unsigned; not installed or tested on a physical iPad.
+- Added optional SSR metrics to browse rows: `lifetime_subscriptions` displayed as 累计订阅, `lifetime_favorited` as 累计收藏, and `views` as 浏览. Missing fields remain nil; no fallback zero is invented. No client-side reordering is performed.
+- Live STS2 Workshop browse probe returned 30 items and `hasNextPage=true` for all five configured sorts: trending 7 days, trending 30 days, most subscribed, recently updated, and most recent. Each produced a distinct top-ten order.
+- The 30-item `mostSubscribed` SSR snapshot was strictly descending by `lifetime_subscriptions`; the same list was not monotonic by `subscriptions` or `lifetime_favorited`. This supports using `lifetime_subscriptions` as the display metric, but does not establish a download-count field or new sort option.
+- `recentlyUpdated` SSR `time_updated` values still contain local inversions; do not client-sort or claim the timestamp field fully explains the server ordering.
+- STS2 PICS AppInfo successfully resolved `workshopdepot=2868840`; anonymous CM LogonResponse was accepted. The subsequent `ContentServerDirectory.GetManifestRequestCode#1` was rejected with `EResult=15 (AccessDenied)`. No STS2 manifest/chunks were obtained. This remains an access-control boundary, not a reason to retry with other users' credentials or bypass it.
+- Public query diagnostic for `baselib` returned 30 items; in the first ten inspected details, full descriptions matched the query while titles/tags often did not. Preserve full-description-aware search semantics; do not replace with title-only filtering.
+- Run 209 confirms build/tests and the listed online probe observations only. It does not verify UI rendering, IPA signing, iPad installation, or STS2 UGC download.
+
+
+## 2026-12-03 — Run 210/211：指标边界测试与窄屏显示修正
+
+- Run 210（Actions `47057905917`，代码提交 `ae3055610b84b4edffcad551db275611ffec8aa9`）成功。新增 SSR metrics 边界覆盖：正常整数、numeric string、异常字符串、负数和字段完全缺失；41 项 smoke tests、generic iOS Release build、本地 HTTP 下载进度/取消验证均通过。
+- Run 211（Actions `47058425082`，代码提交 `8273b636e633d00e9271ec66a442e48c4f6e7d25`）成功。修复 Workshop 浏览列表热度指标在窄屏下被单行截断的问题：指标文本允许最多两行并按内容扩展高度；不改变指标来源、含义或排序逻辑。
+- Run 211 的 41 项 smoke tests、Xcode iOS Release build、本地 HTTP 进度/取消验证均通过；在线探测步骤完成；unsigned IPA 已上传。
+- Run 211 artifact：ID `15696046455`，744,461 bytes；artifact ZIP SHA-256 `34f655b420ee8a0b5a7ca1396d9fc4f6d5bb96e41457d53319756c61b6551eef`；链接 <https://github.com/SX103057/111111111111111/actions/runs/47058425082/artifacts/15696046455>。未签名、未进行 iPad 实机验证。
+- Run 210/211 的 STS2 匿名 Manifest Request Code 均仍返回 `EResult=15 (AccessDenied)`；未获取 STS2 manifest/chunks。CI 的在线探测步骤成功执行，不代表 STS2 内容授权成功。
+- 当前分支应用代码 HEAD：`8273b636e633d00e9271ec66a442e48c4f6e7d25`。README 与本文件此次更新仅为文档同步；文档路径被 workflow 的 `paths-ignore` 排除，不会触发 iOS 构建。
+- 下一步优先级仍是使用合法签名在 iPad 实测列表布局、浏览/搜索/分页、详情简介、下载、队列、历史和分享；同时将 STS2 AccessDenied 保持为明确阻塞，不尝试绕过。
+
+
+## 12. 当前状态补记（2026-12-03 07:54 UTC）
+
+- 当前应用代码提交：`62d10d24861bcce552c6eda2d96486394126cfb9`，父提交为 Run 213 已验证代码 `ae2c6b3e4d5463818b630b948ee9bb44cc9aa895`。
+- Run 213：Actions ID `47060630828`，成功。Xcode generic iOS Release build 成功；42 项 smoke tests 通过；直接下载进度/取消本地 HTTP 集成测试通过；unsigned IPA 上传成功。Artifact ID `15697537428`，ZIP 751,598 bytes，SHA-256 `2b7aafe07e9b09993f7982a76958ea8db893647b9220d90e98b49b0769fc0dbb`。
+- Run 213 的任务删除、中文简介 fallback、详情按钮状态逻辑均已包含在对应应用代码提交 `ae2c6b3e...` 中；该版本未做 iPad 实机验证。
+- Run 214：Actions ID `47061548105`，验证应用代码提交 `62d10d24861bcce552c6eda2d96486394126cfb9`，结果 success。Xcode Release build、42 项 smoke tests、本地 HTTP direct-download progress/cancel/status/limit tests、在线探测步骤、unsigned IPA package/upload 均成功。
+- Run 214 IPA artifact ID `15697621912`，artifact ZIP 761,537 bytes，SHA-256 `f50a2d33962710f58b824f1a0fea6f0851e563bee87d281c53c498a162118dc7`；链接 <https://github.com/SX103057/111111111111111/actions/runs/47061548105/artifacts/15697621912>。未签名，未安装或实测。
+- 提交 `62d10d2486...` 的 UI 修复：详情弹窗根据 AppID + PublishedFileID 查找最近任务；显示排队、运行、完成、失败、取消、中断状态；失败信息显示在弹窗内；运行时把下载阶段、详情和进度条放入弹窗，并在弹窗内提供取消按钮。失败/取消/中断任务可再次下载。CI 已通过，但 SwiftUI 运行时交互仍需实机验收。
+- STS2 在线 Workshop browse probe：五种排序 `trending7Days`、`trending30Days`、`mostSubscribed`、`recentlyUpdated`、`mostRecent` 均返回 30 项和下一页标志，前十项顺序各不相同。SSR `lifetime_subscriptions` 在 `mostSubscribed` 结果中 30/30 降序；`subscriptions` 是当前订阅量，不应误认为累计订阅排序指标。收藏量/浏览量目前只展示，不添加未经验证的排序。
+- STS2 AppID `2868840` / DepotID `2868840` / ManifestID `6635831939682559514` 的匿名 Manifest Request Code 仍被 Steam 以 `EResult=15 (AccessDenied)` 拒绝。匿名 CM 登录与公开 AppInfo 成功，不能推导出 manifest 授权成功；不绕过。
+- 已知公开样本 AppID `646570` / PublishedFileID `3677098410` 的完整匿名 UGC 下载探测仍成功：manifest、VZstd chunk、文件组装、SHA-1 与暂存写入。
+- 仓库元数据再次确认 `private=false` / `visibility=public`。不自行更改可见性；提醒用户核对公开仓库历史、日志和内容是否包含密钥或私人数据。
+- PR #2 仍为 Draft / Open，未合并。未做 iPad 实机验证。
+- 下一步：用用户自己的合法签名方式安装 Run 214 IPA，实测弹窗状态与进度显示、取消、失败任务删除/再次下载、中文详情简介、列表分页与文件分享。之后按实机反馈修正。不要把 CI 成功说成实机通过。
+
+
+## 2026-12-03 — Download deletion behavior correction
+
+- User reported failed-task deletion behaving like retry, no swipe-to-delete for completed downloads, and completed-history deletion leaving local files behind.
+- Code review confirmed completed task records are hidden from the task-state section; the visible “已完成” list is backed by a separate history store. Its previous remove(id:) implementation only rewrote download-history.json and never deleted the files listed by relativePaths.
+- Added explicit trailing swipe actions for failed/cancelled/interrupted tasks and completed history rows. Retry and delete buttons in the same SwiftUI List row now use borderless style to prevent row button hit-target ambiguity.
+- Completed-history deletion now resolves each stored relative path back inside the app Documents directory, deletes regular files, then removes the history record. Missing files are tolerated; paths resolving outside Documents (including external symlinks) are not followed. If file deletion fails, the history record remains so the user can retry.
+- Smoke test now asserts deleting a history entry removes its local file while preserving files belonging to other entries.
+- Run 220 (`47081921039`) on commit `da029abf56e15ce397e2eca843564df2e581980f` passed: iOS Release build, smoke tests (including completed-file deletion assertions), direct-download progress/cancel tests, Steam probes, unsigned IPA packaging and upload. Artifact ID `15706838056`, ZIP 771,429 bytes, SHA-256 `c0f8e4917a7456915b50e37712d2308af7f0a986e8a481837ff92c054d2c88b5`; artifact expires 2026-12-10. IPA remains unsigned. User's iPad verification on 2026-12-03 confirmed that failed-task deletion does not retry, swipe deletion works for failed and completed rows, and deleting completed history removes its tracked local files. These three high-priority behaviors currently have no known issue. A remaining issue was reported: empty per-download directories stayed behind.
+
+
+## 2026-12-03 — Remove empty completed-download folders
+
+- The user confirmed the three previously reported high-priority deletion behaviors are now correct on iPad: failed-task delete does not trigger retry; swipe delete works for failed/completed entries; completed-history deletion removes tracked local files.
+- Remaining reported defect: after completed-history deletion, empty directories created for that download (including nested directories) remained under Documents/Downloads.
+- Cause: history records contain relative file paths, and the removal routine deleted the files but did not prune their now-empty parent directories. Both direct downloads and SteamPipe downloads write under Documents/Downloads/<item-specific-directory>/, with SteamPipe files potentially nested further.
+- Fix committed as `a66e77dc87b918cdbfd1bb94901c51fa2d2d387e` (`fix: remove empty folders after deleting downloads`). After deleting the recorded files, the history store now walks their parent directories deepest-first under Documents/Downloads and removes only real empty directories. It does not remove the shared Downloads root, follow symlinks, or recursively delete untracked content. Non-empty directories are preserved.
+- Smoke tests now cover nested empty folder cleanup, preservation of the shared Downloads root and an unrelated Steam folder, and preservation of untracked files in a non-empty directory.
+- At the time of this note, Run 221 (`47085009775`) for the fix commit was queued; do not call the change CI-verified until that run reports success.
+
+## 2026-12-03 — Run 221/222：空目录清理验证
+
+- Run 221（Actions ID `47085009775`）失败原因已确认：iOS Release build 成功，失败发生在 smoke test 的旧路径断言。测试 fixture 已改为嵌套路径 `Downloads/CatStation/Assets/Icons/cat-mod.zip`，但一处断言仍期待旧路径 `Downloads/CatStation/cat-mod.zip`；这不是空目录清理实现的运行失败。
+- 在提交 `aced776abd8e096e83baae3b43eead204363144f`（`test: update nested download history path expectation`）中修正该断言。
+- Run 222（Actions ID `47086600621`，HEAD `aced776abd8e096e83baae3b43eead204363144f`）结果 `success`。generic iOS Release build、Steam depot manifest parser smoke tests、direct-download progress/cancellation tests、Steam 在线探测步骤、unsigned IPA package/upload 全部完成成功。
+- Run 222 unsigned IPA artifact：ID `15709586134`，名称 `WorkshopDownloader-unsigned-IPA`，artifact ZIP 780,460 bytes，SHA-256 `86efa68e3d1ab7fc3161113436f12ceed33fe30f4c5310937ad95c0e4f1c9fd7`；链接 <https://github.com/SX103057/111111111111111/actions/runs/47086600621/artifacts/15709586134>；到期时间 2026-12-10 10:31:21 UTC。该 IPA 未签名。
+- CI 已验证空目录清理相关 smoke tests：深层空目录会被清理，共享 Downloads 根目录和无关 Steam 目录保留；含未记录文件的非空目录不会被误删。
+- **仍待 iPad 实机验收**：安装并测试删除已完成下载后，条目专属空目录及多层子目录是否实际消失；同时确认非空目录/其他下载内容不受影响。CI 通过不等于 iPad 实测通过。
+- PR #2 仍为 Draft/Open，未合并。

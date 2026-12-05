@@ -50,6 +50,15 @@ struct SteamDepotManifest: Equatable {
         )
     }
 
+    /// Prepares a manifest without weakening the encryption boundary.
+    func preparingForDownload(depotKey: Data?) throws -> SteamDepotManifest {
+        guard filenamesEncrypted else { return self }
+        guard let depotKey else {
+            throw SteamDepotManifestError.invalidFile("manifest filenames are encrypted but the depot key is unavailable")
+        }
+        return try decryptingFilenames(using: depotKey)
+    }
+
     var uniqueChunks: [SteamDepotChunk] {
         var seen = Set<Data>()
         var result: [SteamDepotChunk] = []
@@ -178,17 +187,23 @@ enum SteamDepotChunkProcessor {
         maximumOutputBytes: Int = 64 * 1024 * 1024
     ) throws -> SteamDepotChunkPayload {
         guard depotKey.count == kCCKeySizeAES256,
-              encryptedChunk.count >= 32,
-              (encryptedChunk.count - kCCBlockSizeAES128).isMultiple(of: kCCBlockSizeAES128),
               maximumOutputBytes > 0,
               expectedUncompressedLength > 0,
               UInt64(expectedUncompressedLength) <= UInt64(maximumOutputBytes) else {
-            throw SteamDepotManifestError.invalidChunk("invalid AES chunk/key size or output limit")
+            throw SteamDepotManifestError.invalidChunk("invalid depot key or chunk output limit")
         }
 
+        // Raw and containerized chunks are already in their transport encoding. Detect them
+        // before enforcing AES framing so short final raw chunks remain valid even when the
+        // manifest also supplies a depot key.
         let detectedBeforeDecrypt = detectEncoding(encryptedChunk, expectedLength: expectedUncompressedLength)
         if detectedBeforeDecrypt != .unknown {
             return SteamDepotChunkPayload(data: encryptedChunk, encoding: detectedBeforeDecrypt)
+        }
+
+        guard encryptedChunk.count >= 32,
+              (encryptedChunk.count - kCCBlockSizeAES128).isMultiple(of: kCCBlockSizeAES128) else {
+            throw SteamDepotManifestError.invalidChunk("encrypted AES chunk has invalid block framing")
         }
 
         let clear = try decryptAES256CBCWithEncryptedIV(
@@ -1041,6 +1056,128 @@ enum SteamDepotFileAssembler {
         return output
     }
 
+    /// Reassembles directly to a file, loading at most one decoded chunk at a time.
+    /// Chunk files are created by the current depot operation in a private temporary directory.
+    static func write(
+        file: SteamDepotManifestFile,
+        chunkDirectoryURL: URL,
+        to outputURL: URL,
+        maximumFileBytes: Int = 256 * 1024 * 1024,
+        fileManager: FileManager = .default,
+        cancellationCheck: (() throws -> Void)? = nil
+    ) throws {
+        guard maximumFileBytes >= 0,
+              file.size <= UInt64(maximumFileBytes),
+              file.size <= UInt64(Int.max) else {
+            throw SteamDepotManifestError.invalidFile("file exceeds assembly size limit: \(file.path)")
+        }
+        guard file.linkTarget == nil else {
+            throw SteamDepotManifestError.invalidFile("symbolic links are not assembled as regular files: \(file.path)")
+        }
+
+        let orderedChunks = file.chunks.sorted { left, right in
+            if left.offset == right.offset {
+                return left.id.lexicographicallyPrecedes(right.id)
+            }
+            return left.offset < right.offset
+        }
+        if file.size == 0 {
+            guard orderedChunks.isEmpty else {
+                throw SteamDepotManifestError.invalidFile("empty file unexpectedly contains chunks: \(file.path)")
+            }
+        } else if orderedChunks.isEmpty {
+            throw SteamDepotManifestError.invalidFile("non-empty file has no chunks: \(file.path)")
+        }
+
+        guard file.contentSHA1.isEmpty || file.contentSHA1.count == CC_SHA1_DIGEST_LENGTH else {
+            throw SteamDepotManifestError.invalidFile("invalid SHA-1 length for \(file.path)")
+        }
+
+        try cancellationCheck?()
+        guard fileManager.createFile(atPath: outputURL.path, contents: nil) else {
+            throw SteamDepotManifestError.invalidFile("could not create staged output file")
+        }
+
+        let handle: FileHandle
+        do {
+            handle = try FileHandle(forWritingTo: outputURL)
+        } catch {
+            try? fileManager.removeItem(at: outputURL)
+            throw error
+        }
+
+        var shaContext = CC_SHA1_CTX()
+        guard CC_SHA1_Init(&shaContext) == 1 else {
+            try? handle.close()
+            try? fileManager.removeItem(at: outputURL)
+            throw SteamDepotManifestError.invalidFile("could not initialize SHA-1")
+        }
+
+        var expectedOffset: UInt64 = 0
+        do {
+            for chunk in orderedChunks {
+                try cancellationCheck?()
+                guard chunk.id.count == 20 else {
+                    throw SteamDepotManifestError.invalidFile("invalid chunk identifier for \(file.path)")
+                }
+                let chunkURL = chunkDirectoryURL.appendingPathComponent(chunk.idHex, isDirectory: false)
+                let attributes = try fileManager.attributesOfItem(atPath: chunkURL.path)
+                guard attributes[.type] as? FileAttributeType == .typeRegular else {
+                    throw SteamDepotManifestError.invalidFile("missing or non-regular decoded chunk \(chunk.idHex)")
+                }
+                let bytes = try Data(contentsOf: chunkURL, options: .mappedIfSafe)
+                guard bytes.count == Int(chunk.uncompressedLength) else {
+                    throw SteamDepotManifestError.invalidFile("decoded chunk length mismatch for \(file.path)")
+                }
+                guard SteamDepotChunkProcessor.adler32ZeroSeed(bytes) == chunk.checksum else {
+                    throw SteamDepotManifestError.invalidFile("chunk Adler32 mismatch for \(file.path)")
+                }
+                guard chunk.offset == expectedOffset else {
+                    throw SteamDepotManifestError.invalidFile("chunk ranges contain a gap or overlap for \(file.path)")
+                }
+
+                let end = chunk.offset.addingReportingOverflow(UInt64(chunk.uncompressedLength))
+                guard !end.overflow, end.partialValue <= file.size else {
+                    throw SteamDepotManifestError.invalidFile("chunk range exceeds file bounds for \(file.path)")
+                }
+
+                try handle.write(contentsOf: bytes)
+                var hashUpdateSucceeded = true
+                bytes.withUnsafeBytes { rawBuffer in
+                    if let baseAddress = rawBuffer.baseAddress, rawBuffer.count > 0 {
+                        hashUpdateSucceeded = CC_SHA1_Update(
+                            &shaContext,
+                            baseAddress,
+                            CC_LONG(rawBuffer.count)
+                        ) == 1
+                    }
+                }
+                guard hashUpdateSucceeded else {
+                    throw SteamDepotManifestError.invalidFile("SHA-1 update failed for \(file.path)")
+                }
+                expectedOffset = end.partialValue
+            }
+
+            guard expectedOffset == file.size else {
+                throw SteamDepotManifestError.invalidFile("chunks do not cover the complete file: \(file.path)")
+            }
+            try cancellationCheck?()
+            try handle.close()
+
+            if !file.contentSHA1.isEmpty {
+                var digest = [UInt8](repeating: 0, count: Int(CC_SHA1_DIGEST_LENGTH))
+                guard CC_SHA1_Final(&digest, &shaContext) == 1,
+                      Data(digest) == file.contentSHA1 else {
+                    throw SteamDepotManifestError.invalidFile("file SHA-1 verification failed: \(file.path)")
+                }
+            }
+        } catch {
+            try? handle.close()
+            try? fileManager.removeItem(at: outputURL)
+            throw error
+        }
+    }
+
     private static func verifySHA1(_ data: Data, expected: Data, path: String) throws {
         guard expected.isEmpty || expected.count == CC_SHA1_DIGEST_LENGTH else {
             throw SteamDepotManifestError.invalidFile("invalid SHA-1 length for \\(path)")
@@ -1061,8 +1198,111 @@ enum SteamDepotFileAssembler {
 /// Writes only fully assembled and verified regular files beneath an app-owned directory.
 /// Each existing path component is checked so a symlink cannot redirect output elsewhere.
 enum SteamDepotFileWriter {
+    /// Rejects manifests whose aggregate regular-file output exceeds the caller's disk budget.
+    /// Uses checked arithmetic so hostile manifest sizes cannot wrap the total.
+    static func validateOutputBudget(
+        files: [SteamDepotManifestFile],
+        maximumTotalOutputBytes: UInt64,
+        maximumFileBytes: Int
+    ) throws -> UInt64 {
+        guard maximumFileBytes >= 0 else {
+            throw SteamDepotManifestError.invalidFile("negative per-file assembly limit")
+        }
+        var total: UInt64 = 0
+        for file in files {
+            guard file.size <= UInt64(maximumFileBytes) else {
+                throw SteamDepotManifestError.invalidFile("file exceeds assembly size limit: \\(file.path)")
+            }
+            let (next, overflow) = total.addingReportingOverflow(file.size)
+            guard !overflow, next <= maximumTotalOutputBytes else {
+                throw SteamDepotManifestError.sectionTooLarge(
+                    next > UInt64(Int.max) ? Int.max : Int(next)
+                )
+            }
+            total = next
+        }
+        return total
+    }
+
     /// Stages every file before publishing any of them. If a publish move fails,
     /// already-published files are removed so callers do not keep a partial depot.
+    /// Transactionally publishes files assembled from a disk-backed decoded-chunk store.
+    static func writeAll(
+        files: [SteamDepotManifestFile],
+        chunkDirectoryURL: URL,
+        to directoryURL: URL,
+        maximumFileBytes: Int = 256 * 1024 * 1024,
+        fileManager: FileManager = .default,
+        cancellationCheck: (() throws -> Void)? = nil
+    ) throws -> [URL] {
+        let root = directoryURL.standardizedFileURL
+        try ensureDirectory(root, fileManager: fileManager)
+
+        var relativePaths: [String] = []
+        var seenPaths = Set<String>()
+        for file in files {
+            try cancellationCheck?()
+            let path = try file.safeRelativePath()
+            guard seenPaths.insert(path).inserted else {
+                throw SteamDepotManifestError.invalidFile("duplicate output path: \(path)")
+            }
+            let destination = path.split(separator: "/").reduce(root) {
+                $0.appendingPathComponent(String($1), isDirectory: false)
+            }
+            guard !itemExists(at: destination, fileManager: fileManager) else {
+                throw SteamDepotManifestError.invalidFile("destination already exists: \(path)")
+            }
+            relativePaths.append(path)
+        }
+
+        let staging = root.appendingPathComponent(".workshop-staging-\(UUID().uuidString)", isDirectory: true)
+        try fileManager.createDirectory(at: staging, withIntermediateDirectories: false)
+        var published: [URL] = []
+        do {
+            for file in files {
+                try cancellationCheck?()
+                _ = try write(
+                    file: file,
+                    chunkDirectoryURL: chunkDirectoryURL,
+                    to: staging,
+                    maximumFileBytes: maximumFileBytes,
+                    fileManager: fileManager,
+                    cancellationCheck: cancellationCheck
+                )
+            }
+
+            for path in relativePaths {
+                try cancellationCheck?()
+                let components = path.split(separator: "/").map(String.init)
+                guard let filename = components.last else {
+                    throw SteamDepotManifestError.unsafePath(path)
+                }
+                var parent = root
+                for component in components.dropLast() {
+                    parent.appendPathComponent(component, isDirectory: true)
+                    try ensureDirectory(parent, fileManager: fileManager)
+                }
+                let destination = parent.appendingPathComponent(filename, isDirectory: false)
+                guard !itemExists(at: destination, fileManager: fileManager) else {
+                    throw SteamDepotManifestError.invalidFile("destination appeared during commit: \(path)")
+                }
+                let staged = components.reduce(staging) {
+                    $0.appendingPathComponent($1, isDirectory: false)
+                }
+                try fileManager.moveItem(at: staged, to: destination)
+                published.append(destination)
+            }
+            try? fileManager.removeItem(at: staging)
+            return published
+        } catch {
+            for url in published.reversed() {
+                try? fileManager.removeItem(at: url)
+            }
+            try? fileManager.removeItem(at: staging)
+            throw error
+        }
+    }
+
     static func writeAll(
         files: [SteamDepotManifestFile],
         decodedChunks: [Data: Data],
@@ -1137,6 +1377,58 @@ enum SteamDepotFileWriter {
             try? fileManager.removeItem(at: staging)
             throw error
         }
+    }
+
+    private static func write(
+        file: SteamDepotManifestFile,
+        chunkDirectoryURL: URL,
+        to directoryURL: URL,
+        maximumFileBytes: Int,
+        fileManager: FileManager,
+        cancellationCheck: (() throws -> Void)?
+    ) throws -> URL {
+        let relativePath = try file.safeRelativePath()
+        guard maximumFileBytes >= 0, file.size <= UInt64(maximumFileBytes) else {
+            throw SteamDepotManifestError.invalidFile("file exceeds assembly size limit: \(relativePath)")
+        }
+        let root = directoryURL.standardizedFileURL
+        try ensureDirectory(root, fileManager: fileManager)
+
+        let components = relativePath.split(separator: "/").map(String.init)
+        guard let filename = components.last else {
+            throw SteamDepotManifestError.unsafePath(file.path)
+        }
+
+        var parent = root
+        for component in components.dropLast() {
+            parent.appendPathComponent(component, isDirectory: true)
+            try ensureDirectory(parent, fileManager: fileManager)
+        }
+
+        let destination = parent.appendingPathComponent(filename, isDirectory: false)
+        try cancellationCheck?()
+        guard !itemExists(at: destination, fileManager: fileManager) else {
+            throw SteamDepotManifestError.invalidFile("destination already exists: \(relativePath)")
+        }
+
+        let temporary = parent.appendingPathComponent(".workshop-\(UUID().uuidString).tmp")
+        do {
+            try cancellationCheck?()
+            try SteamDepotFileAssembler.write(
+                file: file,
+                chunkDirectoryURL: chunkDirectoryURL,
+                to: temporary,
+                maximumFileBytes: maximumFileBytes,
+                fileManager: fileManager,
+                cancellationCheck: cancellationCheck
+            )
+            try cancellationCheck?()
+            try fileManager.moveItem(at: temporary, to: destination)
+        } catch {
+            try? fileManager.removeItem(at: temporary)
+            throw error
+        }
+        return destination
     }
 
     static func write(

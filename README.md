@@ -1,62 +1,82 @@
 # Workshop Downloader for iOS
 
-一个面向 iPhone / iPad 的原生 SwiftUI Steam Workshop 下载器。
+面向 iPhone / iPad 的原生 SwiftUI Steam Workshop 下载器。首要应用场景是《Slay the Spire 2》（STS2，AppID `2868840`），下载协议保持通用。应用只处理所选来源实际允许访问的内容，不要求用户输入 Steam 登录凭据，不绕过访问控制、不伪造授权。
 
-## 当前状态
+## 当前开发状态
 
-项目已具备可构建的 iOS App、Steam 公开工坊条目详情查询、直接文件下载，以及 SteamPipe UGC 下载核心链路。
+- 开发分支：`feat/pics-workshop-depot-integrated`。
+- 最近验证的应用代码提交：`5f0de66d5ede8d48a71463e06212f156a7db3e48`；之后的分支提交只更新项目文档，没有改动应用代码。
+- 最新应用代码 CI：[Run 367 / 47497889645](https://github.com/SX103057/111111111111111/actions/runs/47497889645)，结果 **success**。
+- 验证内容：Xcode generic iOS arm64 Release 构建成功；64 项不同 smoke tests 连续执行 9 轮，共 576 条通过记录；本地 HTTP 下载进度/取消测试通过；在线探测步骤完成；未签名 IPA 打包上传成功。
+- 最新 IPA artifact：[15923406925](https://github.com/SX103057/111111111111111/actions/runs/47497889645/artifacts/15923406925)，985,725 bytes，上传包 SHA-256：`8c6586cf55757f481710a2951038a8e4703c0c8ea5750c99f61cdec69ac01330`。**IPA 未签名，未在 iPad 实机安装或测试。**
+- PR [#2](https://github.com/SX103057/111111111111111/pull/2) 仍为 Draft / Open，尚未合并。
+- 仓库当前 GitHub 元数据为 **Public**（`private=false`）。如原本希望保持私有，请在 GitHub 仓库设置中自行确认可见性，并检查提交历史与 Actions 日志中没有密钥、账号数据或私人日志。
 
-**主分支与功能分支状态需要区分：**
+## Workshop 浏览与排序
 
-- `main` 已通过 GitHub Actions Release 构建、25 项 smoke tests、直接下载进度/取消/HTTP 404 集成测试，以及一个公开 Workshop 样本的完整下载、文件组装、SHA-1 校验和暂存写入。
-- Steam PICS `workshopdepot` 自动识别已在草稿 PR #1 的功能分支实现，并通过独立 CI：27 项 smoke tests、直接下载集成测试、Steam 公开 AppInfo 查询、匿名 CM/UGC 下载探测和未签名 IPA 打包均成功。
-- PR #1 尚未合并；功能分支与当前 `main` 已分叉，需要先整合主分支后重新验证，不能把功能分支的结果当作主分支已包含的功能。
-- 上述在线端到端验证目前只覆盖一个公开样本（AppID 646570 / PublishedFileID 3677098410），不能据此保证所有 Workshop 项目都可匿名下载。
-- 未签名 IPA 仅用于构建验证，不能直接安装；尚未完成真实 iPad 实机安装和国内网络环境测试。
+已接入 Steam Community Workshop 浏览页解析（SSR JSON，兼容旧 HTML fallback）、关键词查询、分页、AppID 过滤和详情查看。STS2 在线探测确认以下五种排序均可返回 30 项并支持下一页：
 
-## 已验证能力
+1. 热门（7 天）
+2. 热门（30 天）
+3. 最多订阅
+4. 最近更新
+5. 最新发布
 
-- Steam `GetPublishedFileDetails` 公开条目查询；检查公开可见性与 banned 状态。
-- Steam 内容服务器目录查询与候选节点筛选。
-- 匿名 Steam CM 连接、manifest request code、CDN token 与 depot key 请求。
-- Steam Depot Manifest 解析、加密文件名处理、chunk 解密/解压与 checksum 校验。
-- 对已验证公开样本完成 manifest、chunk、文件组装、SHA-1 和暂存写入。
-- 直接 `file_url` 下载的字节进度、取消清理、HTTP 错误拒绝与本地 HTTP 集成测试。
-- Steam PICS AppInfo 解析及 `depots.workshopdepot` 提取已在 PR #1 功能分支验证；样本 AppID 646570 返回 `workshopdepot=646570`。
+请求排序由 Steam 服务端决定，客户端保留服务端顺序，不自行重排。公开 SSR 数据可用于展示的指标：
+- 累计订阅：`lifetime_subscriptions`
+- 累计收藏：`lifetime_favorited`
+- 浏览量：`views`
 
-## 重要限制
+这些指标仅用于信息展示，不代表新增了对应的服务端排序。当前没有确认可用的下载量字段，因此不会把订阅数标成下载量。缺失字段保持为空，不伪造 0。
 
-- 当前 UI 仍以手动输入 AppID 和 PublishedFileID 为主，不是完整的 Steam Community 搜索/浏览器。
-- VZd/VSZd delta chunk 等尚未支持的格式必须明确失败，不得静默写入损坏内容。
-- 已验证一个公开样本，不代表所有游戏的 depot 映射、权限或内容格式都兼容。
-- 不绕过 Steam 鉴权、访问限制、限速或安全策略；匿名 CM 登录成功不代表任意 depot 都公开。
-- 不要求用户提供 Steam 密码；不在仓库、日志或构建产物中提交账号凭据、Cookie、访问令牌或签名私钥。
-- 补给站数据源仍是待核实事项：先确认公开接口、许可、访问限制和响应格式，再决定是否接入。
+## 下载来源与能力
 
-## 工程结构
+### Steam Community
 
-```
-WorkshopDownloader/
-  App/                         App 入口
-  Features/Library/             SwiftUI 页面
-  Core/Models/                  工坊条目模型
-  Core/Sources/                 数据源协议与仓库
-  Core/Downloads/               下载管理与进度
-  Core/Manifest/                Depot Manifest、chunk 与文件组装
-  Sources/Steam/                Steam Web API、CM、PICS、CDN
-  Sources/SupplyStation/        补给站适配器占位
-Vendor/                         C 解压依赖包装
-Tests/                          协议、解析器与下载集成测试
-PROJECT_CONTEXT.md              长期项目上下文
-docs/STEAM_UGC_PROTOCOL.md       Steam UGC/SteamPipe 协议记录
-THIRD_PARTY_NOTICES.md           第三方许可与声明
-```
+- Steam 公开工坊条目详情查询（AppID + PublishedFileID）。
+- Steam PICS AppInfo 解析 `depots.workshopdepot`。
+- 匿名 Steam CM 会话、manifest request code、CDN token 与 depot key 请求。
+- Steam Depot Manifest 解析、chunk 解密/解压、Adler32 / SHA-1 校验及事务式文件组装。
+- 普通公开直链下载，应用自有 staging 文件默认上限 256 MiB。
+- Steam Manifest 明确返回 AccessDenied 时，持久化为独立失败类型并展示授权拒绝说明；不把普通网络错误误标为授权问题，也不尝试未授权 CDN 回退。
+
+### Spire Supply Station（尖塔补给站）
+
+- 已接入公开目录、条目详情和下载描述符 API。
+- 描述符支持 UGC / DIRECT 模式；下载会校验 AppID、PublishedFileID、内容版本和描述符身份。
+- UGC 路径支持 manifest/chunk 获取、CDN token 刷新、文件组装与完整性校验；DIRECT 路径使用受限 HTTPS 下载。
+- 下载任务使用独立来源标识和历史记录，不与 Steam Community 来源静默互换。
+- 在线已验证：STS2 目录、条目详情和 UGC 下载描述符可访问；本轮描述符匹配所选条目，提供文件大小、manifest/depot 数据及 8 个校验后的端点。
+- 已添加手动在线 UGC 传输探针：需要在 GitHub Actions 手动运行时填写获准测试的 PublishedFileID；仅 UGC 模式执行，manifest/单 chunk 上限 8 MiB、总解码和输出上限 32 MiB，下载文件只写入 runner 临时目录并在结束后清理，不上传文件内容。该探针尚未针对具体用户选择的条目运行。
+- **真实补给站 CDN 文件的端到端下载仍未验证。** UGC / DIRECT 传输完整流程目前仍由本地模拟 HTTP 测试覆盖；在线描述符成功不能当作真实文件下载成功。
+
+### 猫站
+
+猫站与尖塔补给站是不同来源。目前没有把猫站作为独立网络数据源接入本应用；不能把补给站适配器的完成状态说成猫站已接入。
+
+## 任务、历史与文件安全
+
+- 持久化 FIFO 下载队列：单活动传输；取消当前项后保留后续任务；重试从头开始并排到队尾；重启后未完成任务标记为中断，不自动续跑。
+- 支持下载进度、取消清理、失败回滚、已完成下载历史与系统分享。
+- 删除历史时，只清理受该记录追踪的文件和空目录；保留共享目录、无关下载和未记录文件。
+- 历史路径的读取、登记和删除会拒绝符号链接路径，避免内部链接把操作转向另一份文件。路径检查采用逐组件 `lstat`；它不是对所有并发路径替换（TOCTOU）竞态的原子防护。
+
+## 验证边界与已知限制
+
+- 在线公开样本 AppID `646570` 的匿名 CM 登录及 manifest request-code 调用获准；一个公开样本此前完成过 manifest 获取与解析、depot key、VZstd chunk 解码、文件组装、SHA-1 校验及暂存写入。这不代表所有游戏和条目都兼容。
+- 本轮 STS2 在线授权探测请求 6 个条目，其中 5 个具备 manifest metadata；5 个 manifest request-code 均返回 `EResult=15 (AccessDenied)`，未获取 STS2 manifest/chunks。必须尊重该访问结果，不使用他人凭据或尝试绕过。
+- Steam Community 搜索结果可能命中完整描述，而不只标题、标签或短简介；当前查询结果不应只按标题/标签在本地过滤。
+- 当前不支持 VZd / VSZd 增量 patch、暂停/断点续传或并发下载。
+- 一个公开样本的完整下载成功不等于所有游戏、工坊条目和网络环境均兼容。
+- 项目许可证尚未指定。引入第三方代码前必须检查许可和声明要求。
+
+## STS2 文件说明
+
+下载器负责获取和导出文件，不在 iOS 上加载或执行 Mod。STS2 Mod 可能包含 JSON manifest、DLL、PCK 等文件，具体取决于 Mod；下载器保留 manifest 中的相对目录结构，不擅自改名或合并。导出到运行游戏的电脑后，按游戏自身的 Mod 安装方式处理。
 
 ## 构建
 
 使用 macOS 与 Xcode 打开 `WorkshopDownloader.xcodeproj`，选择 `WorkshopDownloader` scheme。
-
-命令行 Release 构建：
 
 ```sh
 xcodebuild \
@@ -69,17 +89,11 @@ xcodebuild \
   build
 ```
 
-GitHub Actions 会构建并打包未签名 IPA。安装前需使用用户自己的合法签名方式完成签名。
+GitHub Actions 生成未签名 IPA。安装前需使用用户自己的合法签名方式完成签名。
 
 ## 下一步
 
-1. 将 PR #1 的 PICS depot 映射改动与最新 `main` 安全整合，重新跑完整 CI 后再合并。
-2. 增加不同游戏、不同 Workshop depot 映射的公开样本验证，尤其覆盖 AppInfo 缺少/为零、需要访问令牌、拒绝访问等边界。
-3. 审核 UI 的搜索、分页、详情、下载状态和错误提示，再实现 Steam Community 公开工坊搜索。
-4. 设计持久化下载队列；直接 URL 下载与 SteamPipe UGC 的暂停/恢复机制必须分开实现。
-5. 核实补给站接口后再决定是否接入。
-6. 在真实 iPad 和目标网络环境测试安装、下载、取消与文件导出。
-
-## 项目长期说明
-
-开始新开发会话前先阅读 `PROJECT_CONTEXT.md` 和 `docs/STEAM_UGC_PROTOCOL.md`。重要代码变更、测试结果和限制应同步记录。项目许可证尚未指定；引入第三方代码前必须核对许可并保留要求的版权声明。
+1. 使用自己的合法签名方式安装最新 IPA，在 iPad 实测浏览、搜索、分页、详情简介、下载、队列、取消/重试、历史删除、空目录清理和文件分享。
+2. 在服务条款与作者许可允许的前提下，选定一个明确的补给站条目，完成真实 CDN UGC 下载并核对文件大小、manifest/chunk 校验和目录结构；不要用 mock 测试冒充线上验证。
+3. Steam 对 STS2 manifest 明确拒绝时继续保留 AccessDenied 状态，不绕过。
+4. 阅读 `PROJECT_CONTEXT.md`、`docs/PROJECT_CONTEXT_ADDENDUM_2026-12-05.md` 与 `docs/STEAM_UGC_PROTOCOL.md` 后再开展协议层修改；每次应用代码变更都以精确 commit SHA 对应的 CI 结果为准。

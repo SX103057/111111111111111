@@ -2,13 +2,19 @@ name: iOS Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/pics-workshop-depot, feat/pics-workshop-depot-integrated]
     paths-ignore:
       - "README.md"
       - "PROJECT_CONTEXT.md"
       - "THIRD_PARTY_NOTICES.md"
       - "docs/**"
   workflow_dispatch:
+    inputs:
+      supply_station_published_file_id:
+        description: "PublishedFileID for the bounded live UGC transfer probe (32 MiB maximum output); defaults to a public catalog sample and can be replaced."
+        required: false
+        type: string
+        default: "3847749746"
 
 concurrency:
   group: ios-build-${{ github.ref }}
@@ -65,13 +71,22 @@ jobs:
             -I Vendor/CZlib -I Vendor/CLZMA \
             -I "$ZSTD_PREFIX/include" \
             WorkshopDownloader/Core/Downloads/DownloadManager.swift \
+            WorkshopDownloader/Core/Downloads/DownloadHistoryStore.swift \
+            WorkshopDownloader/Core/Downloads/DownloadTaskStore.swift \
+            WorkshopDownloader/Core/Downloads/DownloadTaskExecutor.swift \
+            WorkshopDownloader/Core/Downloads/SupplyStationDownloadTaskHandler.swift \
+            WorkshopDownloader/Sources/SupplyStation/SupplyStationModels.swift \
+            WorkshopDownloader/Sources/SupplyStation/SupplyStationAPIClient.swift \
+            WorkshopDownloader/Sources/SupplyStation/SupplyStationDownloadSession.swift \
             WorkshopDownloader/Core/Sources/WorkshopSource.swift \
             WorkshopDownloader/Core/Models/WorkshopItem.swift \
             WorkshopDownloader/Core/Manifest/SteamDepotManifest.swift \
             WorkshopDownloader/Core/Manifest/SteamDepotManifestArchive.swift \
             WorkshopDownloader/Sources/Steam/SteamCMProtocol.swift \
             WorkshopDownloader/Sources/Steam/SteamCMAnonymousClient.swift \
+            WorkshopDownloader/Sources/Steam/SteamAppInfoParser.swift \
             WorkshopDownloader/Sources/Steam/SteamContentDirectoryClient.swift \
+            WorkshopDownloader/Sources/Steam/SteamWorkshopClient.swift \
             Tests/ManifestParserSmokeTests.swift \
             "$RUNNER_TEMP/zipinflate.o" "$RUNNER_TEMP/lzmadec.o" "$RUNNER_TEMP/lzma-wrapper.o" -lz \
             -L "$ZSTD_PREFIX/lib" -lzstd \
@@ -95,18 +110,60 @@ jobs:
           "$RUNNER_TEMP/manifest-parser-tests" \
             --direct-download-probe "http://127.0.0.1:$PORT/fixture.bin" \
             --direct-download-cancel-probe "http://127.0.0.1:$PORT/slow.bin" \
-            --direct-download-status-probe "http://127.0.0.1:$PORT/not-found.bin"
+            --direct-download-status-probe "http://127.0.0.1:$PORT/not-found.bin" \
+            --direct-download-limit-probe "http://127.0.0.1:$PORT/" \
+            --bounded-response-probe "http://127.0.0.1:$PORT/"
 
       - name: Probe Steam live content-server directory (non-blocking)
         continue-on-error: true
         run: |
           "$RUNNER_TEMP/manifest-parser-tests" --live-directory-probe
 
+      - name: Probe public Steam PICS AppInfo for Workshop depot mapping (non-blocking)
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          "$RUNNER_TEMP/manifest-parser-tests" --live-pics-appinfo-probe
+
       - name: Probe Steam anonymous CM authorization for public Workshop UGC (non-blocking)
         continue-on-error: true
         timeout-minutes: 3
         run: |
           "$RUNNER_TEMP/manifest-parser-tests" --live-anonymous-cm-manifest-probe
+
+      - name: Probe STS2 anonymous Manifest authorization (non-blocking)
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          "$RUNNER_TEMP/manifest-parser-tests" --live-sts2-manifest-authorization-probe
+
+      - name: Probe public STS2 Steam Workshop browse and query fields (non-blocking)
+        continue-on-error: true
+        timeout-minutes: 1
+        run: |
+          set -o pipefail
+          "$RUNNER_TEMP/manifest-parser-tests" --live-sts2-workshop-browse-probe
+
+      - name: Probe public Spire Supply Station STS2 catalog and item detail (non-blocking)
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          "$RUNNER_TEMP/manifest-parser-tests" --live-supply-station-catalog-probe
+
+      - name: Probe public Spire Supply Station download descriptor (non-blocking)
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          "$RUNNER_TEMP/manifest-parser-tests" --live-supply-station-descriptor-probe
+
+      - name: Probe selected Spire Supply Station UGC file transfer (manual opt-in)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.supply_station_published_file_id != '' }}
+        continue-on-error: true
+        timeout-minutes: 4
+        env:
+          PUBLISHED_FILE_ID: ${{ inputs.supply_station_published_file_id }}
+        run: |
+          "$RUNNER_TEMP/manifest-parser-tests" --live-supply-station-ugc-download-probe "$PUBLISHED_FILE_ID"
 
       - name: Package unsigned IPA
         run: |

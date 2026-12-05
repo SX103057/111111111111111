@@ -1,5 +1,36 @@
 import Foundation
 
+/// Accepts either a numeric PublishedFileID or a canonical Steam Workshop item URL.
+enum SteamWorkshopItemInput {
+    static func publishedFileID(from input: String) -> String? {
+        let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return nil }
+
+        if value.range(of: #"^[0-9]+$"#, options: .regularExpression) != nil {
+            guard let id = UInt64(value), id > 0 else { return nil }
+            return String(id)
+        }
+
+        guard let components = URLComponents(string: value),
+              let scheme = components.scheme?.lowercased(),
+              scheme == "https" || scheme == "http",
+              let host = components.host?.lowercased(),
+              host == "steamcommunity.com" || host == "www.steamcommunity.com" else {
+            return nil
+        }
+
+        let path = components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard path == "sharedfiles/filedetails",
+              let rawID = components.queryItems?.first(where: { $0.name == "id" })?.value,
+              rawID.range(of: #"^[0-9]+$"#, options: .regularExpression) != nil,
+              let id = UInt64(rawID),
+              id > 0 else {
+            return nil
+        }
+        return String(id)
+    }
+}
+
 struct SteamWorkshopItemDetails: Identifiable {
     var id: String { publishedFileID }
 
@@ -21,17 +52,184 @@ struct SteamWorkshopItemDetails: Identifiable {
     }
 }
 
-struct SteamWorkshopClient {
-    private let session: URLSession
-    private let endpoint = URL(string: "https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/")!
 
-    init(session: URLSession = .shared) {
-        self.session = session
+struct SteamWorkshopBrowseMetrics: Equatable {
+    let lifetimeSubscriptions: Int64?
+    let lifetimeFavorited: Int64?
+    let views: Int64?
+}
+
+struct SteamWorkshopBrowseItem: Identifiable, Equatable {
+    var id: String { publishedFileID }
+    let appID: String
+    let publishedFileID: String
+    let title: String
+    let authorName: String
+    let previewURL: URL?
+    let description: String
+    let tags: [String]
+    var metrics: SteamWorkshopBrowseMetrics? = nil
+}
+
+struct SteamWorkshopBrowsePage {
+    let items: [SteamWorkshopBrowseItem]
+    let page: Int
+    let hasNextPage: Bool
+}
+
+enum WorkshopOutputDirectoryName {
+    static func make(title: String, publishedFileID: String) -> String {
+        let forbidden = CharacterSet(charactersIn: "/\\:*?\"<>|")
+            .union(.controlCharacters)
+        let cleanedScalars = title.unicodeScalars.map { scalar -> String in
+            forbidden.contains(scalar) ? "-" : String(scalar)
+        }
+        let collapsed = cleanedScalars.joined()
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".-")))
+        let safeTitle = String(collapsed.prefix(72))
+        return "\(safeTitle.isEmpty ? "Workshop" : safeTitle)-\(publishedFileID)"
+    }
+}
+
+enum SteamWorkshopBrowseSort: String, CaseIterable, Identifiable {
+    case trending7Days
+    case trending30Days
+    case mostSubscribed
+    case recentlyUpdated
+    case mostRecent
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .trending7Days: return "热门（近 7 天）"
+        case .trending30Days: return "热门（近 30 天）"
+        case .mostSubscribed: return "最多订阅"
+        case .recentlyUpdated: return "最近更新"
+        case .mostRecent: return "最新发布"
+        }
     }
 
-    func fetchDetails(appID: String, publishedFileID: String) async throws -> SteamWorkshopItemDetails {
+    var browseSort: String {
+        switch self {
+        case .trending7Days, .trending30Days: return "trend"
+        case .mostSubscribed: return "totaluniquesubscribers"
+        case .recentlyUpdated: return "lastupdated"
+        case .mostRecent: return "mostrecent"
+        }
+    }
+
+    var days: String? {
+        switch self {
+        case .trending7Days: return "7"
+        case .trending30Days: return "30"
+        case .mostSubscribed, .recentlyUpdated, .mostRecent: return nil
+        }
+    }
+
+    var queryKeySort: String { browseSort }
+}
+
+struct SteamWorkshopClient {
+    private let session: URLSession
+    private let maximumResponseBytes: Int
+    private let endpoint = URL(string: "https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/")!
+
+    init(session: URLSession = .shared, maximumResponseBytes: Int = 2 * 1024 * 1024) {
+        self.session = session
+        self.maximumResponseBytes = max(1, maximumResponseBytes)
+    }
+
+
+    func searchWorkshop(
+        appID: String,
+        query: String,
+        page: Int = 1,
+        sort: SteamWorkshopBrowseSort = .trending7Days
+    ) async throws -> SteamWorkshopBrowsePage {
+        let normalizedAppID = appID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard UInt32(normalizedAppID) != nil, page > 0 else {
+            throw SteamWorkshopClientError.invalidIdentifier
+        }
+        var components = URLComponents(string: "https://steamcommunity.com/workshop/browse/")!
+        components.queryItems = [
+            URLQueryItem(name: "appid", value: normalizedAppID),
+            URLQueryItem(name: "searchtext", value: query),
+            URLQueryItem(name: "childpublishedfileid", value: "0"),
+            URLQueryItem(name: "l", value: "schinese"),
+            URLQueryItem(name: "browsesort", value: sort.browseSort),
+            URLQueryItem(name: "section", value: "readytouseitems"),
+            URLQueryItem(name: "p", value: String(page)),
+            URLQueryItem(name: "numperpage", value: "30")
+        ]
+        if let days = sort.days {
+            components.queryItems?.append(URLQueryItem(name: "days", value: days))
+        }
+        guard let url = components.url else {
+            throw SteamWorkshopClientError.invalidRequest
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 30
+        request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
+        request.setValue("Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
+        SteamDiagnosticLog.shared.append("Workshop browse: requesting AppID=\(normalizedAppID), page=\(page), sort=\(sort.rawValue), browseSort=\(sort.browseSort), days=\(sort.days ?? "all"), queryLength=\(query.utf8.count).")
+        let (data, response) = try await responseWithRetry(request)
+        guard let http = response as? HTTPURLResponse else {
+            throw SteamWorkshopClientError.invalidResponse
+        }
+        SteamDiagnosticLog.shared.append("Workshop browse: HTTP \(http.statusCode), responseBytes=\(data.count).")
+        guard (200..<300).contains(http.statusCode), let html = String(data: data, encoding: .utf8) else {
+            throw SteamWorkshopClientError.httpStatus(http.statusCode)
+        }
+        let result = SteamWorkshopBrowseParser.parse(html, appID: normalizedAppID, fallbackPage: page)
+        SteamDiagnosticLog.shared.append("Workshop browse: parsed items=\(result.items.count), hasNextPage=\(result.hasNextPage), sort=\(sort.rawValue), queryLength=\(query.utf8.count).")
+        for item in result.items.prefix(10) {
+            let titleMatch = !query.isEmpty && item.title.localizedStandardContains(query)
+            let descriptionMatch = !query.isEmpty && item.description.localizedStandardContains(query)
+            let tagMatch = !query.isEmpty && item.tags.contains { $0.localizedStandardContains(query) }
+            let tags = item.tags.joined(separator: " | ")
+            SteamDiagnosticLog.shared.append(
+                "Workshop result: id=\(item.publishedFileID), title=\(item.title), titleMatchesQuery=\(titleMatch), shortDescriptionMatchesQuery=\(descriptionMatch), tagMatchesQuery=\(tagMatch), tags=\(tags)."
+            )
+        }
+        return result
+    }
+
+    private func responseWithRetry(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        let retryDelays: [UInt64] = [2]
+        var attempt = 0
+        while true {
+            do {
+                return try await SteamContentDirectoryClient.boundedResponse(
+                    for: request,
+                    using: session,
+                    maximumBytes: maximumResponseBytes,
+                    tooLarge: SteamWorkshopClientError.responseTooLarge
+                )
+            } catch let error as URLError {
+                let retryable: Set<URLError.Code> = [
+                    .timedOut, .cannotFindHost, .cannotConnectToHost,
+                    .networkConnectionLost, .notConnectedToInternet, .dnsLookupFailed
+                ]
+                guard retryable.contains(error.code), attempt < retryDelays.count else {
+                    if error.code == .timedOut { throw SteamWorkshopClientError.networkTimeout }
+                    if retryable.contains(error.code) { throw SteamWorkshopClientError.networkUnavailable }
+                    throw error
+                }
+                let delay = retryDelays[attempt]
+                attempt += 1
+                SteamDiagnosticLog.shared.append("Steam request: transient network error=\(error.code.rawValue), retry=\(attempt)/\(retryDelays.count), delay=\(delay)s.")
+                try await Task.sleep(nanoseconds: delay * 1_000_000_000)
+            }
+        }
+    }
+
+    func fetchDetails(appID: String, publishedFileID: String, preferredSummary: String? = nil) async throws -> SteamWorkshopItemDetails {
         let normalizedAppID = appID.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalizedFileID = publishedFileID.trimmingCharacters(in: .whitespacesAndNewlines)
+        SteamDiagnosticLog.shared.append("Steam details API: requesting AppID=\(normalizedAppID), PublishedFileID=\(normalizedFileID).")
 
         guard UInt32(normalizedAppID) != nil, UInt64(normalizedFileID) != nil else {
             throw SteamWorkshopClientError.invalidIdentifier
@@ -52,16 +250,17 @@ struct SteamWorkshopClient {
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.httpBody = body
-        request.timeoutInterval = 25
+        request.timeoutInterval = 30
         request.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("WorkshopDownloader-iOS/0.1", forHTTPHeaderField: "User-Agent")
 
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await responseWithRetry(request)
 
         guard let httpResponse = response as? HTTPURLResponse else {
             throw SteamWorkshopClientError.invalidResponse
         }
+        SteamDiagnosticLog.shared.append("Steam details API: HTTP \(httpResponse.statusCode), responseBytes=\(data.count).")
         guard (200..<300).contains(httpResponse.statusCode) else {
             throw SteamWorkshopClientError.httpStatus(httpResponse.statusCode)
         }
@@ -106,13 +305,52 @@ struct SteamWorkshopClient {
             publishedFileID: normalizedFileID,
             title: stringValue(item["title"]) ?? "Workshop \(normalizedFileID)",
             fileName: fileName,
-            summary: stringValue(item["description"]) ?? "",
+            summary: SteamWorkshopBrowseParser.localizedDescription(
+                apiDescription: stringValue(item["description"]) ?? "",
+                browseDescription: preferredSummary,
+                localizedPageDescription: await fetchLocalizedWorkshopPageDescription(
+                    publishedFileID: normalizedFileID
+                )
+            ),
             fileURL: resolvedFileURL,
             previewURL: previewURL,
             fileSize: int64Value(item["file_size"]),
             hcontentFile: stringValue(item["hcontent_file"]),
             consumerAppID: uint32Value(item["consumer_app_id"])
         )
+    }
+
+    private func fetchLocalizedWorkshopPageDescription(publishedFileID: String) async -> String? {
+        var components = URLComponents(string: "https://steamcommunity.com/sharedfiles/filedetails/")!
+        components.queryItems = [
+            URLQueryItem(name: "id", value: publishedFileID),
+            URLQueryItem(name: "l", value: "schinese")
+        ]
+        guard let url = components.url else { return nil }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 25
+        request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
+        request.setValue("Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
+
+        do {
+            let (data, response) = try await responseWithRetry(request)
+            guard let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  let html = String(data: data, encoding: .utf8),
+                  let description = SteamWorkshopBrowseParser.localizedPageDescription(from: html),
+                  !description.isEmpty else {
+                SteamDiagnosticLog.shared.append("Workshop localized page: no usable description for PublishedFileID=\(publishedFileID).")
+                return nil
+            }
+            let containsHan = description.range(of: #"\p{Han}"#, options: .regularExpression) != nil
+            SteamDiagnosticLog.shared.append("Workshop localized page: description loaded for PublishedFileID=\(publishedFileID), characters=\(description.count), containsHan=\(containsHan).")
+            return description
+        } catch {
+            SteamDiagnosticLog.shared.append("Workshop localized page: request failed for PublishedFileID=\(publishedFileID), error=\(SteamDiagnosticLog.describe(error)).")
+            return nil
+        }
     }
 
     private func stringValue(_ value: Any?) -> String? {
@@ -146,8 +384,11 @@ enum SteamWorkshopClientError: LocalizedError {
     case invalidRequest
     case invalidResponse
     case httpStatus(Int)
+    case responseTooLarge(Int)
     case itemUnavailable(Int)
     case itemNotPublic
+    case networkTimeout
+    case networkUnavailable
 
     var errorDescription: String? {
         switch self {
@@ -159,10 +400,368 @@ enum SteamWorkshopClientError: LocalizedError {
             return "Steam 返回的数据格式不符合预期。"
         case .httpStatus(let code):
             return "Steam API 返回 HTTP 状态码：\(code)。"
+        case .responseTooLarge(let size):
+            return "Steam 创意工坊详情响应超过大小限制（至少 \(size) 字节）。"
         case .itemUnavailable(let code):
             return "Steam 未返回可用的创意工坊条目（result=\(code)）。条目可能不存在或暂时无法访问。"
         case .itemNotPublic:
             return "该条目不是已确认的公开且未封禁内容，已停止下载。"
+        case .networkTimeout:
+            return "连接 Steam 工坊超时。已进行有限重试；若仍失败，可能是当前网络无法稳定访问 Steam Community。可检查网络/VPN 后重试，或使用工坊链接/ID 查询。"
+        case .networkUnavailable:
+            return "当前网络无法连接 Steam 工坊。请检查网络连接或系统 VPN 后重试；应用不会通过第三方凭证服务中转。"
         }
     }
 }
+
+
+enum SteamWorkshopBrowseParser {
+    static func parse(_ html: String, appID: String, fallbackPage: Int) -> SteamWorkshopBrowsePage {
+        if let ssr = parseSSR(html, appID: appID, fallbackPage: fallbackPage) {
+            return ssr
+        }
+        let blockPattern = #"<div\b[^>]*class="workshopItem"[^>]*>(.*?<div class="workshopItemAuthorName ellipsis">.*?</div>.*?)</div>"#
+        let headerPattern = #"<a\b[^>]*href="[^"]*?id=(\d+)[^"]*"[^>]*class="ugc"[^>]*data-appid="(\d+)"[^>]*data-publishedfileid="\d+"[^>]*>"#
+        let blocks = matches(blockPattern, in: html)
+        let items: [SteamWorkshopBrowseItem] = uniqueInResponseOrder(blocks.compactMap { block in
+            guard let header = firstMatch(headerPattern, in: block), header.count >= 3 else { return nil }
+            let id = header[1]
+            let itemAppID = header[2]
+            guard itemAppID == appID else { return nil }
+            let title = firstCapture(#"class="workshopItemTitle ellipsis">(.*?)</div>"#, in: block).map(decodeHTML) ?? "Workshop \(id)"
+            let author = firstCapture(#"class="workshopItemAuthorName ellipsis">.*?<a\b[^>]*>(.*?)</a>"#, in: block).map(decodeHTML) ?? ""
+            let image = firstCapture(#"class="workshopItemPreviewImage[^"]*"\s+src="([^"]+)""#, in: block)
+            return SteamWorkshopBrowseItem(
+                appID: itemAppID,
+                publishedFileID: id,
+                title: title,
+                authorName: author,
+                previewURL: image.flatMap(URL.init(string:)),
+                description: "",
+                tags: []
+            )
+        })
+        let next = html.contains("&p=\(fallbackPage + 1)") && html.contains("class='pagebtn'")
+        return SteamWorkshopBrowsePage(items: items, page: fallbackPage, hasNextPage: next)
+    }
+
+    private static func parseSSR(_ html: String, appID: String, fallbackPage: Int) -> SteamWorkshopBrowsePage? {
+        let scriptPattern = #"<script\b[^>]*id="valve-ssr-data"[^>]*>(.*?)</script>"#
+        guard let raw = firstCapture(scriptPattern, in: html),
+              let data = raw.data(using: .utf8),
+              let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let context = root["renderContext"] as? [String: Any],
+              let queryData = context["queryData"] as? String,
+              let queryBytes = queryData.data(using: .utf8),
+              let queryRoot = (try? JSONSerialization.jsonObject(with: queryBytes)) as? [String: Any],
+              let queries = queryRoot["queries"] as? [Any] else {
+            return nil
+        }
+        var creatorNames: [String: String] = [:]
+        for entry in queries {
+            guard let object = entry as? [String: Any],
+                  let key = object["queryKey"] as? [Any],
+                  key.first as? String == "PlayerLinkDetails",
+                  key.count > 1,
+                  let steamID = key[1] as? String,
+                  let state = object["state"] as? [String: Any],
+                  let stateData = state["data"] as? [String: Any],
+                  let publicData = stateData["public_data"] as? [String: Any],
+                  let name = publicData["persona_name"] as? String,
+                  !name.isEmpty else { continue }
+            creatorNames[steamID] = name
+        }
+        guard let browseData = queries.compactMap({ entry -> [String: Any]? in
+            guard let object = entry as? [String: Any],
+                  let state = object["state"] as? [String: Any],
+                  let data = state["data"] as? [String: Any],
+                  data["current_page"] != nil,
+                  data["total_pages"] != nil,
+                  data["results"] is [Any] else { return nil }
+            return data
+        }).first,
+        let results = browseData["results"] as? [Any] else { return nil }
+        let currentPage = (browseData["current_page"] as? Int) ?? fallbackPage
+        let totalPages = (browseData["total_pages"] as? Int) ?? currentPage
+        let items = uniqueInResponseOrder(results.compactMap { entry -> SteamWorkshopBrowseItem? in
+            guard let item = entry as? [String: Any],
+                  let id = string(item["publishedfileid"]),
+                  UInt64(id) != nil,
+                  let itemAppID = string(item["consumer_appid"]),
+                  UInt32(itemAppID) != nil,
+                  itemAppID == appID else { return nil }
+            let creator = string(item["creator"]) ?? ""
+            let preview = string(item["preview_url"])
+            let metrics = SteamWorkshopBrowseMetrics(
+                lifetimeSubscriptions: int64Value(item["lifetime_subscriptions"]),
+                lifetimeFavorited: int64Value(item["lifetime_favorited"]),
+                views: int64Value(item["views"])
+            )
+            let hasMetrics = metrics.lifetimeSubscriptions != nil
+                || metrics.lifetimeFavorited != nil
+                || metrics.views != nil
+            return SteamWorkshopBrowseItem(
+                appID: itemAppID,
+                publishedFileID: id,
+                title: string(item["title"]) ?? "Workshop \(id)",
+                authorName: creatorNames[creator] ?? "",
+                previewURL: preview.flatMap(URL.init(string:)),
+                description: string(item["short_description"]) ?? "",
+                tags: tagNames(item["tags"]),
+                metrics: hasMetrics ? metrics : nil
+            )
+        })
+        return SteamWorkshopBrowsePage(items: items, page: currentPage, hasNextPage: currentPage < totalPages)
+    }
+
+    private static func tagNames(_ value: Any?) -> [String] {
+        guard let values = value as? [Any] else { return [] }
+        return values.compactMap { entry in
+            if let name = entry as? String {
+                return name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : name
+            }
+            guard let object = entry as? [String: Any] else { return nil }
+            for key in ["display_name", "tag", "name", "tag_name"] {
+                if let name = object[key] as? String,
+                   !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    return name
+                }
+            }
+            return nil
+        }
+    }
+
+    static func localizedDescription(
+        apiDescription: String,
+        browseDescription: String?,
+        localizedPageDescription: String? = nil
+    ) -> String {
+        let pageText = plainTextDescription(localizedPageDescription ?? "")
+        let apiText = plainTextDescription(apiDescription)
+        let browseText = plainTextDescription(browseDescription ?? "")
+        let candidates = [pageText, apiText, browseText].filter { !$0.isEmpty }
+
+        // Prefer a real Chinese description when Steam provides one. The item
+        // page can contain the full description; browse SSR usually has only
+        // short_description.
+        if let chineseText = candidates.first(where: {
+            $0.range(of: #"\p{Han}"#, options: .regularExpression) != nil
+        }) {
+            return chineseText
+        }
+
+        // If Steam has no Chinese translation, keep the fullest original text.
+        return pageText.isEmpty ? (apiText.isEmpty ? browseText : apiText) : pageText
+    }
+
+    static func localizedPageDescription(from html: String) -> String? {
+        let openingPattern = #"(?is)<div\b(?=[^>]*\bclass\s*=\s*["'][^"']*\bworkshopItemDescription\b)[^>]*>"#
+        guard let openingRegex = try? NSRegularExpression(pattern: openingPattern),
+              let opening = openingRegex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
+              let openingRange = Range(opening.range, in: html) else {
+            return nil
+        }
+
+        guard let divRegex = try? NSRegularExpression(pattern: #"(?is)</?div\b[^>]*>"#) else { return nil }
+        let searchRange = NSRange(openingRange.upperBound..<html.endIndex, in: html)
+        let tags = divRegex.matches(in: html, range: searchRange)
+        var depth = 1
+        var contentEnd: String.Index?
+        for tag in tags {
+            guard let tagRange = Range(tag.range, in: html) else { continue }
+            let token = String(html[tagRange]).lowercased()
+            if token.hasPrefix("</div") {
+                depth -= 1
+                if depth == 0 {
+                    contentEnd = tagRange.lowerBound
+                    break
+                }
+            } else {
+                depth += 1
+            }
+        }
+        guard let contentEnd else { return nil }
+        let raw = String(html[openingRange.upperBound..<contentEnd])
+        let cleaned = plainTextDescription(raw)
+        return cleaned.isEmpty ? nil : cleaned
+    }
+
+    static func plainTextDescription(_ source: String) -> String {
+        // Steam descriptions may mix BBCode, HTML, and full-width bracket variants.
+        var formatted = source
+            .replacingOccurrences(of: "［", with: "[")
+            .replacingOccurrences(of: "］", with: "]")
+
+        // Preserve the useful content of common BBCode blocks before removing
+        // formatting markers. This view is deliberately text-only: remote images
+        // and links are not loaded or made tappable from untrusted descriptions.
+        formatted = formatted.replacingOccurrences(
+            of: #"(?i)\[/?hr\]"#,
+            with: "\n────────────\n",
+            options: .regularExpression
+        )
+        formatted = formatted.replacingOccurrences(
+            of: #"(?i)\[/?h[1-6]\]"#,
+            with: "\n",
+            options: .regularExpression
+        )
+        formatted = formatted.replacingOccurrences(
+            of: #"(?i)\[/?(?:p|div|quote|list)\]"#,
+            with: "\n",
+            options: .regularExpression
+        )
+        formatted = formatted.replacingOccurrences(
+            of: #"(?i)\[\*\]"#,
+            with: "\n• ",
+            options: .regularExpression
+        )
+        formatted = formatted.replacingOccurrences(
+            of: #"(?i)\[/?(?:b|i|u|s|strike|spoiler|code)\]"#,
+            with: "",
+            options: .regularExpression
+        )
+        formatted = formatted.replacingOccurrences(
+            of: #"(?i)\[/?br\]"#,
+            with: "\n",
+            options: .regularExpression
+        )
+
+        if let urlRegex = try? NSRegularExpression(
+            pattern: #"(?is)\[url(?:=([^\]]+))?\](.*?)\[/url\]"#
+        ) {
+            let matches = urlRegex.matches(in: formatted, range: NSRange(formatted.startIndex..., in: formatted))
+            for match in matches.reversed() {
+                guard let fullRange = Range(match.range, in: formatted) else { continue }
+                let target = match.range(at: 1).location != NSNotFound
+                    ? Range(match.range(at: 1), in: formatted).map { String(formatted[$0]).trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+                    : ""
+                let label = Range(match.range(at: 2), in: formatted)
+                    .map { String(formatted[$0]).trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+                let readable: String
+                if label.isEmpty {
+                    readable = target
+                } else if target.isEmpty || label == target {
+                    readable = label
+                } else {
+                    readable = "\(label)（\(target)）"
+                }
+                formatted.replaceSubrange(fullRange, with: readable)
+            }
+        }
+
+        if let imageRegex = try? NSRegularExpression(pattern: #"(?is)\[img\](.*?)\[/img\]"#) {
+            let matches = imageRegex.matches(in: formatted, range: NSRange(formatted.startIndex..., in: formatted))
+            for match in matches.reversed() {
+                guard let fullRange = Range(match.range, in: formatted) else { continue }
+                let target = Range(match.range(at: 1), in: formatted)
+                    .map { String(formatted[$0]).trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+                formatted.replaceSubrange(fullRange, with: target.isEmpty ? "（图片）" : "图片：\(target)")
+            }
+        }
+
+        // Drop remaining BBCode markers, including unsupported or malformed tags.
+        formatted = formatted.replacingOccurrences(
+            of: #"(?i)\[/?[a-z][a-z0-9]*(?:=[^\]]*)?\]"#,
+            with: "",
+            options: .regularExpression
+        )
+        // Tolerate a commonly malformed horizontal-rule closing fragment.
+        formatted = formatted.replacingOccurrences(
+            of: #"(?i)(?:\bl/hr\]|(?<![a-z])/?hr\])"#,
+            with: "────────────",
+            options: .regularExpression
+        )
+
+        formatted = formatted.replacingOccurrences(
+            of: #"(?i)<\s*br\s*/?\s*>"#,
+            with: "\n",
+            options: .regularExpression
+        )
+        formatted = formatted.replacingOccurrences(
+            of: #"(?i)</\s*(p|div|li|h[1-6]|blockquote|tr)\s*>"#,
+            with: "\n",
+            options: .regularExpression
+        )
+        formatted = formatted.replacingOccurrences(
+            of: #"(?i)<\s*li\b[^>]*>"#,
+            with: "• ",
+            options: .regularExpression
+        )
+        let decoded = decodeHTML(formatted)
+        let lines = decoded
+            .components(separatedBy: .newlines)
+            .map { line in
+                line.replacingOccurrences(
+                    of: #"\s+"#,
+                    with: " ",
+                    options: .regularExpression
+                ).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            .filter { !$0.isEmpty }
+        return lines.joined(separator: "\n\n")
+    }
+
+    private static func uniqueInResponseOrder(_ items: [SteamWorkshopBrowseItem]) -> [SteamWorkshopBrowseItem] {
+        var seen = Set<String>()
+        return items.filter { seen.insert($0.publishedFileID).inserted }
+    }
+
+    private static func string(_ value: Any?) -> String? {
+        if let value = value as? String { return value }
+        if let value = value as? NSNumber { return value.stringValue }
+        return nil
+    }
+
+    private static func int64Value(_ value: Any?) -> Int64? {
+        guard let raw = string(value), let parsed = Int64(raw), parsed >= 0 else { return nil }
+        return parsed
+    }
+
+    private static func matches(_ pattern: String, in value: String) -> [String] {
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators, .caseInsensitive]) else { return [] }
+        let range = NSRange(value.startIndex..., in: value)
+        return regex.matches(in: value, range: range).compactMap { match in
+            guard let range = Range(match.range, in: value) else { return nil }
+            return String(value[range])
+        }
+    }
+
+    private static func firstMatch(_ pattern: String, in value: String) -> [String]? {
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators, .caseInsensitive]),
+              let match = regex.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)) else { return nil }
+        return (0..<match.numberOfRanges).map { index in
+            guard let range = Range(match.range(at: index), in: value) else { return "" }
+            return String(value[range])
+        }
+    }
+
+    private static func firstCapture(_ pattern: String, in value: String) -> String? {
+        guard let match = firstMatch(pattern, in: value), match.count > 1 else { return nil }
+        return match[1]
+    }
+
+    private static func decodeHTML(_ value: String) -> String {
+        let noTags = value.replacingOccurrences(of: #"<[^>]+>"#, with: " ", options: .regularExpression)
+        var decoded = noTags
+        for (entity, replacement) in [("&nbsp;", " "), ("&amp;", "&"), ("&quot;", "\""), ("&#39;", "'"), ("&lt;", "<"), ("&gt;", ">")] {
+            decoded = decoded.replacingOccurrences(of: entity, with: replacement)
+        }
+        if let regex = try? NSRegularExpression(pattern: #"&#(x[0-9A-Fa-f]+|\d+);"#) {
+            let matches = regex.matches(in: decoded, range: NSRange(decoded.startIndex..., in: decoded))
+            for match in matches.reversed() {
+                guard match.numberOfRanges > 1,
+                      let tokenRange = Range(match.range(at: 1), in: decoded),
+                      let fullRange = Range(match.range, in: decoded) else { continue }
+                let token = String(decoded[tokenRange])
+                let value = token.hasPrefix("x")
+                    ? Int(token.dropFirst(), radix: 16)
+                    : Int(token)
+                if let value, let scalar = UnicodeScalar(value) {
+                    decoded.replaceSubrange(fullRange, with: String(scalar))
+                }
+            }
+        }
+        return decoded.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+

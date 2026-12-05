@@ -260,8 +260,9 @@ struct DownloadHistoryStore {
         }
     }
 
-    /// Resolves a stored relative path only when its current target remains a regular file inside Documents.
-    /// Symlinks are resolved before the containment check to prevent exporting files outside the app container.
+    /// Resolves a stored path only when every component is a real directory/file beneath Documents.
+    /// lstat is used instead of resolving symlinks: even an in-container link must not redirect
+    /// history deletion or file sharing to another download's file.
     static func existingFileURL(
         for relativePath: String,
         documentsDirectory: URL,
@@ -271,14 +272,34 @@ struct DownloadHistoryStore {
 
         let root = documentsDirectory.standardizedFileURL.resolvingSymlinksInPath()
         let rootPrefix = root.path.hasSuffix("/") ? root.path : root.path + "/"
-        let candidate = root.appendingPathComponent(relativePath, isDirectory: false)
-        let resolved = candidate.standardizedFileURL.resolvingSymlinksInPath()
-        guard resolved.path.hasPrefix(rootPrefix),
-              let attributes = try? fileManager.attributesOfItem(atPath: resolved.path),
+        let components = relativePath.split(separator: "/", omittingEmptySubsequences: false)
+        guard !components.isEmpty else { return nil }
+
+        var current = root
+        for (index, component) in components.enumerated() {
+            let isLast = index == components.count - 1
+            current.appendPathComponent(String(component), isDirectory: !isLast)
+            let candidate = current.standardizedFileURL
+            guard candidate.path.hasPrefix(rootPrefix) else { return nil }
+
+            var metadata = stat()
+            let result = candidate.path.withCString { Darwin.lstat($0, &metadata) }
+            guard result == 0 else { return nil }
+
+            let itemType = metadata.st_mode & S_IFMT
+            if isLast {
+                guard itemType == S_IFREG else { return nil }
+            } else {
+                guard itemType == S_IFDIR else { return nil }
+            }
+            current = candidate
+        }
+
+        guard let attributes = try? fileManager.attributesOfItem(atPath: current.path),
               attributes[.type] as? FileAttributeType == .typeRegular else {
             return nil
         }
-        return resolved
+        return current
     }
 
     /// Removes only empty per-download folders under Documents/Downloads.

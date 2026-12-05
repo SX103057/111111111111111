@@ -20,6 +20,11 @@ private final class SupplyStationCapturedRequests {
 private final class SupplyStationMockURLProtocol: URLProtocol {
     static let lock = NSLock()
     static var responder: ((URLRequest) -> (Int, Data))?
+    static var delayedPaths: Set<String> = []
+    static var stopObservedPaths: [String] = []
+
+    private let stateLock = NSLock()
+    private var isStopped = false
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -27,6 +32,7 @@ private final class SupplyStationMockURLProtocol: URLProtocol {
     override func startLoading() {
         Self.lock.lock()
         let responder = Self.responder
+        let shouldDelay = request.url.map { Self.delayedPaths.contains($0.path) } ?? false
         Self.lock.unlock()
         guard let responder else {
             client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
@@ -43,12 +49,33 @@ private final class SupplyStationMockURLProtocol: URLProtocol {
             client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
             return
         }
+        if shouldDelay {
+            DispatchQueue.global().asyncAfter(deadline: .now() + 10) { [weak self] in
+                self?.complete(response: response, data: data)
+            }
+        } else {
+            complete(response: response, data: data)
+        }
+    }
+
+    private func complete(response: HTTPURLResponse, data: Data) {
+        stateLock.lock()
+        let stopped = isStopped
+        stateLock.unlock()
+        guard !stopped else { return }
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: data)
         client?.urlProtocolDidFinishLoading(self)
     }
 
-    override func stopLoading() {}
+    override func stopLoading() {
+        stateLock.lock()
+        isStopped = true
+        stateLock.unlock()
+        Self.lock.lock()
+        Self.stopObservedPaths.append(request.url?.path ?? "")
+        Self.lock.unlock()
+    }
 }
 
 private final class SupplyStationTestFileManager: FileManager {
@@ -131,6 +158,7 @@ enum ManifestParserSmokeTests {
         try await runAsyncSmokeTest("testSupplyStationUGCSessionRefreshesCDNToken") { try await testSupplyStationUGCSessionRefreshesCDNToken() }
         try await runAsyncSmokeTest("testSupplyStationUGCHandlerEndToEndWithMockHTTP") { try await testSupplyStationUGCHandlerEndToEndWithMockHTTP() }
         try await runAsyncSmokeTest("testSupplyStationUGCRejectsContentChangeDuringRefresh") { try await testSupplyStationUGCRejectsContentChangeDuringRefresh() }
+        try await runAsyncSmokeTest("testSupplyStationUGCHandlerCancelsInFlightChunkRequest") { try await testSupplyStationUGCHandlerCancelsInFlightChunkRequest() }
         try await runAsyncSmokeTest("testSupplyStationUGCHandlerCleansUpFailedChunkTransfer") { try await testSupplyStationUGCHandlerCleansUpFailedChunkTransfer() }
         try runSmokeTest("testSupplyStationAutomaticTaskMode") { try testSupplyStationAutomaticTaskMode() }
         try await runAsyncSmokeTest("testSupplyStationHandlerRejectsInvalidTasksBeforeNetwork") { try await testSupplyStationHandlerRejectsInvalidTasksBeforeNetwork() }
@@ -143,7 +171,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testManifestZIPRejectsCorruptCRC") { try testManifestZIPRejectsCorruptCRC() }
         try runSmokeTest("testManifestZIPRejectsMultipleEntries") { try testManifestZIPRejectsMultipleEntries() }
 
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, diagnostic redaction and ZIP: 61 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, in-flight cancellation, diagnostic redaction and ZIP: 62 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -4571,6 +4599,127 @@ enum ManifestParserSmokeTests {
         precondition(remainingEntries.isEmpty, "content-version mismatch left a partial output directory")
         let historyEntries = try historyStore.load()
         precondition(historyEntries.isEmpty, "content-version mismatch must not create success history")
+    }
+
+    @MainActor
+    private static func testSupplyStationUGCHandlerCancelsInFlightChunkRequest() async throws {
+        let fileManager = FileManager.default
+        let root = fileManager.temporaryDirectory
+            .appendingPathComponent("SupplyStation-UGC-Cancel-\\(UUID().uuidString)", isDirectory: true)
+        let documents = root.appendingPathComponent("Documents", isDirectory: true)
+        let support = root.appendingPathComponent("ApplicationSupport", isDirectory: true)
+        defer { try? fileManager.removeItem(at: root) }
+
+        let payload = Data("hello".utf8)
+        let manifestFixture = makeSyntheticSupplyStationManifest(content: payload)
+        let descriptor = makeSyntheticSupplyStationUGCDescriptor(
+            endpointQuery: "ticket=authorized&expiration_time=4102444800",
+            fileSize: payload.count
+        )
+        let chunkPath = "/depot/456/chunk/\\(manifestFixture.chunkIDHex)"
+        let capturedRequests = SupplyStationCapturedRequests()
+
+        SupplyStationMockURLProtocol.lock.lock()
+        SupplyStationMockURLProtocol.delayedPaths = [chunkPath]
+        SupplyStationMockURLProtocol.stopObservedPaths = []
+        SupplyStationMockURLProtocol.responder = { request in
+            capturedRequests.append(request)
+            guard let url = request.url else { return (400, Data()) }
+            if url.path == "/api/downloads/browser/descriptor" {
+                return (200, descriptor)
+            }
+            if url.host == "cdn.example.invalid",
+               url.path == "/depot/456/manifest/123/5/789" {
+                return (200, manifestFixture.archive)
+            }
+            if url.host == "cdn.example.invalid", url.path == chunkPath {
+                return (200, payload)
+            }
+            return (404, Data())
+        }
+        SupplyStationMockURLProtocol.lock.unlock()
+        defer {
+            SupplyStationMockURLProtocol.lock.lock()
+            SupplyStationMockURLProtocol.responder = nil
+            SupplyStationMockURLProtocol.delayedPaths = []
+            SupplyStationMockURLProtocol.stopObservedPaths = []
+            SupplyStationMockURLProtocol.lock.unlock()
+        }
+
+        let apiConfiguration = URLSessionConfiguration.ephemeral
+        apiConfiguration.protocolClasses = [SupplyStationMockURLProtocol.self]
+        let apiSession = URLSession(configuration: apiConfiguration)
+        defer { apiSession.invalidateAndCancel() }
+        let cdnConfiguration = URLSessionConfiguration.ephemeral
+        cdnConfiguration.protocolClasses = [SupplyStationMockURLProtocol.self]
+
+        let testFileManager = SupplyStationTestFileManager(documentsURL: documents)
+        let historyStore = DownloadHistoryStore(
+            fileManager: fileManager,
+            directoryURL: support,
+            maximumEntries: 10
+        )
+        let handler = SupplyStationDownloadTaskHandler(
+            apiClient: SupplyStationAPIClient(session: apiSession),
+            historyStore: historyStore,
+            fileManager: testFileManager,
+            cdnSessionConfiguration: cdnConfiguration
+        )
+        let record = DownloadTaskRecord(
+            id: UUID(),
+            queueOrder: 1,
+            source: .supplyStation,
+            sourceItemID: "1234567890",
+            title: "Synthetic Cancelled UGC Mod",
+            appID: "2868840",
+            publishedFileID: "1234567890",
+            method: .other,
+            createdAt: Date(),
+            updatedAt: Date(),
+            status: .queued,
+            attempt: 1,
+            errorMessage: nil
+        )
+
+        let task = Task {
+            try await handler.execute(record) { _ in }
+        }
+
+        var chunkRequestObserved = false
+        for _ in 0..<300 {
+            if capturedRequests.snapshot().contains(where: {
+                $0.url?.host == "cdn.example.invalid" && $0.url?.path == chunkPath
+            }) {
+                chunkRequestObserved = true
+                break
+            }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        precondition(chunkRequestObserved, "the chunk request never entered the delayed in-flight state")
+        task.cancel()
+
+        do {
+            _ = try await task.value
+            preconditionFailure("cancelled UGC handler unexpectedly completed")
+        } catch {
+            precondition(task.isCancelled, "UGC handler failed without task cancellation")
+        }
+
+        var stopObserved = false
+        for _ in 0..<100 {
+            SupplyStationMockURLProtocol.lock.lock()
+            stopObserved = SupplyStationMockURLProtocol.stopObservedPaths.contains(chunkPath)
+            SupplyStationMockURLProtocol.lock.unlock()
+            if stopObserved { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        precondition(stopObserved, "task cancellation did not stop the in-flight CDN URLProtocol request")
+
+        let downloadsDirectory = documents.appendingPathComponent("Downloads", isDirectory: true)
+        let remainingEntries = (try? fileManager.contentsOfDirectory(atPath: downloadsDirectory.path)) ?? []
+        precondition(remainingEntries.isEmpty, "cancelled UGC transfer left a partial output directory")
+        let historyEntries = try historyStore.load()
+        precondition(historyEntries.isEmpty, "cancelled UGC transfer must not create success history")
     }
 
     @MainActor

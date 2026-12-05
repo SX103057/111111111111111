@@ -187,17 +187,23 @@ enum SteamDepotChunkProcessor {
         maximumOutputBytes: Int = 64 * 1024 * 1024
     ) throws -> SteamDepotChunkPayload {
         guard depotKey.count == kCCKeySizeAES256,
-              encryptedChunk.count >= 32,
-              (encryptedChunk.count - kCCBlockSizeAES128).isMultiple(of: kCCBlockSizeAES128),
               maximumOutputBytes > 0,
               expectedUncompressedLength > 0,
               UInt64(expectedUncompressedLength) <= UInt64(maximumOutputBytes) else {
-            throw SteamDepotManifestError.invalidChunk("invalid AES chunk/key size or output limit")
+            throw SteamDepotManifestError.invalidChunk("invalid depot key or chunk output limit")
         }
 
+        // Raw and containerized chunks are already in their transport encoding. Detect them
+        // before enforcing AES framing so short final raw chunks remain valid even when the
+        // manifest also supplies a depot key.
         let detectedBeforeDecrypt = detectEncoding(encryptedChunk, expectedLength: expectedUncompressedLength)
         if detectedBeforeDecrypt != .unknown {
             return SteamDepotChunkPayload(data: encryptedChunk, encoding: detectedBeforeDecrypt)
+        }
+
+        guard encryptedChunk.count >= 32,
+              (encryptedChunk.count - kCCBlockSizeAES128).isMultiple(of: kCCBlockSizeAES128) else {
+            throw SteamDepotManifestError.invalidChunk("encrypted AES chunk has invalid block framing")
         }
 
         let clear = try decryptAES256CBCWithEncryptedIV(

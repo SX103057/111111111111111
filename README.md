@@ -47,7 +47,8 @@
 - UGC 路径支持 manifest/chunk 获取、CDN token 刷新、文件组装与完整性校验；DIRECT 路径使用受限 HTTPS 下载。
 - 下载任务使用独立来源标识和历史记录，不与 Steam Community 来源静默互换。
 - 在线已验证：STS2 目录、条目详情和 UGC 下载描述符可访问；本轮描述符匹配所选条目，提供文件大小、manifest/depot 数据及 8 个校验后的端点。
-- **尚未完成真实补给站 CDN 文件的端到端下载验证。** UGC / DIRECT 传输完整流程目前通过本地模拟 HTTP 测试验证，在线描述符成功不能当作真实文件下载成功。
+- 已添加手动在线 UGC 传输探针：需要在 GitHub Actions 手动运行时填写获准测试的 PublishedFileID；仅 UGC 模式执行，manifest/单 chunk 上限 8 MiB、总解码和输出上限 32 MiB，下载文件只写入 runner 临时目录并在结束后清理，不上传文件内容。该探针尚未针对具体用户选择的条目运行。
+- **真实补给站 CDN 文件的端到端下载仍未验证。** UGC / DIRECT 传输完整流程目前仍由本地模拟 HTTP 测试覆盖；在线描述符成功不能当作真实文件下载成功。
 
 ### 猫站
 

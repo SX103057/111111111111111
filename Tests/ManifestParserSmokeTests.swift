@@ -111,6 +111,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testSupplyStationDownloadSessionPaths") { try testSupplyStationDownloadSessionPaths() }
         try runSmokeTest("testSupplyStationDescriptorRefreshIdentity") { try testSupplyStationDescriptorRefreshIdentity() }
         try runSmokeTest("testSupplyStationTokenCacheExpiry") { try testSupplyStationTokenCacheExpiry() }
+        try await runAsyncSmokeTest("testSupplyStationUGCSessionRefreshesCDNToken") { try await testSupplyStationUGCSessionRefreshesCDNToken() }
         try runSmokeTest("testSupplyStationAutomaticTaskMode") { try testSupplyStationAutomaticTaskMode() }
         try await runAsyncSmokeTest("testSupplyStationHandlerRejectsInvalidTasksBeforeNetwork") { try await testSupplyStationHandlerRejectsInvalidTasksBeforeNetwork() }
         try await runAsyncSmokeTest("testSupplyStationDirectHandlerEndToEndWithMockHTTP") { try await testSupplyStationDirectHandlerEndToEndWithMockHTTP() }
@@ -122,7 +123,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testManifestZIPRejectsCorruptCRC") { try testManifestZIPRejectsCorruptCRC() }
         try runSmokeTest("testManifestZIPRejectsMultipleEntries") { try testManifestZIPRejectsMultipleEntries() }
 
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, Supply Station catalog, diagnostic redaction and ZIP: 57 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, Supply Station catalog, UGC CDN token refresh, diagnostic redaction and ZIP: 58 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -4088,6 +4089,162 @@ enum ManifestParserSmokeTests {
         )
     }
 
+
+    private static func testSupplyStationUGCSessionRefreshesCDNToken() async throws {
+        let manifestBytes = Data("synthetic-manifest-payload".utf8)
+        let chunkBytes = Data("synthetic-chunk-payload".utf8)
+        let requestLock = NSLock()
+        var capturedRequests: [URLRequest] = []
+
+        SupplyStationMockURLProtocol.lock.lock()
+        SupplyStationMockURLProtocol.responder = { request in
+            requestLock.lock()
+            capturedRequests.append(request)
+            requestLock.unlock()
+
+            guard let url = request.url else {
+                return (400, Data())
+            }
+            let queryItems = URLComponents(
+                url: url,
+                resolvingAgainstBaseURL: false
+            )?.queryItems ?? []
+            let ticket = queryItems.first(where: { $0.name == "ticket" })?.value
+
+            if url.host == "workshop.apricityx.top",
+               url.path == "/api/downloads/browser/cdn/token" {
+                let host = queryItems.first(where: { $0.name == "host" })?.value
+                let refresh = queryItems.first(where: { $0.name == "refresh" })?.value
+                guard host == "cdn.example.invalid", refresh == "true" else {
+                    return (400, Data())
+                }
+                return (
+                    200,
+                    Data(
+                        #"{"origin":"https://cdn.example.invalid","query":"ticket=fresh&expiration_time=4102444800"}"#.utf8
+                    )
+                )
+            }
+
+            guard url.host == "cdn.example.invalid", url.scheme == "https" else {
+                return (404, Data())
+            }
+            if url.path == "/depot/456/manifest/123/5/789" {
+                return ticket == "fresh" ? (200, manifestBytes) : (403, Data("denied".utf8))
+            }
+            if url.path == "/depot/456/chunk/ABCDEF0123456789ABCDEF0123456789ABCDEF01" {
+                return ticket == "fresh" ? (200, chunkBytes) : (403, Data("denied".utf8))
+            }
+            return (404, Data())
+        }
+        SupplyStationMockURLProtocol.lock.unlock()
+        defer {
+            SupplyStationMockURLProtocol.lock.lock()
+            SupplyStationMockURLProtocol.responder = nil
+            SupplyStationMockURLProtocol.lock.unlock()
+        }
+
+        let descriptorJSON = #"""
+        {
+          "mode": "UGC",
+          "appId": 2868840,
+          "publishedFileId": "1234567890",
+          "title": "Synthetic UGC fixture",
+          "fileName": "fixture.zip",
+          "fileSizeBytes": 25,
+          "contentVersion": "fixture-v1",
+          "manifestId": "123",
+          "depotId": 456,
+          "requestCode": "789",
+          "endpoints": [
+            {
+              "origin": "https://cdn.example.invalid",
+              "query": "ticket=expired&expiration_time=1"
+            }
+          ],
+          "depotKeyBase64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+          "expiresAt": "2100-01-01T00:00:00Z"
+        }
+        """#
+        let descriptor = try JSONDecoder().decode(
+            SupplyStationDescriptor.self,
+            from: Data(descriptorJSON.utf8)
+        )
+        let validated = try descriptor.validated(
+            for: 2868840,
+            publishedFileID: "1234567890"
+        )
+
+        let apiConfiguration = URLSessionConfiguration.ephemeral
+        apiConfiguration.protocolClasses = [SupplyStationMockURLProtocol.self]
+        let apiSession = URLSession(configuration: apiConfiguration)
+        let cdnConfiguration = URLSessionConfiguration.ephemeral
+        cdnConfiguration.protocolClasses = [SupplyStationMockURLProtocol.self]
+        let apiClient = SupplyStationAPIClient(session: apiSession)
+        let selection = SupplyStationDownloadSelection(
+            appID: 2868840,
+            publishedFileID: "1234567890",
+            gameBranch: nil,
+            selectedManifestID: 123
+        )
+        let session = try SupplyStationDownloadSession(
+            descriptor: validated,
+            selection: selection,
+            apiClient: apiClient,
+            cdnSessionConfiguration: cdnConfiguration
+        )
+
+        let manifest = try await session.fetchManifest()
+        let chunk = try await session.fetchChunk(
+            chunkIDHex: "abcdef0123456789abcdef0123456789abcdef01"
+        )
+        precondition(manifest == manifestBytes, "manifest response was not returned after CDN token refresh")
+        precondition(chunk == chunkBytes, "chunk response did not reuse the refreshed CDN token")
+
+        requestLock.lock()
+        let requests = capturedRequests
+        requestLock.unlock()
+        let tokenRequests = requests.filter {
+            $0.url?.host == "workshop.apricityx.top"
+                && $0.url?.path == "/api/downloads/browser/cdn/token"
+        }
+        let cdnRequests = requests.filter { $0.url?.host == "cdn.example.invalid" }
+        let manifestRequests = cdnRequests.filter {
+            $0.url?.path == "/depot/456/manifest/123/5/789"
+        }
+        let chunkRequests = cdnRequests.filter {
+            $0.url?.path == "/depot/456/chunk/ABCDEF0123456789ABCDEF0123456789ABCDEF01"
+        }
+        precondition(tokenRequests.count == 1, "a rejected CDN query should trigger exactly one token refresh")
+        precondition(manifestRequests.count == 2, "manifest should retry once with the refreshed CDN token")
+        precondition(chunkRequests.count == 1, "the refreshed token should be reused for the chunk")
+        precondition(
+            URLComponents(url: manifestRequests[0].url!, resolvingAgainstBaseURL: false)?
+                .queryItems?.first(where: { $0.name == "ticket" })?.value == "expired"
+        )
+        precondition(
+            URLComponents(url: manifestRequests[1].url!, resolvingAgainstBaseURL: false)?
+                .queryItems?.first(where: { $0.name == "ticket" })?.value == "fresh"
+        )
+        precondition(
+            URLComponents(url: chunkRequests[0].url!, resolvingAgainstBaseURL: false)?
+                .queryItems?.first(where: { $0.name == "ticket" })?.value == "fresh"
+        )
+        precondition(
+            tokenRequests[0].url.flatMap {
+                URLComponents(url: $0, resolvingAgainstBaseURL: false)
+            }?.queryItems?.contains(where: { $0.name == "refresh" && $0.value == "true" }) == true
+        )
+        precondition(
+            requests.allSatisfy {
+                $0.value(forHTTPHeaderField: "Authorization") == nil
+                    && $0.value(forHTTPHeaderField: "Cookie") == nil
+            },
+            "anonymous Supply Station UGC requests must not attach Steam authorization headers"
+        )
+        precondition(cdnRequests.allSatisfy { $0.url?.scheme == "https" })
+        apiSession.invalidateAndCancel()
+    }
 
     @MainActor
     private static func testSupplyStationHandlerRejectsInvalidTasksBeforeNetwork() async throws {

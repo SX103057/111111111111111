@@ -2047,6 +2047,16 @@ enum ManifestParserSmokeTests {
         precondition(decoded.encoding == .raw)
         precondition(decoded.data == raw)
 
+        let decodedWithDepotKey = try SteamDepotChunkProcessor.decode(
+            raw,
+            depotKey: Data(repeating: 0, count: 32),
+            chunk: chunk
+        )
+        precondition(
+            decodedWithDepotKey.encoding == .raw && decodedWithDepotKey.data == raw,
+            "short raw chunks must be recognized before AES block framing when a depot key exists"
+        )
+
         let encryptedLikeBytes = Data(repeating: 0xA5, count: 32)
         do {
             _ = try SteamDepotChunkProcessor.decode(encryptedLikeBytes, depotKey: nil, chunk: chunk)

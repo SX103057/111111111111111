@@ -426,24 +426,30 @@ struct DownloadHistoryStore {
         documentsDirectory: URL,
         fileManager: FileManager
     ) throws -> (String, Int64) {
-        let root = documentsDirectory.standardizedFileURL.resolvingSymlinksInPath()
-        let file = fileURL.standardizedFileURL.resolvingSymlinksInPath()
+        // Keep the caller's lexical path; resolving it first could record a symlink target.
+        let root = documentsDirectory.standardizedFileURL
+        let file = fileURL.standardizedFileURL
         let rootPrefix = root.path.hasSuffix("/") ? root.path : root.path + "/"
 
         guard file.path.hasPrefix(rootPrefix) else {
             throw DownloadHistoryStoreError.fileOutsideDocuments
         }
 
-        guard let attributes = try? fileManager.attributesOfItem(atPath: file.path),
-              attributes[.type] as? FileAttributeType == .typeRegular,
-              let size = attributes[.size] as? NSNumber,
-              size.int64Value >= 0 else {
-            throw DownloadHistoryStoreError.fileMissing
-        }
-
         let relative = String(file.path.dropFirst(rootPrefix.count))
         guard isSafeRelativePath(relative) else {
             throw DownloadHistoryStoreError.invalidRecord
+        }
+
+        // Reject symlinks in the file or any parent directory before recording it.
+        guard let resolved = existingFileURL(
+            for: relative,
+            documentsDirectory: documentsDirectory,
+            fileManager: fileManager
+        ), let attributes = try? fileManager.attributesOfItem(atPath: resolved.path),
+           attributes[.type] as? FileAttributeType == .typeRegular,
+           let size = attributes[.size] as? NSNumber,
+           size.int64Value >= 0 else {
+            throw DownloadHistoryStoreError.fileMissing
         }
         return (relative, size.int64Value)
     }

@@ -9,6 +9,12 @@ on:
       - "THIRD_PARTY_NOTICES.md"
       - "docs/**"
   workflow_dispatch:
+    inputs:
+      supply_station_published_file_id:
+        description: "PublishedFileID for the bounded live UGC transfer probe (32 MiB maximum output); defaults to a public catalog sample and can be replaced."
+        required: false
+        type: string
+        default: "3847749746"
 
 concurrency:
   group: ios-build-${{ github.ref }}

@@ -9,17 +9,20 @@ struct SupplyStationDownloadTaskHandler: DownloadTaskSourceHandler {
     private let downloadManager: DownloadManager
     private let historyStore: DownloadHistoryStore
     private let fileManager: FileManager
+    private let cdnSessionConfiguration: URLSessionConfiguration?
 
     init(
         apiClient: SupplyStationAPIClient = SupplyStationAPIClient(),
         downloadManager: DownloadManager = DownloadManager(),
         historyStore: DownloadHistoryStore = DownloadHistoryStore(),
-        fileManager: FileManager = .default
+        fileManager: FileManager = .default,
+        cdnSessionConfiguration: URLSessionConfiguration? = nil
     ) {
         self.apiClient = apiClient
         self.downloadManager = downloadManager
         self.historyStore = historyStore
         self.fileManager = fileManager
+        self.cdnSessionConfiguration = cdnSessionConfiguration
     }
 
     func execute(
@@ -94,7 +97,8 @@ struct SupplyStationDownloadTaskHandler: DownloadTaskSourceHandler {
             let session = try SupplyStationDownloadSession(
                 descriptor: descriptor,
                 selection: selection,
-                apiClient: apiClient
+                apiClient: apiClient,
+                cdnSessionConfiguration: cdnSessionConfiguration
             )
             let resourceSource = try await session.makeResourceSource()
             try Task.checkCancellation()

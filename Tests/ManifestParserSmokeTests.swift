@@ -4370,7 +4370,8 @@ enum ManifestParserSmokeTests {
         precondition(result.fileURLs.count == 1, "UGC manifest did not produce exactly one file")
         let savedURL = result.fileURLs[0]
         precondition(savedURL.lastPathComponent == "hello.txt", "manifest filename was not preserved")
-        precondition(try Data(contentsOf: savedURL) == payload, "assembled file differs from the downloaded chunk")
+        let savedPayload = try Data(contentsOf: savedURL)
+        precondition(savedPayload == payload, "assembled file differs from the downloaded chunk")
         precondition(savedURL.path.contains("/Documents/Downloads/"), "UGC file escaped Documents/Downloads")
         precondition(
             phases.contains(.resolvingItemDetails)
@@ -4514,7 +4515,8 @@ enum ManifestParserSmokeTests {
         let downloadsDirectory = documents.appendingPathComponent("Downloads", isDirectory: true)
         let remainingEntries = (try? fileManager.contentsOfDirectory(atPath: downloadsDirectory.path)) ?? []
         precondition(remainingEntries.isEmpty, "failed UGC transfer left a partial output directory")
-        precondition(try historyStore.load().isEmpty, "failed UGC transfer must not create a success history entry")
+        let failedHistoryEntries = try historyStore.load()
+        precondition(failedHistoryEntries.isEmpty, "failed UGC transfer must not create a success history entry")
     }
 
     @MainActor

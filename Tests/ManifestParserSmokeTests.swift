@@ -846,8 +846,9 @@ enum ManifestParserSmokeTests {
         } catch DownloadHistoryStoreError.fileMissing {
             // Expected: history must not follow symlinks while recording file ownership.
         }
+        let historyAfterRejectedSymlink = try store.load()
         precondition(
-            try !store.load().contains(where: { $0.sourceItemID == "symlink-record-case" }),
+            !historyAfterRejectedSymlink.contains(where: { $0.sourceItemID == "symlink-record-case" }),
             "rejected symlink unexpectedly created a download history entry"
         )
 

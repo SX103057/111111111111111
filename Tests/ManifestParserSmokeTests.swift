@@ -3746,6 +3746,28 @@ enum ManifestParserSmokeTests {
         precondition(validatedUGC.endpoints.first?.origin == "https://cdn.example.invalid")
         precondition(validatedUGC.endpoints.first?.query == "", "null descriptor CDN query was not normalized to empty")
 
+        let insecureEndpointJSON = String(data: validUGCJSON, encoding: .utf8)!
+            .replacingOccurrences(
+                of: "https://cdn.example.invalid",
+                with: "http://cdn.example.invalid"
+            )
+        let insecureEndpointDescriptor = try decoder.decode(
+            SupplyStationDescriptor.self,
+            from: Data(insecureEndpointJSON.utf8)
+        )
+        do {
+            _ = try insecureEndpointDescriptor.validated(
+                for: 2868840,
+                publishedFileID: "1234567890",
+                now: now
+            )
+            preconditionFailure("insecure descriptor endpoint was accepted")
+        } catch let error as SupplyStationDescriptorError {
+            guard case .invalidEndpointDetails(index: 0, reason: "origin_scheme_not_https") = error else {
+                preconditionFailure("descriptor endpoint failure did not report the safe HTTPS validation reason")
+            }
+        }
+
 
         let direct = try decoder.decode(SupplyStationDescriptor.self, from: validDIRECTJSON)
         let validatedDIRECT = try direct.validated(

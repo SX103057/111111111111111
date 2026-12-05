@@ -9,6 +9,12 @@ on:
       - "THIRD_PARTY_NOTICES.md"
       - "docs/**"
   workflow_dispatch:
+    inputs:
+      supply_station_published_file_id:
+        description: "Optional PublishedFileID you are authorized to download-test from Spire Supply Station (32 MiB maximum output)."
+        required: false
+        type: string
+        default: ""
 
 concurrency:
   group: ios-build-${{ github.ref }}
@@ -149,6 +155,15 @@ jobs:
         timeout-minutes: 2
         run: |
           "$RUNNER_TEMP/manifest-parser-tests" --live-supply-station-descriptor-probe
+
+      - name: Probe selected Spire Supply Station UGC file transfer (manual opt-in)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.supply_station_published_file_id != '' }}
+        continue-on-error: true
+        timeout-minutes: 4
+        env:
+          PUBLISHED_FILE_ID: ${{ inputs.supply_station_published_file_id }}
+        run: |
+          "$RUNNER_TEMP/manifest-parser-tests" --live-supply-station-ugc-download-probe "$PUBLISHED_FILE_ID"
 
       - name: Package unsigned IPA
         run: |

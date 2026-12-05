@@ -4605,7 +4605,7 @@ enum ManifestParserSmokeTests {
     private static func testSupplyStationUGCHandlerCancelsInFlightChunkRequest() async throws {
         let fileManager = FileManager.default
         let root = fileManager.temporaryDirectory
-            .appendingPathComponent("SupplyStation-UGC-Cancel-\\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("SupplyStation-UGC-Cancel-\(UUID().uuidString)", isDirectory: true)
         let documents = root.appendingPathComponent("Documents", isDirectory: true)
         let support = root.appendingPathComponent("ApplicationSupport", isDirectory: true)
         defer { try? fileManager.removeItem(at: root) }
@@ -4616,7 +4616,7 @@ enum ManifestParserSmokeTests {
             endpointQuery: "ticket=authorized&expiration_time=4102444800",
             fileSize: payload.count
         )
-        let chunkPath = "/depot/456/chunk/\\(manifestFixture.chunkIDHex)"
+        let chunkPath = "/depot/456/chunk/\(manifestFixture.chunkIDHex)"
         let capturedRequests = SupplyStationCapturedRequests()
 
         SupplyStationMockURLProtocol.lock.lock()

@@ -833,6 +833,24 @@ enum ManifestParserSmokeTests {
             "history resolver followed an in-container symlink to another download"
         )
 
+        do {
+            _ = try store.record(
+                source: .supplyStation,
+                sourceItemID: "symlink-record-case",
+                title: "Reject symlink when recording",
+                method: .other,
+                fileURLs: [internalLink],
+                documentsDirectory: documents
+            )
+            preconditionFailure("history recorded an in-container symlink target as a new download")
+        } catch DownloadHistoryStoreError.fileMissing {
+            // Expected: history must not follow symlinks while recording file ownership.
+        }
+        precondition(
+            try !store.load().contains(where: { $0.sourceItemID == "symlink-record-case" }),
+            "rejected symlink unexpectedly created a download history entry"
+        )
+
         let symlinkCaseDirectory = downloadsDirectory.appendingPathComponent("SymlinkCase", isDirectory: true)
         try fileManager.createDirectory(at: symlinkCaseDirectory, withIntermediateDirectories: true)
         let replaceableFile = symlinkCaseDirectory.appendingPathComponent("owned.bin")

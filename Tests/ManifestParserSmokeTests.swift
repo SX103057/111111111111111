@@ -194,6 +194,9 @@ enum ManifestParserSmokeTests {
         if CommandLine.arguments.contains("--live-supply-station-descriptor-probe") {
             await runLiveSupplyStationDescriptorProbe()
         }
+        if let publishedFileID = argumentValue(after: "--live-supply-station-ugc-download-probe") {
+            await runLiveSupplyStationUGCDownloadProbe(publishedFileID: publishedFileID)
+        }
         if let value = argumentValue(after: "--bounded-response-probe"),
            let url = URL(string: value) {
             try await runBoundedResponseProbe(url)
@@ -5361,6 +5364,118 @@ enum ManifestParserSmokeTests {
             }
         } catch {
             print("LIVE SUPPLY STATION descriptor probe catalog lookup failed: \(error.localizedDescription)")
+        }
+    }
+
+
+    /// Performs a real, explicitly selected Spire Supply Station UGC transfer.
+    /// The probe never uploads downloaded mod contents and always removes its temporary output.
+    private static func runLiveSupplyStationUGCDownloadProbe(publishedFileID: String) async {
+        let appID: UInt32 = 2868840
+        let maximumOutputBytes: UInt64 = 32 * 1024 * 1024
+        let maximumChunkBytes = 8 * 1024 * 1024
+
+        guard SupplyStationDescriptor.isPositiveDecimal(publishedFileID) else {
+            print("LIVE SUPPLY STATION UGC transfer skipped: PublishedFileID must be a positive decimal integer.")
+            return
+        }
+
+        let fileManager = FileManager.default
+        let outputDirectory = fileManager.temporaryDirectory
+            .appendingPathComponent("SupplyStationLiveProbe-\\(UUID().uuidString)", isDirectory: true)
+        var outputDirectoryCreated = false
+        defer {
+            if outputDirectoryCreated {
+                try? fileManager.removeItem(at: outputDirectory)
+            }
+        }
+
+        do {
+            print("LIVE SUPPLY STATION UGC transfer: requesting descriptor for appID=\\(appID), publishedFileID=\\(publishedFileID).")
+            let apiClient = SupplyStationAPIClient()
+            let descriptor = try await apiClient.fetchDescriptor(
+                appID: appID,
+                publishedFileID: publishedFileID
+            )
+            guard descriptor.mode == .ugc,
+                  let depotID = descriptor.depotID,
+                  let manifestID = descriptor.manifestID,
+                  descriptor.depotKey?.count == 32 else {
+                print("LIVE SUPPLY STATION UGC transfer skipped: selected item did not return a complete UGC descriptor.")
+                return
+            }
+
+            if let advertisedSize = descriptor.source.fileSizeBytes,
+               advertisedSize > Int64(maximumOutputBytes) {
+                print("LIVE SUPPLY STATION UGC transfer skipped: advertised size exceeds the 32 MiB probe limit (bytes=\\(advertisedSize)).")
+                return
+            }
+
+            let selection = SupplyStationDownloadSelection(
+                appID: appID,
+                publishedFileID: publishedFileID,
+                gameBranch: nil,
+                selectedManifestID: manifestID
+            )
+            let session = try SupplyStationDownloadSession(
+                descriptor: descriptor,
+                selection: selection,
+                apiClient: apiClient,
+                maximumManifestBytes: maximumChunkBytes,
+                maximumChunkBytes: maximumChunkBytes
+            )
+            let resourceSource = try await session.makeResourceSource()
+
+            try fileManager.createDirectory(
+                at: outputDirectory,
+                withIntermediateDirectories: false
+            )
+            outputDirectoryCreated = true
+
+            let savedURLs = try await SteamContentDirectoryClient().downloadAndSaveDepot(
+                appID: appID,
+                depotID: depotID,
+                manifestID: manifestID,
+                to: outputDirectory,
+                resourceSource: resourceSource,
+                maximumTotalDecodedBytes: maximumOutputBytes,
+                maximumTotalOutputBytes: maximumOutputBytes,
+                maximumChunkBytes: maximumChunkBytes
+            )
+
+            guard !savedURLs.isEmpty else {
+                throw SteamContentDirectoryError.invalidResponse
+            }
+
+            let rootPrefix = outputDirectory.standardizedFileURL.path + "/"
+            var totalBytes: UInt64 = 0
+            for fileURL in savedURLs {
+                let normalized = fileURL.standardizedFileURL
+                guard normalized.path.hasPrefix(rootPrefix) else {
+                    throw SteamContentDirectoryError.invalidResponse
+                }
+                var metadata = stat()
+                let statResult = normalized.path.withCString { Darwin.lstat($0, &metadata) }
+                guard statResult == 0,
+                      (metadata.st_mode & S_IFMT) == S_IFREG,
+                      let attributes = try? fileManager.attributesOfItem(atPath: normalized.path),
+                      let size = attributes[.size] as? NSNumber,
+                      size.int64Value >= 0 else {
+                    throw SteamContentDirectoryError.invalidResponse
+                }
+                let (nextTotal, overflow) = totalBytes.addingReportingOverflow(size.uint64Value)
+                guard !overflow, nextTotal <= maximumOutputBytes else {
+                    throw SteamDepotManifestError.sectionTooLarge(Int(maximumOutputBytes))
+                }
+                totalBytes = nextTotal
+            }
+
+            print(
+                "LIVE SUPPLY STATION UGC TRANSFER SUCCESS: appID=\\(appID), publishedFileID=\\(publishedFileID), depotID=\\(depotID), manifestID=\\(manifestID), files=\\(savedURLs.count), totalOutputBytes=\\(totalBytes), perFileSHA1Verified=true, temporaryOutputWillBeRemoved=true."
+            )
+        } catch {
+            // Do not log URLs, query strings, request codes, CDN tokens, or descriptor secrets.
+            print("LIVE SUPPLY STATION UGC TRANSFER FAILED: appID=\\(appID), publishedFileID=\\(publishedFileID), errorType=\\(String(reflecting: type(of: error))), sensitiveDetailsWithheld=true.")
         }
     }
 

@@ -1,5 +1,22 @@
 import Foundation
 
+private final class SupplyStationCapturedRequests {
+    private let lock = NSLock()
+    private var storage: [URLRequest] = []
+
+    func append(_ request: URLRequest) {
+        lock.lock()
+        storage.append(request)
+        lock.unlock()
+    }
+
+    func snapshot() -> [URLRequest] {
+        lock.lock()
+        defer { lock.unlock() }
+        return storage
+    }
+}
+
 private final class SupplyStationMockURLProtocol: URLProtocol {
     static let lock = NSLock()
     static var responder: ((URLRequest) -> (Int, Data))?
@@ -112,6 +129,8 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testSupplyStationDescriptorRefreshIdentity") { try testSupplyStationDescriptorRefreshIdentity() }
         try runSmokeTest("testSupplyStationTokenCacheExpiry") { try testSupplyStationTokenCacheExpiry() }
         try await runAsyncSmokeTest("testSupplyStationUGCSessionRefreshesCDNToken") { try await testSupplyStationUGCSessionRefreshesCDNToken() }
+        try await runAsyncSmokeTest("testSupplyStationUGCHandlerEndToEndWithMockHTTP") { try await testSupplyStationUGCHandlerEndToEndWithMockHTTP() }
+        try await runAsyncSmokeTest("testSupplyStationUGCHandlerCleansUpFailedChunkTransfer") { try await testSupplyStationUGCHandlerCleansUpFailedChunkTransfer() }
         try runSmokeTest("testSupplyStationAutomaticTaskMode") { try testSupplyStationAutomaticTaskMode() }
         try await runAsyncSmokeTest("testSupplyStationHandlerRejectsInvalidTasksBeforeNetwork") { try await testSupplyStationHandlerRejectsInvalidTasksBeforeNetwork() }
         try await runAsyncSmokeTest("testSupplyStationDirectHandlerEndToEndWithMockHTTP") { try await testSupplyStationDirectHandlerEndToEndWithMockHTTP() }
@@ -123,7 +142,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testManifestZIPRejectsCorruptCRC") { try testManifestZIPRejectsCorruptCRC() }
         try runSmokeTest("testManifestZIPRejectsMultipleEntries") { try testManifestZIPRejectsMultipleEntries() }
 
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, Supply Station catalog, UGC CDN token refresh, diagnostic redaction and ZIP: 58 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, Supply Station catalog, UGC CDN token refresh and end-to-end file assembly, diagnostic redaction and ZIP: 60 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -4247,6 +4266,258 @@ enum ManifestParserSmokeTests {
     }
 
     @MainActor
+    private static func testSupplyStationUGCHandlerEndToEndWithMockHTTP() async throws {
+        let fileManager = FileManager.default
+        let root = fileManager.temporaryDirectory
+            .appendingPathComponent("SupplyStation-UGC-E2E-\\(UUID().uuidString)", isDirectory: true)
+        let documents = root.appendingPathComponent("Documents", isDirectory: true)
+        let support = root.appendingPathComponent("ApplicationSupport", isDirectory: true)
+        defer { try? fileManager.removeItem(at: root) }
+
+        let payload = Data("hello".utf8)
+        let manifestFixture = makeSyntheticSupplyStationManifest(content: payload)
+        let descriptor = makeSyntheticSupplyStationUGCDescriptor(
+            endpointQuery: "ticket=expired&expiration_time=1",
+            fileSize: payload.count
+        )
+        let capturedRequests = SupplyStationCapturedRequests()
+
+        SupplyStationMockURLProtocol.lock.lock()
+        SupplyStationMockURLProtocol.responder = { request in
+            capturedRequests.append(request)
+            guard let url = request.url else { return (400, Data()) }
+            let queryItems = URLComponents(
+                url: url,
+                resolvingAgainstBaseURL: false
+            )?.queryItems ?? []
+            let ticket = queryItems.first(where: { $0.name == "ticket" })?.value
+
+            if url.path == "/api/downloads/browser/descriptor" {
+                return (200, descriptor)
+            }
+            if url.path == "/api/downloads/browser/cdn/token" {
+                let host = queryItems.first(where: { $0.name == "host" })?.value
+                let refresh = queryItems.first(where: { $0.name == "refresh" })?.value
+                guard host == "cdn.example.invalid", refresh == "true" else {
+                    return (400, Data())
+                }
+                return (
+                    200,
+                    Data(
+                        #"{\"origin\":\"https://cdn.example.invalid\",\"query\":\"ticket=fresh&expiration_time=4102444800\"}"#.utf8
+                    )
+                )
+            }
+            if url.host == "cdn.example.invalid",
+               url.path == "/depot/456/manifest/123/5/789" {
+                return ticket == "fresh" ? (200, manifestFixture.archive) : (403, Data("denied".utf8))
+            }
+            if url.host == "cdn.example.invalid",
+               url.path == "/depot/456/chunk/\\(manifestFixture.chunkIDHex)" {
+                return ticket == "fresh" ? (200, payload) : (403, Data("denied".utf8))
+            }
+            return (404, Data())
+        }
+        SupplyStationMockURLProtocol.lock.unlock()
+        defer {
+            SupplyStationMockURLProtocol.lock.lock()
+            SupplyStationMockURLProtocol.responder = nil
+            SupplyStationMockURLProtocol.lock.unlock()
+        }
+
+        let apiConfiguration = URLSessionConfiguration.ephemeral
+        apiConfiguration.protocolClasses = [SupplyStationMockURLProtocol.self]
+        let apiSession = URLSession(configuration: apiConfiguration)
+        defer { apiSession.invalidateAndCancel() }
+
+        let cdnConfiguration = URLSessionConfiguration.ephemeral
+        cdnConfiguration.protocolClasses = [SupplyStationMockURLProtocol.self]
+
+        let testFileManager = SupplyStationTestFileManager(documentsURL: documents)
+        let apiClient = SupplyStationAPIClient(session: apiSession)
+        let historyStore = DownloadHistoryStore(
+            fileManager: fileManager,
+            directoryURL: support,
+            maximumEntries: 10
+        )
+        let handler = SupplyStationDownloadTaskHandler(
+            apiClient: apiClient,
+            historyStore: historyStore,
+            fileManager: testFileManager,
+            cdnSessionConfiguration: cdnConfiguration
+        )
+        let record = DownloadTaskRecord(
+            id: UUID(),
+            queueOrder: 1,
+            source: .supplyStation,
+            sourceItemID: "1234567890",
+            title: "Synthetic UGC Mod",
+            appID: "2868840",
+            publishedFileID: "1234567890",
+            method: .other,
+            createdAt: Date(),
+            updatedAt: Date(),
+            status: .queued,
+            attempt: 1,
+            errorMessage: nil
+        )
+
+        var phases: [WorkshopDownloadPhase] = []
+        let result = try await handler.execute(record) { progress in
+            phases.append(progress.phase)
+        }
+        precondition(result.method == .steamPipe, "UGC descriptor did not select SteamPipe file assembly")
+        precondition(result.fileURLs.count == 1, "UGC manifest did not produce exactly one file")
+        let savedURL = result.fileURLs[0]
+        precondition(savedURL.lastPathComponent == "hello.txt", "manifest filename was not preserved")
+        precondition(try Data(contentsOf: savedURL) == payload, "assembled file differs from the downloaded chunk")
+        precondition(savedURL.path.contains("/Documents/Downloads/"), "UGC file escaped Documents/Downloads")
+        precondition(
+            phases.contains(.resolvingItemDetails)
+                && phases.contains(.resolvingWorkshopDepot)
+                && phases.contains(.downloadingChunks)
+                && phases.contains(.assemblingFiles)
+                && phases.contains(.completed),
+            "UGC handler did not emit all expected progress phases"
+        )
+
+        let entries = try historyStore.load()
+        precondition(entries.count == 1, "successful UGC transfer was not recorded in history")
+        precondition(entries[0].source == .supplyStation, "UGC history lost source provenance")
+        precondition(entries[0].sourceItemID == "1234567890", "UGC history lost item identity")
+        precondition(entries[0].method == .steamPipe, "UGC history method is incorrect")
+        precondition(entries[0].totalBytes == Int64(payload.count), "UGC history byte count is incorrect")
+        precondition(entries[0].relativePaths.count == 1, "UGC history should contain one file")
+        precondition(
+            DownloadHistoryStore.existingFileURL(
+                for: entries[0].relativePaths[0],
+                documentsDirectory: documents,
+                fileManager: fileManager
+            ) == savedURL,
+            "UGC history path did not resolve to the assembled file"
+        )
+
+        let requests = capturedRequests.snapshot()
+        let tokenRequests = requests.filter {
+            $0.url?.host == "workshop.apricityx.top"
+                && $0.url?.path == "/api/downloads/browser/cdn/token"
+        }
+        let manifestRequests = requests.filter {
+            $0.url?.host == "cdn.example.invalid"
+                && $0.url?.path == "/depot/456/manifest/123/5/789"
+        }
+        let chunkRequests = requests.filter {
+            $0.url?.host == "cdn.example.invalid"
+                && $0.url?.path == "/depot/456/chunk/\\(manifestFixture.chunkIDHex)"
+        }
+        precondition(tokenRequests.count == 1, "manifest authorization should refresh exactly one CDN token")
+        precondition(manifestRequests.count == 2, "manifest should retry once after CDN token refresh")
+        precondition(chunkRequests.count == 1, "the assembled file should fetch its single chunk once")
+        precondition(
+            requests.allSatisfy {
+                $0.value(forHTTPHeaderField: "Authorization") == nil
+                    && $0.value(forHTTPHeaderField: "Cookie") == nil
+            },
+            "Supply Station UGC requests must not attach Steam authorization headers"
+        )
+        precondition(
+            requests.filter { $0.url?.host == "cdn.example.invalid" }.allSatisfy { $0.url?.scheme == "https" },
+            "UGC CDN requests must use HTTPS"
+        )
+    }
+
+    @MainActor
+    private static func testSupplyStationUGCHandlerCleansUpFailedChunkTransfer() async throws {
+        let fileManager = FileManager.default
+        let root = fileManager.temporaryDirectory
+            .appendingPathComponent("SupplyStation-UGC-Failure-\\(UUID().uuidString)", isDirectory: true)
+        let documents = root.appendingPathComponent("Documents", isDirectory: true)
+        let support = root.appendingPathComponent("ApplicationSupport", isDirectory: true)
+        defer { try? fileManager.removeItem(at: root) }
+
+        let payload = Data("hello".utf8)
+        let manifestFixture = makeSyntheticSupplyStationManifest(content: payload)
+        let descriptor = makeSyntheticSupplyStationUGCDescriptor(
+            endpointQuery: "ticket=authorized&expiration_time=4102444800",
+            fileSize: payload.count
+        )
+
+        SupplyStationMockURLProtocol.lock.lock()
+        SupplyStationMockURLProtocol.responder = { request in
+            guard let url = request.url else { return (400, Data()) }
+            if url.path == "/api/downloads/browser/descriptor" {
+                return (200, descriptor)
+            }
+            if url.host == "cdn.example.invalid",
+               url.path == "/depot/456/manifest/123/5/789" {
+                return (200, manifestFixture.archive)
+            }
+            if url.host == "cdn.example.invalid",
+               url.path == "/depot/456/chunk/\\(manifestFixture.chunkIDHex)" {
+                return (404, Data("chunk missing".utf8))
+            }
+            return (404, Data())
+        }
+        SupplyStationMockURLProtocol.lock.unlock()
+        defer {
+            SupplyStationMockURLProtocol.lock.lock()
+            SupplyStationMockURLProtocol.responder = nil
+            SupplyStationMockURLProtocol.lock.unlock()
+        }
+
+        let apiConfiguration = URLSessionConfiguration.ephemeral
+        apiConfiguration.protocolClasses = [SupplyStationMockURLProtocol.self]
+        let apiSession = URLSession(configuration: apiConfiguration)
+        defer { apiSession.invalidateAndCancel() }
+        let cdnConfiguration = URLSessionConfiguration.ephemeral
+        cdnConfiguration.protocolClasses = [SupplyStationMockURLProtocol.self]
+
+        let testFileManager = SupplyStationTestFileManager(documentsURL: documents)
+        let historyStore = DownloadHistoryStore(
+            fileManager: fileManager,
+            directoryURL: support,
+            maximumEntries: 10
+        )
+        let handler = SupplyStationDownloadTaskHandler(
+            apiClient: SupplyStationAPIClient(session: apiSession),
+            historyStore: historyStore,
+            fileManager: testFileManager,
+            cdnSessionConfiguration: cdnConfiguration
+        )
+        let record = DownloadTaskRecord(
+            id: UUID(),
+            queueOrder: 1,
+            source: .supplyStation,
+            sourceItemID: "1234567890",
+            title: "Synthetic Failed UGC Mod",
+            appID: "2868840",
+            publishedFileID: "1234567890",
+            method: .other,
+            createdAt: Date(),
+            updatedAt: Date(),
+            status: .queued,
+            attempt: 1,
+            errorMessage: nil
+        )
+
+        do {
+            _ = try await handler.execute(record) { _ in }
+            preconditionFailure("UGC handler accepted a failed chunk response")
+        } catch {
+            precondition(
+                (error as? SupplyStationDownloadError) == .httpStatus(404)
+                    || error.localizedDescription.contains("404"),
+                "UGC chunk failure returned an unexpected error: \\(error.localizedDescription)"
+            )
+        }
+
+        let downloadsDirectory = documents.appendingPathComponent("Downloads", isDirectory: true)
+        let remainingEntries = (try? fileManager.contentsOfDirectory(atPath: downloadsDirectory.path)) ?? []
+        precondition(remainingEntries.isEmpty, "failed UGC transfer left a partial output directory")
+        precondition(try historyStore.load().isEmpty, "failed UGC transfer must not create a success history entry")
+    }
+
+    @MainActor
     private static func testSupplyStationHandlerRejectsInvalidTasksBeforeNetwork() async throws {
         let handler = SupplyStationDownloadTaskHandler()
 
@@ -4753,6 +5024,142 @@ enum ManifestParserSmokeTests {
         }
         bytes.append(UInt8(value))
         return bytes
+    }
+
+    private static func makeSyntheticSupplyStationUGCDescriptor(
+        endpointQuery: String,
+        fileSize: Int
+    ) -> Data {
+        let depotKey = Data(repeating: 0, count: 32).base64EncodedString()
+        let json = """
+        {
+          "mode": "UGC",
+          "appId": 2868840,
+          "publishedFileId": "1234567890",
+          "title": "Synthetic UGC Mod",
+          "fileName": "synthetic-mod.zip",
+          "fileSizeBytes": \\(fileSize),
+          "contentVersion": "synthetic-ugc-v1",
+          "manifestId": "123",
+          "depotId": 456,
+          "requestCode": "789",
+          "endpoints": [
+            {
+              "origin": "https://cdn.example.invalid",
+              "query": "\\(endpointQuery)"
+            }
+          ],
+          "depotKeyBase64": "\\(depotKey)",
+          "expiresAt": "2100-01-01T00:00:00Z"
+        }
+        """
+        return Data(json.utf8)
+    }
+
+    private static func makeSyntheticSupplyStationManifest(
+        content: Data
+    ) -> (archive: Data, chunkIDHex: String) {
+        precondition(content == Data("hello".utf8), "the synthetic SHA-1 fixture is for the literal hello payload")
+        let chunkID = Data(repeating: 0x5A, count: 20)
+        let expectedSHA1 = Data([
+            0xAA, 0xF4, 0xC6, 0x1D, 0xDC, 0xC5, 0xE8, 0xA2, 0xDA, 0xBE,
+            0xDE, 0x0F, 0x3B, 0x48, 0x2C, 0xD9, 0xAE, 0xA9, 0x43, 0x4D
+        ])
+        let chunk = fieldBytes(1, Array(chunkID))
+            + fieldFixed32(2, SteamDepotChunkProcessor.adler32ZeroSeed(content))
+            + fieldVarint(3, 0)
+            + fieldVarint(4, UInt64(content.count))
+            + fieldVarint(5, UInt64(content.count))
+        let file = fieldBytes(1, Array("hello.txt".utf8))
+            + fieldVarint(2, UInt64(content.count))
+            + fieldVarint(3, 0)
+            + fieldBytes(5, Array(expectedSHA1))
+            + fieldBytes(6, chunk)
+        let payload = fieldBytes(1, file)
+        let metadata = fieldVarint(1, 456)
+            + fieldVarint(2, 123)
+            + fieldVarint(3, 1)
+            + fieldVarint(4, 0)
+            + fieldVarint(8, 0)
+
+        var manifestBytes: [UInt8] = []
+        appendSection(magic: 0x71F617D0, bytes: payload, to: &manifestBytes)
+        appendSection(magic: 0x1F4812BE, bytes: metadata, to: &manifestBytes)
+        appendSection(magic: 0x1B81B817, bytes: [0x01, 0x02], to: &manifestBytes)
+        appendUInt32LE(0x32C415AB, to: &manifestBytes)
+
+        return (
+            makeStoredZIP(entryName: "manifest.bin", payload: Data(manifestBytes)),
+            chunkID.map { String(format: "%02X", $0) }.joined()
+        )
+    }
+
+    private static func makeStoredZIP(entryName: String, payload: Data) -> Data {
+        let name = Array(entryName.utf8)
+        let crc = zipCRC32(payload)
+        let size = UInt32(payload.count)
+        var bytes: [UInt8] = []
+
+        appendUInt32LE(0x04034B50, to: &bytes)
+        appendUInt16LE(20, to: &bytes)
+        appendUInt16LE(0, to: &bytes)
+        appendUInt16LE(0, to: &bytes)
+        appendUInt16LE(0, to: &bytes)
+        appendUInt16LE(0, to: &bytes)
+        appendUInt32LE(crc, to: &bytes)
+        appendUInt32LE(size, to: &bytes)
+        appendUInt32LE(size, to: &bytes)
+        appendUInt16LE(UInt16(name.count), to: &bytes)
+        appendUInt16LE(0, to: &bytes)
+        bytes.append(contentsOf: name)
+        bytes.append(contentsOf: payload)
+
+        let centralOffset = UInt32(bytes.count)
+        appendUInt32LE(0x02014B50, to: &bytes)
+        appendUInt16LE(20, to: &bytes)
+        appendUInt16LE(20, to: &bytes)
+        appendUInt16LE(0, to: &bytes)
+        appendUInt16LE(0, to: &bytes)
+        appendUInt16LE(0, to: &bytes)
+        appendUInt16LE(0, to: &bytes)
+        appendUInt32LE(crc, to: &bytes)
+        appendUInt32LE(size, to: &bytes)
+        appendUInt32LE(size, to: &bytes)
+        appendUInt16LE(UInt16(name.count), to: &bytes)
+        appendUInt16LE(0, to: &bytes)
+        appendUInt16LE(0, to: &bytes)
+        appendUInt16LE(0, to: &bytes)
+        appendUInt16LE(0, to: &bytes)
+        appendUInt32LE(0, to: &bytes)
+        appendUInt32LE(0, to: &bytes)
+        bytes.append(contentsOf: name)
+
+        let centralSize = UInt32(bytes.count) - centralOffset
+        appendUInt32LE(0x06054B50, to: &bytes)
+        appendUInt16LE(0, to: &bytes)
+        appendUInt16LE(0, to: &bytes)
+        appendUInt16LE(1, to: &bytes)
+        appendUInt16LE(1, to: &bytes)
+        appendUInt32LE(centralSize, to: &bytes)
+        appendUInt32LE(centralOffset, to: &bytes)
+        appendUInt16LE(0, to: &bytes)
+        return Data(bytes)
+    }
+
+    private static func zipCRC32(_ data: Data) -> UInt32 {
+        var crc: UInt32 = 0xFFFF_FFFF
+        for byte in data {
+            crc ^= UInt32(byte)
+            for _ in 0..<8 {
+                crc = (crc & 1) == 1 ? (crc >> 1) ^ 0xEDB8_8320 : crc >> 1
+            }
+        }
+        return crc ^ 0xFFFF_FFFF
+    }
+
+    private static func appendUInt16LE(_ value: UInt16, to output: inout [UInt8]) {
+        output.append(UInt8(value & 0xFF))
+        output.append(UInt8((value >> 8) & 0xFF))
     }
 
     private static func fieldVarint(_ number: Int, _ value: UInt64) -> [UInt8] {

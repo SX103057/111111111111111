@@ -53,7 +53,8 @@ actor SupplyStationDownloadSession {
         apiClient: SupplyStationAPIClient = SupplyStationAPIClient(),
         maximumManifestBytes: Int = 64 * 1024 * 1024,
         maximumChunkBytes: Int = 64 * 1024 * 1024,
-        refreshSafetyWindow: TimeInterval = 5
+        refreshSafetyWindow: TimeInterval = 5,
+        cdnSessionConfiguration: URLSessionConfiguration? = nil
     ) throws {
         guard descriptor.mode == .ugc,
               let depotKey = descriptor.depotKey,
@@ -74,7 +75,7 @@ actor SupplyStationDownloadSession {
         let redirectDelegate = SupplyStationCDNRedirectDelegate()
         self.redirectDelegate = redirectDelegate
         self.session = URLSession(
-            configuration: .ephemeral,
+            configuration: cdnSessionConfiguration ?? .ephemeral,
             delegate: redirectDelegate,
             delegateQueue: nil
         )

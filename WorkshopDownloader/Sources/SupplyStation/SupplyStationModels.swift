@@ -86,7 +86,16 @@ struct SupplyStationDescriptor: Decodable, Equatable {
                 throw SupplyStationDescriptorError.invalidUGCDescriptor
             }
 
-            let validatedEndpoints = try endpoints.map { try $0.validated() }
+            let validatedEndpoints = try endpoints.enumerated().map { index, endpoint in
+                let result = endpoint.validationResult()
+                guard let validatedEndpoint = result.value else {
+                    throw SupplyStationDescriptorError.invalidEndpointDetails(
+                        index: index,
+                        reason: result.failureReason ?? "validation_failed"
+                    )
+                }
+                return validatedEndpoint
+            }
             guard !validatedEndpoints.isEmpty else {
                 throw SupplyStationDescriptorError.invalidUGCDescriptor
             }
@@ -159,32 +168,60 @@ struct SupplyStationEndpoint: Decodable, Equatable {
     let query: String?
 
     func validated() throws -> ValidatedSupplyStationEndpoint {
-        let rawQueryValue = query ?? ""
-        guard let components = URLComponents(string: origin),
-              components.scheme?.lowercased() == "https",
-              let host = components.host,
-              !host.isEmpty,
-              components.port == nil || components.port == 443,
-              components.user == nil,
-              components.password == nil,
-              components.percentEncodedPath.isEmpty || components.percentEncodedPath == "/",
-              components.query == nil,
-              components.fragment == nil,
-              !rawQueryValue.contains("\r"),
-              !rawQueryValue.contains("\n"),
-              !rawQueryValue.contains("#") else {
+        let result = validationResult()
+        guard let value = result.value else {
             throw SupplyStationDescriptorError.invalidEndpoint
+        }
+        return value
+    }
+
+    func validationResult() -> (value: ValidatedSupplyStationEndpoint?, failureReason: String?) {
+        let rawQueryValue = query ?? ""
+        guard let components = URLComponents(string: origin) else {
+            return (nil, "origin_invalid_url")
+        }
+        guard components.scheme?.lowercased() == "https" else {
+            return (nil, "origin_scheme_not_https")
+        }
+        guard let host = components.host, !host.isEmpty else {
+            return (nil, "origin_host_missing")
+        }
+        guard components.port == nil || components.port == 443 else {
+            return (nil, "origin_port_not_default")
+        }
+        guard components.user == nil, components.password == nil else {
+            return (nil, "origin_userinfo_not_allowed")
+        }
+        guard components.percentEncodedPath.isEmpty || components.percentEncodedPath == "/" else {
+            return (nil, "origin_path_not_allowed")
+        }
+        guard components.query == nil, components.fragment == nil else {
+            return (nil, "origin_query_or_fragment_not_allowed")
+        }
+        guard !rawQueryValue.contains("\r"), !rawQueryValue.contains("\n") else {
+            return (nil, "query_contains_line_break")
+        }
+        guard !rawQueryValue.contains("#") else {
+            return (nil, "query_contains_fragment_marker")
         }
 
         let rawQuery = rawQueryValue.hasPrefix("?") ? String(rawQueryValue.dropFirst()) : rawQueryValue
-        let queryComponents = URLComponents(string: "https://query.invalid/?\(rawQuery)")
-        guard queryComponents != nil,
-              queryComponents?.fragment == nil,
-              (rawQuery.isEmpty || queryComponents?.percentEncodedQuery != nil),
-              let normalizedURL = URLComponents(string: "https://\(host.lowercased())")?.url else {
-            throw SupplyStationDescriptorError.invalidEndpoint
+        guard let queryComponents = URLComponents(string: "https://query.invalid/?\(rawQuery)") else {
+            return (nil, "query_invalid_components")
         }
-        return ValidatedSupplyStationEndpoint(origin: normalizedOrigin(normalizedURL), query: rawQuery)
+        guard queryComponents.fragment == nil else {
+            return (nil, "query_fragment_not_allowed")
+        }
+        guard rawQuery.isEmpty || queryComponents.percentEncodedQuery != nil else {
+            return (nil, "query_invalid_percent_encoding")
+        }
+        guard let normalizedURL = URLComponents(string: "https://\(host.lowercased())")?.url else {
+            return (nil, "origin_normalization_failed")
+        }
+        return (
+            ValidatedSupplyStationEndpoint(origin: normalizedOrigin(normalizedURL), query: rawQuery),
+            nil
+        )
     }
 
     private func normalizedOrigin(_ url: URL) -> String {
@@ -248,7 +285,7 @@ struct ValidatedSupplyStationDescriptor {
     let endpoints: [ValidatedSupplyStationEndpoint]
 }
 
-enum SupplyStationDescriptorError: Error, Equatable {
+enum SupplyStationDescriptorError: Error, Equatable, LocalizedError {
     case identityMismatch
     case descriptorExpiredOrInvalid
     case invalidFileSize
@@ -256,7 +293,15 @@ enum SupplyStationDescriptorError: Error, Equatable {
     case invalidDirectURL
     case unsupportedMode
     case invalidEndpoint
+    case invalidEndpointDetails(index: Int, reason: String)
     case tokenOriginMismatch
     case invalidToken
     case tokenExpired
+
+    var errorDescription: String? {
+        guard case .invalidEndpointDetails(let index, let reason) = self else {
+            return nil
+        }
+        return "尖塔补给站下载描述符端点校验失败：endpoints[\(index)]（\(reason)）。"
+    }
 }

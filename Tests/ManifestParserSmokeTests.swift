@@ -4269,7 +4269,7 @@ enum ManifestParserSmokeTests {
     private static func testSupplyStationUGCHandlerEndToEndWithMockHTTP() async throws {
         let fileManager = FileManager.default
         let root = fileManager.temporaryDirectory
-            .appendingPathComponent("SupplyStation-UGC-E2E-\\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("SupplyStation-UGC-E2E-\(UUID().uuidString)", isDirectory: true)
         let documents = root.appendingPathComponent("Documents", isDirectory: true)
         let support = root.appendingPathComponent("ApplicationSupport", isDirectory: true)
         defer { try? fileManager.removeItem(at: root) }
@@ -4304,7 +4304,7 @@ enum ManifestParserSmokeTests {
                 return (
                     200,
                     Data(
-                        #"{\"origin\":\"https://cdn.example.invalid\",\"query\":\"ticket=fresh&expiration_time=4102444800\"}"#.utf8
+                        #"{"origin":"https://cdn.example.invalid","query":"ticket=fresh&expiration_time=4102444800"}"#.utf8
                     )
                 )
             }
@@ -4313,7 +4313,7 @@ enum ManifestParserSmokeTests {
                 return ticket == "fresh" ? (200, manifestFixture.archive) : (403, Data("denied".utf8))
             }
             if url.host == "cdn.example.invalid",
-               url.path == "/depot/456/chunk/\\(manifestFixture.chunkIDHex)" {
+               url.path == "/depot/456/chunk/\(manifestFixture.chunkIDHex)" {
                 return ticket == "fresh" ? (200, payload) : (403, Data("denied".utf8))
             }
             return (404, Data())
@@ -4408,7 +4408,7 @@ enum ManifestParserSmokeTests {
         }
         let chunkRequests = requests.filter {
             $0.url?.host == "cdn.example.invalid"
-                && $0.url?.path == "/depot/456/chunk/\\(manifestFixture.chunkIDHex)"
+                && $0.url?.path == "/depot/456/chunk/\(manifestFixture.chunkIDHex)"
         }
         precondition(tokenRequests.count == 1, "manifest authorization should refresh exactly one CDN token")
         precondition(manifestRequests.count == 2, "manifest should retry once after CDN token refresh")
@@ -4430,7 +4430,7 @@ enum ManifestParserSmokeTests {
     private static func testSupplyStationUGCHandlerCleansUpFailedChunkTransfer() async throws {
         let fileManager = FileManager.default
         let root = fileManager.temporaryDirectory
-            .appendingPathComponent("SupplyStation-UGC-Failure-\\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("SupplyStation-UGC-Failure-\(UUID().uuidString)", isDirectory: true)
         let documents = root.appendingPathComponent("Documents", isDirectory: true)
         let support = root.appendingPathComponent("ApplicationSupport", isDirectory: true)
         defer { try? fileManager.removeItem(at: root) }
@@ -4453,7 +4453,7 @@ enum ManifestParserSmokeTests {
                 return (200, manifestFixture.archive)
             }
             if url.host == "cdn.example.invalid",
-               url.path == "/depot/456/chunk/\\(manifestFixture.chunkIDHex)" {
+               url.path == "/depot/456/chunk/\(manifestFixture.chunkIDHex)" {
                 return (404, Data("chunk missing".utf8))
             }
             return (404, Data())
@@ -4507,7 +4507,7 @@ enum ManifestParserSmokeTests {
             precondition(
                 (error as? SupplyStationDownloadError) == .httpStatus(404)
                     || error.localizedDescription.contains("404"),
-                "UGC chunk failure returned an unexpected error: \\(error.localizedDescription)"
+                "UGC chunk failure returned an unexpected error: \(error.localizedDescription)"
             )
         }
 
@@ -5038,7 +5038,7 @@ enum ManifestParserSmokeTests {
           "publishedFileId": "1234567890",
           "title": "Synthetic UGC Mod",
           "fileName": "synthetic-mod.zip",
-          "fileSizeBytes": \\(fileSize),
+          "fileSizeBytes": \(fileSize),
           "contentVersion": "synthetic-ugc-v1",
           "manifestId": "123",
           "depotId": 456,
@@ -5046,10 +5046,10 @@ enum ManifestParserSmokeTests {
           "endpoints": [
             {
               "origin": "https://cdn.example.invalid",
-              "query": "\\(endpointQuery)"
+              "query": "\(endpointQuery)"
             }
           ],
-          "depotKeyBase64": "\\(depotKey)",
+          "depotKeyBase64": "\(depotKey)",
           "expiresAt": "2100-01-01T00:00:00Z"
         }
         """

@@ -130,6 +130,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testSupplyStationTokenCacheExpiry") { try testSupplyStationTokenCacheExpiry() }
         try await runAsyncSmokeTest("testSupplyStationUGCSessionRefreshesCDNToken") { try await testSupplyStationUGCSessionRefreshesCDNToken() }
         try await runAsyncSmokeTest("testSupplyStationUGCHandlerEndToEndWithMockHTTP") { try await testSupplyStationUGCHandlerEndToEndWithMockHTTP() }
+        try await runAsyncSmokeTest("testSupplyStationUGCRejectsContentChangeDuringRefresh") { try await testSupplyStationUGCRejectsContentChangeDuringRefresh() }
         try await runAsyncSmokeTest("testSupplyStationUGCHandlerCleansUpFailedChunkTransfer") { try await testSupplyStationUGCHandlerCleansUpFailedChunkTransfer() }
         try runSmokeTest("testSupplyStationAutomaticTaskMode") { try testSupplyStationAutomaticTaskMode() }
         try await runAsyncSmokeTest("testSupplyStationHandlerRejectsInvalidTasksBeforeNetwork") { try await testSupplyStationHandlerRejectsInvalidTasksBeforeNetwork() }
@@ -142,7 +143,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testManifestZIPRejectsCorruptCRC") { try testManifestZIPRejectsCorruptCRC() }
         try runSmokeTest("testManifestZIPRejectsMultipleEntries") { try testManifestZIPRejectsMultipleEntries() }
 
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, Supply Station catalog, UGC CDN token refresh and end-to-end file assembly, diagnostic redaction and ZIP: 60 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, diagnostic redaction and ZIP: 61 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -4435,6 +4436,141 @@ enum ManifestParserSmokeTests {
             requests.filter { $0.url?.host == "cdn.example.invalid" }.allSatisfy { $0.url?.scheme == "https" },
             "UGC CDN requests must use HTTPS"
         )
+    }
+
+    @MainActor
+    private static func testSupplyStationUGCRejectsContentChangeDuringRefresh() async throws {
+        let fileManager = FileManager.default
+        let root = fileManager.temporaryDirectory
+            .appendingPathComponent("SupplyStation-UGC-ContentChange-\(UUID().uuidString)", isDirectory: true)
+        let documents = root.appendingPathComponent("Documents", isDirectory: true)
+        let support = root.appendingPathComponent("ApplicationSupport", isDirectory: true)
+        defer { try? fileManager.removeItem(at: root) }
+
+        let descriptorV1 = makeSyntheticSupplyStationUGCDescriptor(
+            endpointQuery: "ticket=expired&expiration_time=1",
+            fileSize: 5
+        )
+        let descriptorV2Text = String(data: descriptorV1, encoding: .utf8)!
+            .replacingOccurrences(of: "synthetic-ugc-v1", with: "synthetic-ugc-v2")
+        let descriptorV2 = Data(descriptorV2Text.utf8)
+        let capturedRequests = SupplyStationCapturedRequests()
+
+        SupplyStationMockURLProtocol.lock.lock()
+        SupplyStationMockURLProtocol.responder = { request in
+            capturedRequests.append(request)
+            guard let url = request.url else { return (400, Data()) }
+            let queryItems = URLComponents(
+                url: url,
+                resolvingAgainstBaseURL: false
+            )?.queryItems ?? []
+
+            if url.path == "/api/downloads/browser/descriptor" {
+                let pinnedVersion = queryItems.first(where: { $0.name == "versionId" })?.value
+                return pinnedVersion == "manifest:123" ? (200, descriptorV2) : (200, descriptorV1)
+            }
+            if url.path == "/api/downloads/browser/cdn/token" {
+                let host = queryItems.first(where: { $0.name == "host" })?.value
+                let refresh = queryItems.first(where: { $0.name == "refresh" })?.value
+                guard host == "cdn.example.invalid", refresh == "true" else {
+                    return (400, Data())
+                }
+                return (
+                    200,
+                    Data(
+                        #"{"origin":"https://cdn.example.invalid","query":"ticket=fresh&expiration_time=4102444800"}"#.utf8
+                    )
+                )
+            }
+            if url.host == "cdn.example.invalid",
+               url.path == "/depot/456/manifest/123/5/789" {
+                return (403, Data("authorization rejected".utf8))
+            }
+            if url.host == "cdn.example.invalid",
+               url.path.hasPrefix("/depot/456/chunk/") {
+                return (500, Data("changed content must not reach chunk download".utf8))
+            }
+            return (404, Data())
+        }
+        SupplyStationMockURLProtocol.lock.unlock()
+        defer {
+            SupplyStationMockURLProtocol.lock.lock()
+            SupplyStationMockURLProtocol.responder = nil
+            SupplyStationMockURLProtocol.lock.unlock()
+        }
+
+        let apiConfiguration = URLSessionConfiguration.ephemeral
+        apiConfiguration.protocolClasses = [SupplyStationMockURLProtocol.self]
+        let apiSession = URLSession(configuration: apiConfiguration)
+        defer { apiSession.invalidateAndCancel() }
+        let cdnConfiguration = URLSessionConfiguration.ephemeral
+        cdnConfiguration.protocolClasses = [SupplyStationMockURLProtocol.self]
+
+        let testFileManager = SupplyStationTestFileManager(documentsURL: documents)
+        let historyStore = DownloadHistoryStore(
+            fileManager: fileManager,
+            directoryURL: support,
+            maximumEntries: 10
+        )
+        let handler = SupplyStationDownloadTaskHandler(
+            apiClient: SupplyStationAPIClient(session: apiSession),
+            historyStore: historyStore,
+            fileManager: testFileManager,
+            cdnSessionConfiguration: cdnConfiguration
+        )
+        let record = DownloadTaskRecord(
+            id: UUID(),
+            queueOrder: 1,
+            source: .supplyStation,
+            sourceItemID: "1234567890",
+            title: "Synthetic Changed UGC Mod",
+            appID: "2868840",
+            publishedFileID: "1234567890",
+            method: .other,
+            createdAt: Date(),
+            updatedAt: Date(),
+            status: .queued,
+            attempt: 1,
+            errorMessage: nil
+        )
+
+        do {
+            _ = try await handler.execute(record) { _ in }
+            preconditionFailure("UGC handler accepted a changed content version during refresh")
+        } catch let error as SupplyStationDownloadError {
+            precondition(error == .contentChanged, "content refresh returned the wrong error")
+        }
+
+        let requests = capturedRequests.snapshot()
+        let descriptorRequests = requests.filter { $0.url?.path == "/api/downloads/browser/descriptor" }
+        let manifestRequests = requests.filter {
+            $0.url?.host == "cdn.example.invalid"
+                && $0.url?.path == "/depot/456/manifest/123/5/789"
+        }
+        let tokenRequests = requests.filter { $0.url?.path == "/api/downloads/browser/cdn/token" }
+        let chunkRequests = requests.filter {
+            $0.url?.host == "cdn.example.invalid" && $0.url?.path.hasPrefix("/depot/456/chunk/") == true
+        }
+        precondition(descriptorRequests.count == 2, "failed manifest authorization should trigger one pinned descriptor refresh")
+        precondition(
+            URLComponents(url: descriptorRequests[0].url!, resolvingAgainstBaseURL: false)?
+                .queryItems?.first(where: { $0.name == "versionId" })?.value == nil,
+            "initial descriptor request unexpectedly pinned a prior manifest"
+        )
+        precondition(
+            URLComponents(url: descriptorRequests[1].url!, resolvingAgainstBaseURL: false)?
+                .queryItems?.first(where: { $0.name == "versionId" })?.value == "manifest:123",
+            "descriptor refresh did not pin the originally selected manifest"
+        )
+        precondition(tokenRequests.count == 1, "manifest authorization should refresh exactly one CDN token")
+        precondition(manifestRequests.count == 2, "manifest should retry once before descriptor refresh")
+        precondition(chunkRequests.isEmpty, "chunks from a changed descriptor must never be requested")
+
+        let downloadsDirectory = documents.appendingPathComponent("Downloads", isDirectory: true)
+        let remainingEntries = (try? fileManager.contentsOfDirectory(atPath: downloadsDirectory.path)) ?? []
+        precondition(remainingEntries.isEmpty, "content-version mismatch left a partial output directory")
+        let historyEntries = try historyStore.load()
+        precondition(historyEntries.isEmpty, "content-version mismatch must not create success history")
     }
 
     @MainActor

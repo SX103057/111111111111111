@@ -1551,3 +1551,11 @@
 - Run #421 artifact ID `15992712850`, 1,103,703 bytes, artifact ZIP SHA-256 `06dd837a72e70376a7bcbe92c7463fdbf83a88586db3e527773a8455e6ccaaa3`, expires `2026-12-13T14:48:06Z`; IPA unsigned.
 - Remaining acceptance: install the signed IPA on iPad and verify Steam/Spire Supply Station history baselines, unchanged/changed/unknown outcomes, remote fields disappearing, old records without baselines, and ZIP/Files regressions. CI is not a substitute for device validation.
 - PR #2 remains Draft/Open and unmerged; main remains unchanged.
+## 2026-12-06 — Steam revision fallback hardening and Run #423
+
+- Commit `81cb628bfa2e3960972677536cae3325b1dde775` hardens Steam revision comparison. If the installed history captured `hcontent_file`/Manifest identity and the remote response still includes it, that identity is authoritative: equal means current, different means update available. If the saved Manifest identity disappears remotely, a strictly newer `time_updated` still reports an update, but an equal/older or absent timestamp returns unknown. Only histories that never had a Manifest identity use timestamp equality as the fallback current result.
+- Commit `24eb0197ecc4c8a41b1363c35df872395abe0526` adds regression assertions for both missing-remote-manifest cases: same timestamp => unknown; newer remote timestamp => updateAvailable.
+- Run #422 (Actions ID `47663161764`) for the code-only commit was superseded/cancelled after the test commit. Final exact HEAD Run #423 (Actions ID `47663178827`, commit `24eb0197ecc4c8a41b1363c35df872395abe0526`) completed `success`: Release build, 72 smoke tests, direct-download progress/cancellation integration, Steam/STS2/Supply Station online metadata probes, unsigned IPA packaging and upload. The real UGC transfer step was skipped by design because this was a normal push, not workflow_dispatch.
+- Run #423 artifact ID `15993199443`, 1,103,585 bytes, artifact ZIP SHA-256 `2628c552579e5afa63f2d948cba956461f83b6794f849db33176cc0728f1b5c8`, expires `2026-12-13T14:53:36Z`; IPA unsigned.
+- Final local acceptance remains outstanding: install the signed IPA on iPad and verify Steam/Supply Station history baselines and the unchanged/updated/unknown states, old history compatibility and ZIP/Files workflows.
+- PR #2 remains Draft/Open and unmerged; main unchanged.

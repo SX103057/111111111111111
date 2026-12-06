@@ -125,6 +125,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testManifestDirectoryEntries") { try testManifestDirectoryEntries() }
         try runSmokeTest("testDepotDownloadProgressValues") { try testDepotDownloadProgressValues() }
         try runSmokeTest("testDownloadHistoryStore") { try testDownloadHistoryStore() }
+        try runSmokeTest("testDownloadHistoryLegacyVersionCompatibility") { try testDownloadHistoryLegacyVersionCompatibility() }
         try runSmokeTest("testDownloadHistoryRevisionTokens") { try testDownloadHistoryRevisionTokens() }
         try runSmokeTest("testDownloadArchiveExportRegistry") { try testDownloadArchiveExportRegistry() }
         try runSmokeTest("testLiveSupplyStationProbeBounds") { try testLiveSupplyStationProbeBounds() }
@@ -182,7 +183,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testManifestZIPRejectsCorruptCRC") { try testManifestZIPRejectsCorruptCRC() }
         try runSmokeTest("testManifestZIPRejectsMultipleEntries") { try testManifestZIPRejectsMultipleEntries() }
 
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, in-flight cancellation, diagnostic redaction and ZIP: 71 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, in-flight cancellation, diagnostic redaction and ZIP: 72 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -917,6 +918,49 @@ enum ManifestParserSmokeTests {
         }
     }
 
+
+    private static func testDownloadHistoryLegacyVersionCompatibility() throws {
+        let fileManager = FileManager.default
+        let root = fileManager.temporaryDirectory
+            .appendingPathComponent("WorkshopDownloader-LegacyHistory-\(UUID().uuidString)", isDirectory: true)
+        let support = root.appendingPathComponent("ApplicationSupport", isDirectory: true)
+        defer { try? fileManager.removeItem(at: root) }
+        try fileManager.createDirectory(at: support, withIntermediateDirectories: true)
+
+        // This fixture mirrors a pre-revision history row: it has no version property.
+        let legacyRecord: [String: Any] = [
+            "id": UUID().uuidString,
+            "source": "supplyStation",
+            "sourceItemID": "legacy-supply-station-1",
+            "title": "Legacy Supply Station Mod",
+            "method": "steamPipe",
+            "relativePaths": ["Downloads/LegacySupplyStation/mod.bin"],
+            "totalBytes": 1234,
+            "completedAt": "2026-01-01T00:00:00Z"
+        ]
+        let data = try JSONSerialization.data(withJSONObject: [legacyRecord], options: [.sortedKeys])
+        try data.write(to: support.appendingPathComponent("download-history.json"))
+
+        let entries = try DownloadHistoryStore(
+            fileManager: fileManager,
+            directoryURL: support
+        ).load()
+        precondition(entries.count == 1, "legacy history row without a version key was not decoded")
+        precondition(entries[0].version == nil, "legacy history row unexpectedly acquired a version baseline")
+
+        let remoteVersion = DownloadHistoryRevisionToken.supplyStation(
+            contentVersion: "revision-current",
+            manifestID: 123
+        )
+        precondition(
+            DownloadHistoryRevisionToken.compare(
+                saved: entries[0].version,
+                remote: remoteVersion,
+                source: .supplyStation
+            ) == .unknown,
+            "legacy history without an installed version baseline must remain unknown"
+        )
+    }
 
     private static func testDownloadHistoryRevisionTokens() throws {
         let savedSteam = DownloadHistoryRevisionToken.steam(

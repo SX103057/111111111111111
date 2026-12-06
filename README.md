@@ -4,11 +4,11 @@
 
 ## 当前开发状态
 
-- 当前开发分支：`feat/pics-workshop-depot-integrated`。完整 Mod ZIP 导出已实现；提交 `963d6e2d4cd2e1eb96bff7d4dae3812340ac492b` 修复多个 Mod 之间的分享 URL 状态串扰，按历史记录 UUID 独立保存导出结果。提交 `cafd888a98b30fe3f4d1df93827b14e1ba5527dc` 将手动真实 UGC 探针总输出限制统一为 32 MiB、单个 Manifest/Chunk 8 MiB，并增加边界配置回归测试。
+- 当前开发分支：`feat/pics-workshop-depot-integrated`。完整 Mod ZIP 导出已实现；提交 `963d6e2d4cd2e1eb96bff7d4dae3812340ac492b` 修复多个 Mod 之间的分享 URL 状态串扰。提交 `cafd888a98b30fe3f4d1df93827b14e1ba5527dc` 将手动真实 UGC 探针总输出限制统一为 32 MiB、单个 Manifest/Chunk 8 MiB。提交 `c691b707013025a148757867aa119913aebe5be5` 开始接入来源版本检测；`a74e7e8a3e656eace5fd588710b2d486dbc98f41` 修正下载历史写入参数顺序；`dd05cc858a005a80d922d4b3f4b381d87ed8088d` 补充版本令牌持久化断言并修正结果措辞。
 - PR [#2](https://github.com/SX103057/111111111111111/pull/2) 仍为 Draft / Open，未合并；默认分支 `main` HEAD 为 `f01900b5d8be74e34fc3ac2f611a430ef0d77e97`。
-- ZIP 分享状态隔离 CI：[Run #408 / 47654680805](https://github.com/SX103057/111111111111111/actions/runs/47654680805)，HEAD `963d6e2...`，结果 **success**。UGC 探针 32 MiB 边界修正 CI：[Run #409 / 47655310526](https://github.com/SX103057/111111111111111/actions/runs/47655310526)，HEAD `cafd888...`，结果 **success**。手动真实传输首次成功：[Run #410 / 47655813482](https://github.com/SX103057/111111111111111/actions/runs/47655813482)，HEAD `77f319a...`，workflow_dispatch，结果 **success**；在公开小样本 `3851749171` 上完成 Manifest、3 个 Chunk、2 个文件和 SHA-1 校验。Run #411 / 47657409940（HEAD 759efb8...）已成功：70 项 smoke tests 通过，新增临时目录删除及不存在性验证通过；真实 UGC probe 在成功日志前确认输出目录已删除。
+- ZIP 分享状态隔离 CI：[Run #408 / 47654680805](https://github.com/SX103057/111111111111111/actions/runs/47654680805)，UGC 32 MiB 探针边界 CI：[Run #409 / 47655310526](https://github.com/SX103057/111111111111111/actions/runs/47655310526)，真实 UGC 首次传输：[Run #410 / 47655813482](https://github.com/SX103057/111111111111111/actions/runs/47655813482)，UGC 临时目录清理 CI：[Run #411 / 47657409940](https://github.com/SX103057/111111111111111/actions/runs/47657409940)，以上均为 **success**。版本检测主体 CI：[Run #413 / 47658112937](https://github.com/SX103057/111111111111111/actions/runs/47658112937)，最终收尾及版本字段持久化 CI：[Run #415 / 47658733410](https://github.com/SX103057/111111111111111/actions/runs/47658733410)，均为 **success**；Run #415 的 71 项 smoke tests、Release build、直链下载集成测试及在线元数据探测均通过。Run #412、#414 的早期构建/测试问题已在后续提交修正。
 - `testDownloadArchiveExporter` 在 smoke suite 的重复执行轮次中均 PASS：标准 CRC32、ZIP 结构、UTF-8 中文路径、文件清单、逐文件原始字节一致性、路径穿越拒绝、符号链接拒绝和归档大小限制均有覆盖。
-- 最新 IPA artifact（Run #411）：[15991276716](https://github.com/SX103057/111111111111111/actions/runs/47657409940/artifacts/15991276716)，1,083,992 bytes，Artifact ZIP SHA-256：`d8d337a84e937786e3daecc4172de37ca190d3ad42dd10b2967f9760918d2351`，到期时间 `2026-12-13T13:54:00Z`。**IPA 未签名，安装需使用自己的合法签名方式。**
+- 最新 IPA artifact（Run #415）：[15991034344](https://github.com/SX103057/111111111111111/actions/runs/47658733410/artifacts/15991034344)，1,100,378 bytes，Artifact ZIP SHA-256：`9f91ebdeab28d015b76a6e54a4f50423c9ec9faf8a56789df501ad9194e3c13b`，到期时间 `2026-12-13T14:07:24Z`。**IPA 未签名，安装需使用自己的合法签名方式。**
 - 完整 ZIP 导出已接入下载历史：后台流式写入临时目录，完成后提供 iOS 分享面板入口；ZIP 保留 Mod 内部相对路径和 UTF-8 文件名，采用 STORE（不压缩）/ZIP32，单个归档数据量上限 2 GiB，不支持 ZIP64。
 - 用户反馈下载进度和完成提示表现正常；跨 Mod ZIP 分享入口回退问题已修复并通过 Run #408 CI。用户最新反馈认为该问题应已解决；仍需在真实文件上确认 A、B 两份 ZIP 的内容身份及 Files 保存结果。
 - Steam STS2 在线授权样本仍是 6 个请求中 5 个具备 Manifest 元数据，5 个 Manifest Request Code 均返回 `EResult=15 (AccessDenied)`；没有获取这些 STS2 样本的 Steam Manifest/Chunks。
@@ -60,6 +60,8 @@
 
 - 持久化 FIFO 下载队列：单活动传输；取消当前项后保留后续任务；重试从头开始并排到队尾；重启后未完成任务标记为中断，不自动续跑。
 - 支持下载进度、取消清理、失败回滚、已完成下载历史与系统分享。
+- 完成下载时保存来源版本基线：Steam 优先记录 `hcontent_file`/Manifest 标识，缺失时使用远端 `time_updated`；尖塔补给站记录 `contentVersion` 与 Manifest 标识。
+- 下载历史中的 Steam/尖塔补给站记录提供只读“检查更新”。版本标识变化时提示远端版本信息已变化；标识缺失、旧记录没有基线或无法比较时显示“无法确认”。检查不会自动覆盖本地文件。
 - 已完成下载记录提供逐文件分享入口（最多显示前 3 个文件），并新增“导出完整 Mod ZIP”，可将该记录追踪的全部文件打包后通过 iOS 分享面板导出。
 - ZIP 使用流式写入和 CRC32 前后核验；保留 Mod 内部相对路径和 UTF-8 文件名，不包含 App 的 Downloads/item 前缀。当前为 STORE 无压缩 ZIP32，归档数据上限 2 GiB，不支持 ZIP64。
 - 导出只使用该历史记录登记的普通文件；拒绝路径穿越、符号链接、跨下载目录混合打包和超限归档。ZIP 暂存于应用临时目录，完成后可通过系统分享。
@@ -73,6 +75,7 @@
 - 当前不支持 VZd / VSZd 增量 patch、暂停/断点续传或并发下载。完整 ZIP 导出为打包导出，不等于压缩下载或安装 Mod。
 - 一个公开样本的完整下载成功不等于所有游戏、工坊条目和网络环境均兼容。
 - ZIP 导出已通过 CI 的系统 unzip 结构/CRC 检查和 Python zipfile UTF-8 路径、字节一致性测试；尚待 iPad 真机验证分享面板。
+- 来源版本令牌比较与写入/重载持久化已通过 71 项 smoke tests；版本检测仍待 iPad 真机验收。检测的是来源提供的版本标识或远端更新时间变化，不等于证明文件字节必然不同；重新下载后的文件完整性仍以 SHA-1 等内容校验为准。
 - 项目许可证尚未指定。引入第三方代码前必须检查许可和声明要求。
 
 ## STS2 文件说明
@@ -98,8 +101,8 @@ GitHub Actions 生成未签名 IPA。安装前需使用用户自己的合法签�
 
 ## 下一步
 
-1. 推进下载历史的来源版本记录与只读更新检查。完成后再评估是否需要对指定大体积条目用受控方式验证，不得为通过探针而取消资源保护。
-2. 使用自己的合法签名方式安装最新 IPA，在 iPad 验证浏览、搜索、分页、详情、下载队列、取消/重试、历史删除、空目录清理，以及新 ZIP 导出的分享面板、Files 保存和多文件目录结构。
+1. 使用合法签名方式安装 Run #415 IPA，在 iPad 验证新下载的 Steam/补给站历史记录是否保存版本基线；再分别检查未变化、远端版本标识变化、旧历史记录无基线三种情况。
+2. 在 iPad 实测 ZIP 分享面板、Files 保存和 A/B 多 Mod ZIP 内容身份；同时回归浏览、详情、下载队列、取消/重试、历史删除及空目录清理。
 3. 对 Steam STS2 Manifest AccessDenied 保留准确错误，不使用他人凭据或尝试绕过访问控制。
-4. 后续再规划 Mod 版本检测、依赖提示、合集/批量下载；暂停续传、并发下载与 VZd/VSZd 增量补丁目前均未实现。
+4. 后续规划依赖提示、合集/批量下载；暂停续传、并发下载与 VZd/VSZd 增量补丁目前均未实现。
 5. 每次应用代码变更均以精确 commit SHA 对应的 CI 结果为准；继续阅读 `PROJECT_CONTEXT.md` 与 `docs/STEAM_UGC_PROTOCOL.md` 后再做协议修改。

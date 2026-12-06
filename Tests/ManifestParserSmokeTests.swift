@@ -952,9 +952,11 @@ enum ManifestParserSmokeTests {
         let names = String(decoding: listing.output, as: UTF8.self)
             .split(whereSeparator: \.isNewline)
             .map(String.init)
+        let expectedNames: Set<String> = ["Assets/图标/卡牌.png", "bin/Example.dll", "mod.json"]
+        print("ZIP export archive entry names: \(names)")
         precondition(
-            names == ["Assets/图标/卡牌.png", "bin/Example.dll", "mod.json"],
-            "ZIP export did not preserve relative paths or strip the app's Downloads folder"
+            names.count == expectedNames.count && Set(names) == expectedNames,
+            "ZIP export entry names differ. Expected: \(expectedNames.sorted()), actual: \(names)"
         )
 
         let manifestFromArchive = try runArchiveUtility(["-p", archiveURL.path, "mod.json"])

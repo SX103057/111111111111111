@@ -122,6 +122,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testManifestDirectoryEntries") { try testManifestDirectoryEntries() }
         try runSmokeTest("testDepotDownloadProgressValues") { try testDepotDownloadProgressValues() }
         try runSmokeTest("testDownloadHistoryStore") { try testDownloadHistoryStore() }
+        try runSmokeTest("testDownloadArchiveExporter") { try testDownloadArchiveExporter() }
         try runSmokeTest("testDownloadTaskStore") { try testDownloadTaskStore() }
         try await runAsyncSmokeTest("testDownloadTaskExecutorRegistry") { try await testDownloadTaskExecutorRegistry() }
         try await runAsyncSmokeTest("testSteamHandlerRejectsInvalidTasksBeforeNetwork") { try await testSteamHandlerRejectsInvalidTasksBeforeNetwork() }
@@ -901,6 +902,123 @@ enum ManifestParserSmokeTests {
         }
     }
 
+
+    private static func testDownloadArchiveExporter() throws {
+        let fileManager = FileManager.default
+        let root = fileManager.temporaryDirectory
+            .appendingPathComponent("WorkshopDownloader-Archive-\(UUID().uuidString)", isDirectory: true)
+        let documents = root.appendingPathComponent("Documents", isDirectory: true)
+        let modDirectory = documents.appendingPathComponent("Downloads/ArchiveFixture", isDirectory: true)
+        let deepDirectory = modDirectory.appendingPathComponent("Assets/图标", isDirectory: true)
+        let binaryDirectory = modDirectory.appendingPathComponent("bin", isDirectory: true)
+        let exportTemporaryDirectory = root.appendingPathComponent("Temporary", isDirectory: true)
+        defer { try? fileManager.removeItem(at: root) }
+
+        try fileManager.createDirectory(at: deepDirectory, withIntermediateDirectories: true)
+        try fileManager.createDirectory(at: binaryDirectory, withIntermediateDirectories: true)
+
+        let manifestURL = modDirectory.appendingPathComponent("mod.json")
+        let textureURL = deepDirectory.appendingPathComponent("卡牌.png")
+        let libraryURL = binaryDirectory.appendingPathComponent("Example.dll")
+        let manifestData = Data(#"{"name":"Archive fixture","version":"1.0"}"#.utf8)
+        let textureData = Data((0..<4096).map { UInt8(($0 * 17) & 0xFF) })
+        let libraryData = Data("binary-library-payload".utf8)
+        try manifestData.write(to: manifestURL)
+        try textureData.write(to: textureURL)
+        try libraryData.write(to: libraryURL)
+
+        precondition(
+            DownloadArchiveExporter.crc32(Data("123456789".utf8)) == 0xCBF43926,
+            "ZIP exporter CRC32 implementation does not match the standard check vector"
+        )
+
+        let archiveURL = try DownloadArchiveExporter.createArchive(
+            relativePaths: [
+                "Downloads/ArchiveFixture/mod.json",
+                "Downloads/ArchiveFixture/Assets/图标/卡牌.png",
+                "Downloads/ArchiveFixture/bin/Example.dll"
+            ],
+            fileName: "Workshop-ArchiveFixture.zip",
+            documentsDirectory: documents,
+            temporaryDirectory: exportTemporaryDirectory,
+            maximumArchiveBytes: 1_048_576
+        )
+        defer { try? fileManager.removeItem(at: archiveURL) }
+
+        let integrity = try runArchiveUtility(["-t", archiveURL.path])
+        precondition(integrity.status == 0, "system unzip rejected the exported multi-file archive")
+        let listing = try runArchiveUtility(["-Z", "-1", archiveURL.path])
+        precondition(listing.status == 0, "system unzip could not list the exported archive")
+        let names = String(decoding: listing.output, as: UTF8.self)
+            .split(whereSeparator: \.isNewline)
+            .map(String.init)
+        precondition(
+            names == ["Assets/图标/卡牌.png", "bin/Example.dll", "mod.json"],
+            "ZIP export did not preserve relative paths or strip the app's Downloads folder"
+        )
+
+        let manifestFromArchive = try runArchiveUtility(["-p", archiveURL.path, "mod.json"])
+        let textureFromArchive = try runArchiveUtility(["-p", archiveURL.path, "Assets/图标/卡牌.png"])
+        let libraryFromArchive = try runArchiveUtility(["-p", archiveURL.path, "bin/Example.dll"])
+        precondition(manifestFromArchive.status == 0 && manifestFromArchive.output == manifestData, "ZIP manifest payload changed")
+        precondition(textureFromArchive.status == 0 && textureFromArchive.output == textureData, "ZIP nested UTF-8 payload changed")
+        precondition(libraryFromArchive.status == 0 && libraryFromArchive.output == libraryData, "ZIP DLL payload changed")
+
+        do {
+            _ = try DownloadArchiveExporter.createArchive(
+                relativePaths: ["Downloads/ArchiveFixture/../outside.bin"],
+                fileName: "unsafe.zip",
+                documentsDirectory: documents,
+                temporaryDirectory: exportTemporaryDirectory
+            )
+            preconditionFailure("ZIP exporter accepted a path traversal component")
+        } catch DownloadArchiveExporterError.unsafePath {
+            // Expected: archive entries must remain within the selected Mod folder.
+        }
+
+        let symlinkURL = modDirectory.appendingPathComponent("linked.bin")
+        try fileManager.createSymbolicLink(at: symlinkURL, withDestinationURL: manifestURL)
+        do {
+            _ = try DownloadArchiveExporter.createArchive(
+                relativePaths: ["Downloads/ArchiveFixture/linked.bin"],
+                fileName: "symlink.zip",
+                documentsDirectory: documents,
+                temporaryDirectory: exportTemporaryDirectory
+            )
+            preconditionFailure("ZIP exporter followed a symbolic link in the download tree")
+        } catch DownloadArchiveExporterError.fileUnavailable {
+            // Expected: only regular files tracked by download history may be exported.
+        }
+
+        do {
+            _ = try DownloadArchiveExporter.createArchive(
+                relativePaths: [
+                    "Downloads/ArchiveFixture/mod.json",
+                    "Downloads/ArchiveFixture/Assets/图标/卡牌.png"
+                ],
+                fileName: "too-large.zip",
+                documentsDirectory: documents,
+                temporaryDirectory: exportTemporaryDirectory,
+                maximumArchiveBytes: 8
+            )
+            preconditionFailure("ZIP exporter ignored the configured archive size limit")
+        } catch DownloadArchiveExporterError.archiveTooLarge {
+            // Expected: bounded export protects available device storage.
+        }
+    }
+
+    private static func runArchiveUtility(_ arguments: [String]) throws -> (status: Int32, output: Data) {
+        let process = Process()
+        let pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+        process.arguments = arguments
+        process.standardOutput = pipe
+        process.standardError = pipe
+        try process.run()
+        let output = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return (process.terminationStatus, output)
+    }
 
     private static func testDownloadTaskStore() throws {
         let fileManager = FileManager.default

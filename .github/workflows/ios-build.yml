@@ -71,7 +71,8 @@ jobs:
             -I Vendor/CZlib -I Vendor/CLZMA \
             -I "$ZSTD_PREFIX/include" \
             WorkshopDownloader/Core/Downloads/DownloadManager.swift \
-            WorkshopDownloader/Core/Downloads/DownloadHistoryStore.swift \
+            WorkshopDownloader/Core/Downloads/DownloadHistoryStore.swift \\
+            WorkshopDownloader/Core/Downloads/DownloadArchiveExporter.swift \
             WorkshopDownloader/Core/Downloads/DownloadTaskStore.swift \
             WorkshopDownloader/Core/Downloads/DownloadTaskExecutor.swift \
             WorkshopDownloader/Core/Downloads/SupplyStationDownloadTaskHandler.swift \

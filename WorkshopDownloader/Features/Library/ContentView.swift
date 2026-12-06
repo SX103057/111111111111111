@@ -57,6 +57,11 @@ struct ContentView: View {
     @State private var activeTransferTask: Task<Void, Never>?
     @State private var downloadHistory: [DownloadHistoryEntry] = []
     @State private var historyLoadError: String?
+    @State private var archiveExportingEntryID: UUID?
+    @State private var exportedArchiveEntryID: UUID?
+    @State private var exportedArchiveURL: URL?
+    @State private var archiveExportErrorEntryID: UUID?
+    @State private var archiveExportError: String?
     @State private var downloadTasks: [DownloadTaskRecord] = []
     @State private var taskStoreError: String?
     @State private var didRestoreTaskState = false
@@ -1060,6 +1065,36 @@ struct ContentView: View {
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
+
+                            HStack(spacing: 12) {
+                                if archiveExportingEntryID == entry.id {
+                                    ProgressView("正在打包完整 Mod…")
+                                        .font(.caption)
+                                } else if exportedArchiveEntryID == entry.id,
+                                          let exportedArchiveURL {
+                                    ShareLink(item: exportedArchiveURL) {
+                                        Label("分享完整 ZIP", systemImage: "archivebox")
+                                            .font(.caption)
+                                    }
+                                } else {
+                                    Button {
+                                        exportDownloadHistoryEntry(entry)
+                                    } label: {
+                                        Label("导出完整 Mod ZIP", systemImage: "archivebox")
+                                            .font(.caption)
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .disabled(archiveExportingEntryID != nil)
+                                }
+                            }
+
+                            if archiveExportErrorEntryID == entry.id,
+                               let archiveExportError {
+                                Text(archiveExportError)
+                                    .font(.caption)
+                                    .foregroundStyle(.red)
+                                    .textSelection(.enabled)
+                            }
                         }
                         .padding(.vertical, 5)
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -1387,7 +1422,53 @@ struct ContentView: View {
         }
     }
 
-        private func deleteDownloadHistory(_ entry: DownloadHistoryEntry) {
+        private func exportDownloadHistoryEntry(_ entry: DownloadHistoryEntry) {
+        guard archiveExportingEntryID == nil else { return }
+        guard let documentsDirectory = try? FileManager.default.url(
+            for: .documentDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: false
+        ) else {
+            archiveExportErrorEntryID = entry.id
+            archiveExportError = "无法访问应用下载目录。"
+            return
+        }
+
+        archiveExportingEntryID = entry.id
+        exportedArchiveEntryID = nil
+        exportedArchiveURL = nil
+        archiveExportErrorEntryID = nil
+        archiveExportError = nil
+
+        let relativePaths = entry.relativePaths
+        let identifier = entry.publishedFileID.flatMap { UInt64($0) == nil ? nil : $0 }
+            ?? entry.id.uuidString
+        let archiveName = "Workshop-\(identifier)-\(UUID().uuidString).zip"
+        let temporaryDirectory = FileManager.default.temporaryDirectory
+
+        Task {
+            do {
+                let exportTask = Task.detached(priority: .utility) {
+                    try DownloadArchiveExporter.createArchive(
+                        relativePaths: relativePaths,
+                        fileName: archiveName,
+                        documentsDirectory: documentsDirectory,
+                        temporaryDirectory: temporaryDirectory
+                    )
+                }
+                let archiveURL = try await exportTask.value
+                exportedArchiveURL = archiveURL
+                exportedArchiveEntryID = entry.id
+            } catch {
+                archiveExportErrorEntryID = entry.id
+                archiveExportError = error.localizedDescription
+            }
+            archiveExportingEntryID = nil
+        }
+    }
+
+    private func deleteDownloadHistory(_ entry: DownloadHistoryEntry) {
         guard let documentsDirectory = try? FileManager.default.url(
             for: .documentDirectory,
             in: .userDomainMask,

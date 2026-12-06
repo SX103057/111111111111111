@@ -5374,7 +5374,8 @@ enum ManifestParserSmokeTests {
     /// Downloaded mod contents are never uploaded and temporary output is always removed.
     private static func runLiveSupplyStationUGCDownloadProbe(publishedFileID: String) async {
         let appID: UInt32 = 2868840
-        let maximumOutputBytes: UInt64 = 32 * 1024 * 1024
+        let maximumOutputBytes: UInt64 = 128 * 1024 * 1024
+        let minimumSampleBytes: Int64 = 1 * 1024 * 1024
         let maximumChunkBytes = 8 * 1024 * 1024
         let maximumCatalogDetailChecks = 24
 
@@ -5406,7 +5407,7 @@ enum ManifestParserSmokeTests {
                 )
                 if let advertisedSize = descriptor.source.fileSizeBytes,
                    advertisedSize > Int64(maximumOutputBytes) {
-                    print("LIVE SUPPLY STATION UGC transfer: requested item exceeds 32 MiB; searching public catalog for a bounded sample (bytes=\(advertisedSize)).")
+                    print("LIVE SUPPLY STATION UGC transfer: requested item exceeds 128 MiB; searching public catalog for a bounded sample (bytes=\(advertisedSize)).")
                 } else if descriptor.mode == .ugc,
                           descriptor.depotID != nil,
                           descriptor.manifestID != nil,
@@ -5451,7 +5452,7 @@ enum ManifestParserSmokeTests {
                             publishedFileID: candidateID
                         )
                         guard let size = item.fileSizeBytes,
-                              size > 0,
+                              size >= minimumSampleBytes,
                               size <= Int64(maximumOutputBytes) else {
                             continue
                         }
@@ -5482,13 +5483,13 @@ enum ManifestParserSmokeTests {
                   let descriptor = selectedDescriptor,
                   let depotID = descriptor.depotID,
                   let manifestID = descriptor.manifestID else {
-                print("LIVE SUPPLY STATION UGC transfer skipped: no complete UGC catalog sample within the 32 MiB limit was found (catalogDetailsCheckedUpTo=\(maximumCatalogDetailChecks)).")
+                print("LIVE SUPPLY STATION UGC transfer skipped: no complete UGC catalog sample within the 128 MiB limit was found (catalogDetailsCheckedUpTo=\(maximumCatalogDetailChecks)).")
                 return
             }
 
             if let advertisedSize = descriptor.source.fileSizeBytes,
                advertisedSize > Int64(maximumOutputBytes) {
-                print("LIVE SUPPLY STATION UGC transfer skipped: selected item exceeds the 32 MiB probe limit.")
+                print("LIVE SUPPLY STATION UGC transfer skipped: selected item exceeds the 128 MiB probe limit.")
                 return
             }
 

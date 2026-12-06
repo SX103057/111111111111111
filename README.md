@@ -5,8 +5,8 @@
 ## 当前开发状态
 
 - 当前开发分支：`feat/pics-workshop-depot-integrated`。
-- 当前 PR 分支应用代码提交：`ae99b122fabb5fe6a704f76852068760aa5efd0c`；PR [#2](https://github.com/SX103057/111111111111111/pull/2) 仍为 Draft / Open，未合并。
-- 最新 CI：[Run #400 / 47648172475](https://github.com/SX103057/111111111111111/actions/runs/47648172475)，对应提交 `ae99b122...`，结果 **success**。
+- 当前 PR 分支应用代码提交：`ba59a14e7f111755fb3d9e5ffc06b5a6b709315b`；PR [#2](https://github.com/SX103057/111111111111111/pull/2) 仍为 Draft / Open，未合并。
+- 最近一次已完成 CI：[Run #400 / 47648172475](https://github.com/SX103057/111111111111111/actions/runs/47648172475)，对应提交 `ae99b122...`，结果 **success**；当前代码提交 `ba59a14...` 的 Run #401 / 47650332616 正在验证中。
 - 验证内容：Xcode generic iOS Release build 成功；66 项 smoke tests 通过；本地 HTTP 直链进度/取消集成测试通过；Steam Workshop 与补给站在线目录、详情、描述符探测完成；unsigned IPA 打包上传成功。
 - Steam STS2 在线授权样本：6 个请求中 5 个具备 Manifest 元数据，5 个 Manifest Request Code 均返回 `EResult=15 (AccessDenied)`；未获取这些 STS2 样本的 Manifest/Chunks。
 - 补给站在线探测：STS2 目录返回 30 项并支持下一页；所测详情身份匹配；下载描述符返回 UGC 模式、Manifest/Depot 元数据及 8 个校验端点。**Run #400 的真实 CDN UGC 文件传输步骤为 Skipped；当前没有据此宣称真实补给站文件下载成功。**

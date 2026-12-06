@@ -1418,7 +1418,7 @@
 
 ## 2026-12-06 — Run #400 与下载反馈收尾
 
-- 当前默认分支 `main` HEAD 为 `f01900b5d8be74e34fc3ac2f611a430ef0d77e97`。开发分支 `feat/pics-workshop-depot-integrated` HEAD 为 `ae99b122fabb5fe6a704f76852068760aa5efd0c`；PR #2 仍 Draft/Open，未合并。
+- 当前默认分支 `main` HEAD 为 `f01900b5d8be74e34fc3ac2f611a430ef0d77e97`。开发分支 `feat/pics-workshop-depot-integrated` 已由 `ae99b122...` 更新至 `ba59a14e7f111755fb3d9e5ffc06b5a6b709315b`；PR #2 仍 Draft/Open，未合并。
 - Run #400（Actions ID `47648172475`，HEAD `ae99b122...`）结果 `success`：Xcode generic iOS Release build 成功、66 项 smoke tests 通过、本地 HTTP 直链进度/取消集成测试通过、Steam/STS2/补给站在线探测步骤完成、unsigned IPA package/upload 成功。
 - Run #400 artifact：`WorkshopDownloader-unsigned-IPA`，ID `15986344137`，大小 1,050,109 bytes，ZIP SHA-256 `0d9352b79573b7689b376ee95234d7b7b21d6dc533ff16ceaad740d60879f14d`，到期 `2026-12-13T12:17:42Z`。IPA 未签名。
 - 用户反馈最新版本的下载进度与完成提示现在表现正常。当前代码在下载页显示运行任务进度/阶段/详情/取消入口，结果通过 alert 和“最近一次任务结果”保留；Steam 与补给站详情 sheet 也有对应进度和结果提示。
@@ -1428,3 +1428,5 @@
 - 仓库可见性当前为 Public，GitHub 仓库 license 元数据为空。项目许可证尚未指定；公开仓库提交前继续检查是否包含密钥、token、Cookie、账号数据或私人日志。
 - 尚未实现：Mod 版本/更新检测、依赖识别、合集管理、批量下载、暂停/断点续传、并行下载、VZd/VSZd 增量补丁；猫站未作为独立来源接入。
 - 下一最小可验证任务：检查本轮 CI；随后在获得明确测试条目 ID 且符合服务条款/作者许可时，手动运行补给站 UGC 真实传输探针并核对文件清单、字节数及校验结果。不要把 workflow 中 `Skipped` 的步骤写成通过。
+
+- 本轮收尾提交 `ba59a14e7f111755fb3d9e5ffc06b5a6b709315b` 的 Run #401（Actions ID `47650332616`）正在执行；Run #400 仍是最近一次完整成功验证，但不覆盖 ba59a14 的新增文件大小参数传递。检查 Run #401 结果后再更新验证状态。README 已区分最近成功的 Run #400 与当前进行中的 Run #401。

@@ -343,7 +343,7 @@ struct SteamWorkshopClient {
         ]
         for (index, id) in ids.enumerated() {
             form.queryItems?.append(
-                URLQueryItem(name: "publishedfileids[\\(index)]", value: id)
+                URLQueryItem(name: "publishedfileids[" + String(index) + "]", value: id)
             )
         }
         guard let body = form.percentEncodedQuery?.data(using: .utf8) else {
@@ -371,7 +371,7 @@ struct SteamWorkshopClient {
 
         let previews = try Self.parsePreviewURLs(data, expectedIDs: Set(ids))
         SteamDiagnosticLog.shared.append(
-            "Steam preview fallback: requested=\\(ids.count), resolved=\\(previews.count)."
+            "Steam preview fallback: requested=" + String(ids.count) + ", resolved=" + String(previews.count) + "."
         )
         return previews
     }

@@ -441,14 +441,14 @@ struct ContentView: View {
                         Text(item.title)
                             .font(.subheadline.weight(.semibold))
                             .lineLimit(2)
-                        Text("补给站提供 · AppID \(item.appID.map { String($0) } ?? "未知") · ID \(item.publishedFileID)")
+                        Text("补给站提供 · AppID " + (item.appID.map { String($0) } ?? "未知") + " · ID " + item.publishedFileID)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
                         if item.steamPreviewURL != nil {
                             Text("预览图来自 Steam；条目介绍与下载仍来自补给站")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
                         if !item.description.isEmpty {
                             Text(SteamWorkshopBrowseParser.plainTextDescription(item.description))
                                 .font(.caption2)
@@ -635,7 +635,7 @@ struct ContentView: View {
         let hasActiveTask = taskStatus == .queued || taskStatus == .running
         let supplyStationTaskStatus = matchingSupplyStationTask?.status
         let hasActiveSupplyStationTask = supplyStationTaskStatus == .queued || supplyStationTaskStatus == .running
-        return VStack(alignment: .leading, spacing: 12) {
+        return LazyVStack(alignment: .leading, spacing: 12) {
             Text(item.title)
                 .font(.title3.weight(.semibold))
 
@@ -1401,11 +1401,11 @@ struct ContentView: View {
                                 }
                             }
                             SteamDiagnosticLog.shared.append(
-                                "Supply Station preview fallback: missing=\\(missingPreviewIDs.count), resolved=\\(previews.count)."
+                                "Supply Station preview fallback: missing=" + String(missingPreviewIDs.count) + ", resolved=" + String(previews.count) + "."
                             )
                         } catch {
                             SteamDiagnosticLog.shared.append(
-                                "Supply Station preview fallback unavailable: \\(SteamDiagnosticLog.describe(error))."
+                                "Supply Station preview fallback unavailable: " + SteamDiagnosticLog.describe(error) + "."
                             )
                         }
                     }

@@ -4,16 +4,15 @@
 
 ## 当前开发状态
 
-- 当前开发分支：`feat/pics-workshop-depot-integrated`。
-- 当前 PR 分支应用代码提交：`ba59a14e7f111755fb3d9e5ffc06b5a6b709315b`；PR [#2](https://github.com/SX103057/111111111111111/pull/2) 仍为 Draft / Open，未合并。
-- 最近一次已完成 CI：[Run #400 / 47648172475](https://github.com/SX103057/111111111111111/actions/runs/47648172475)，对应提交 `ae99b122...`，结果 **success**；当前代码提交 `ba59a14...` 的 Run #401 / 47650332616 正在验证中。
-- 验证内容：Xcode generic iOS Release build 成功；66 项 smoke tests 通过；本地 HTTP 直链进度/取消集成测试通过；Steam Workshop 与补给站在线目录、详情、描述符探测完成；unsigned IPA 打包上传成功。
-- Steam STS2 在线授权样本：6 个请求中 5 个具备 Manifest 元数据，5 个 Manifest Request Code 均返回 `EResult=15 (AccessDenied)`；未获取这些 STS2 样本的 Manifest/Chunks。
-- 补给站在线探测：STS2 目录返回 30 项并支持下一页；所测详情身份匹配；下载描述符返回 UGC 模式、Manifest/Depot 元数据及 8 个校验端点。**Run #400 的真实 CDN UGC 文件传输步骤为 Skipped；当前没有据此宣称真实补给站文件下载成功。**
-- 最新 IPA artifact：[15986344137](https://github.com/SX103057/111111111111111/actions/runs/47648172475/artifacts/15986344137)，1,050,109 bytes，Artifact ZIP SHA-256：`0d9352b79573b7689b376ee95234d7b7b21d6dc533ff16ceaad740d60879f14d`，到期时间 `2026-12-13T12:17:42Z`。**IPA 未签名，安装需使用自己的合法签名方式。**
-- 用户反馈最新版本的下载进度和完成提示目前表现正常；这不替代全流程回归与真实 UGC 文件验收。
-- 仓库可见性当前为 **Public**，且 GitHub 仓库元数据中的 license 为空（尚未指定许可证）。检查提交历史和 Actions 日志，不要提交密钥、账号凭据或私人数据。
-- 默认分支 `main` 当前 HEAD：`f01900b5d8be74e34fc3ac2f611a430ef0d77e97`；上述应用更新仍在 PR #2 分支，尚未进入 main。
+- 当前开发分支：`feat/pics-workshop-depot-integrated`；当前 PR 分支最新 HEAD 为文档同步提交 `05dadb991148df77c81207c389eba550380c6f76`，应用代码提交为 `ba59a14e7f111755fb3d9e5ffc06b5a6b709315b`。
+- PR [#2](https://github.com/SX103057/111111111111111/pull/2) 仍为 Draft / Open，未合并；默认分支 `main` HEAD 为 `f01900b5d8be74e34fc3ac2f611a430ef0d77e97`。
+- 最新应用代码 CI：[Run #401 / 47650332616](https://github.com/SX103057/111111111111111/actions/runs/47650332616)，对应应用代码提交 `ba59a14...`，结果 **success**。
+- 验证内容：Xcode generic iOS Release build 成功；66 项 smoke tests 通过；本地 HTTP 直链进度/取消集成测试通过；Steam、STS2 Workshop、补给站目录/详情/下载描述符在线探测步骤完成；unsigned IPA 打包和上传成功。
+- Steam STS2 在线授权样本：6 个请求中 5 个具备 Manifest 元数据，5 个 Manifest Request Code 均返回 `EResult=15 (AccessDenied)`；没有获取这些样本的 Steam Manifest/Chunks。
+- 补给站在线探测：STS2 目录返回 30 项并支持下一页；所测详情身份匹配；下载描述符身份匹配，返回 UGC 模式、Manifest/Depot 元数据及 8 个校验端点。**Run #401 的真实 CDN UGC 文件传输步骤为 Skipped；尚无真实补给站 CDN 文件下载成功证据。**
+- 最新 IPA artifact：[15988600527](https://github.com/SX103057/111111111111111/actions/runs/47650332616/artifacts/15988600527)，1,049,958 bytes，Artifact ZIP SHA-256：`4e4c7c7ef5400d744bb9dd005a0947c47333ebdd936431161378f1c7d1f9b681`，到期时间 `2026-12-13T12:41:17Z`。**IPA 未签名，安装需使用自己的合法签名方式。**
+- 用户反馈最新版本的下载进度与完成提示目前表现正常。
+- 仓库可见性当前为 **Public**，GitHub 仓库 license 元数据为空（尚未指定许可证）。公开仓库提交前必须检查是否包含密钥、账号凭据或私人数据。
 ## Workshop 浏览与排序
 
 已接入 Steam Community Workshop 浏览页解析（SSR JSON，兼容旧 HTML fallback）、关键词查询、分页、AppID 过滤和详情查看。STS2 在线探测确认以下五种排序均可返回 30 项并支持下一页：
@@ -61,6 +60,7 @@
 - 持久化 FIFO 下载队列：单活动传输；取消当前项后保留后续任务；重试从头开始并排到队尾；重启后未完成任务标记为中断，不自动续跑。
 - 支持下载进度、取消清理、失败回滚、已完成下载历史与系统分享。
 - 删除历史时，只清理受该记录追踪的文件和空目录；保留共享目录、无关下载和未记录文件。
+- 多文件 Mod 目前只有前 3 个文件的单独分享入口；尚无整目录或 ZIP 一键导出，更多文件只显示数量提示。
 - 历史路径的读取、登记和删除会拒绝符号链接路径，避免内部链接把操作转向另一份文件。路径检查采用逐组件 `lstat`；它不是对所有并发路径替换（TOCTOU）竞态的原子防护。
 
 ## 验证边界与已知限制
@@ -95,8 +95,9 @@ GitHub Actions 生成未签名 IPA。安装前需使用用户自己的合法签�
 
 ## 下一步
 
-1. 在服务条款与作者许可允许的前提下，选择一个明确获准测试的 STS2 补给站 PublishedFileID，手动运行 workflow_dispatch 的 UGC 传输探针；核对文件数量、实际字节数、manifest/chunk 校验、SHA-1 与相对目录结构。未执行真实传输前，不把描述符探测或 mock 测试记为成功下载。
-2. 使用自己的合法签名方式安装当前 IPA，继续完成 iPad 回归：Steam/补给站浏览与搜索、分页、详情、真实下载、连续任务、取消/重试、历史删除、空目录清理和文件分享。用户已反馈进度/完成提示表现正常。
-3. 对 Steam STS2 的 Manifest AccessDenied 保留准确错误，不使用他人凭据或尝试绕过访问控制。
-4. 之后再规划 Mod 版本检测、依赖提示、合集/批量下载；暂停续传、并发下载与 VZd/VSZd 增量补丁目前均未实现。
-5. 阅读 `PROJECT_CONTEXT.md`、`docs/STEAM_UGC_PROTOCOL.md` 和最新项目上下文补记后再修改协议层；每次应用代码变更均以精确 commit SHA 对应的 CI 结果为准。
+1. 在服务条款与作者许可允许的前提下，使用 GitHub Actions 手动运行 UGC 传输探针。工作流默认选用公开目录样本 `3847749746`，也允许填写其他获准测试的 PublishedFileID；核对文件数量、实际字节数、manifest/chunk 校验、SHA-1 与相对目录结构。普通 push 构建会跳过该步骤。
+2. 继续完成 iPad 真机回归：Steam/补给站浏览、搜索、分页、详情、真实下载、连续任务、取消/重试、历史删除、空目录清理和文件分享。用户已反馈进度/完成提示表现正常。
+3. 实现多文件 Mod 的整目录/ZIP 导出；当前仅能逐个分享前 3 个文件，不适合作为完整 Mod 的最终导出体验。
+4. 对 Steam STS2 的 Manifest AccessDenied 保留准确错误，不使用他人凭据或尝试绕过访问控制。
+5. 之后再规划 Mod 版本检测、依赖提示、合集/批量下载；暂停续传、并发下载与 VZd/VSZd 增量补丁目前均未实现。
+6. 每次应用代码变更均以精确 commit SHA 对应的 CI 结果为准；继续阅读 `PROJECT_CONTEXT.md` 与 `docs/STEAM_UGC_PROTOCOL.md` 后再做协议修改。

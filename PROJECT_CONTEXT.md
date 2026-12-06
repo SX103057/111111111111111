@@ -1430,3 +1430,16 @@
 - 下一最小可验证任务：检查本轮 CI；随后在获得明确测试条目 ID 且符合服务条款/作者许可时，手动运行补给站 UGC 真实传输探针并核对文件清单、字节数及校验结果。不要把 workflow 中 `Skipped` 的步骤写成通过。
 
 - 本轮收尾提交 `ba59a14e7f111755fb3d9e5ffc06b5a6b709315b` 的 Run #401（Actions ID `47650332616`）正在执行；Run #400 仍是最近一次完整成功验证，但不覆盖 ba59a14 的新增文件大小参数传递。检查 Run #401 结果后再更新验证状态。README 已区分最近成功的 Run #400 与当前进行中的 Run #401。
+
+
+## 2026-12-06 — Run #401 完成与导出缺口复核
+
+- 应用代码提交 `ba59a14e7f111755fb3d9e5ffc06b5a6b709315b` 对应 Run #401（Actions ID `47650332616`）已完成，结果 `success`。Xcode generic iOS Release build 成功；66 项 smoke tests 通过；本地 HTTP 直链进度/取消集成测试通过；Steam、STS2 Workshop、补给站目录/详情/下载描述符在线探测步骤完成；unsigned IPA package/upload 成功。
+- Run #401 artifact：`WorkshopDownloader-unsigned-IPA`，ID `15988600527`，大小 1,049,958 bytes，ZIP SHA-256 `4e4c7c7ef5400d744bb9dd005a0947c47333ebdd936431161378f1c7d1f9b681`，到期 `2026-12-13T12:41:17Z`。IPA 未签名。
+- 本轮代码变更通过 CI：Steam 普通直链 handler 将 `item.fileSize` 传入 DownloadManager；设置页补给站状态已修正为“已接入（目录/详情/UGC/DIRECT，实机待验）”。
+- Run #401 STS2 Steam Manifest 请求：6 个样本请求中 5 个具备 Manifest metadata，5 个请求均返回 `EResult=15 (AccessDenied)`，未获取这些 STS2 样本的 Manifest/Chunks。
+- Run #401 补给站在线结果：目录 30 项、`hasNextPage=true`、`totalCount=6515`；所测详情身份匹配；描述符身份匹配、模式为 UGC，存在 Manifest/Depot 元数据和 8 个校验端点。手动真实 CDN UGC 文件传输步骤仍为 `skipped`，本轮没有真实文件下载结果。
+- 下载历史 UI 复核发现：每条记录只展示 `relativePaths.prefix(3)` 的逐文件 ShareLink；超过 3 个文件只显示数量，没有整目录或 ZIP 导出。这是完整 Mod 转移体验的明确缺口，后续应实现并对多层相对路径、文件数量和大文件做测试。
+- 用户已反馈最新版本的下载进度与完成提示表现正常；不得将这一项扩大解释为完整 iPad 回归全部通过。
+- 当前 PR 分支 HEAD 为文档提交 `05dadb991148df77c81207c389eba550380c6f76`，其中应用代码头为 `ba59a14...`。PR #2 仍 Draft/Open，未合并。默认分支 main 仍为 `f01900b...`。
+- 仓库当前可见性为 Public，license 元数据为空。下一最小任务：手动运行 workflow_dispatch 的补给站 UGC 真实传输探针（默认条目 `3847749746`，仍需符合服务条款/作者许可）；取得真实下载结果后核对文件清单、实际大小、SHA-1 和目录结构。随后实现整目录/ZIP 导出。

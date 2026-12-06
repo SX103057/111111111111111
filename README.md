@@ -6,9 +6,9 @@
 
 - 当前开发分支：`feat/pics-workshop-depot-integrated`。完整 Mod ZIP 导出已实现；提交 `963d6e2d4cd2e1eb96bff7d4dae3812340ac492b` 修复多个 Mod 之间的分享 URL 状态串扰，按历史记录 UUID 独立保存导出结果。提交 `cafd888a98b30fe3f4d1df93827b14e1ba5527dc` 将手动真实 UGC 探针总输出限制统一为 32 MiB、单个 Manifest/Chunk 8 MiB，并增加边界配置回归测试。
 - PR [#2](https://github.com/SX103057/111111111111111/pull/2) 仍为 Draft / Open，未合并；默认分支 `main` HEAD 为 `f01900b5d8be74e34fc3ac2f611a430ef0d77e97`。
-- ZIP 分享状态隔离 CI：[Run #408 / 47654680805](https://github.com/SX103057/111111111111111/actions/runs/47654680805)，HEAD `963d6e2...`，结果 **success**。UGC 探针 32 MiB 边界修正 CI：[Run #409 / 47655310526](https://github.com/SX103057/111111111111111/actions/runs/47655310526)，HEAD `cafd888...`，结果 **success**。手动真实传输首次成功：[Run #410 / 47655813482](https://github.com/SX103057/111111111111111/actions/runs/47655813482)，HEAD `77f319a...`，workflow_dispatch，结果 **success**；在公开小样本 `3851749171` 上完成 Manifest、3 个 Chunk、2 个文件和 SHA-1 校验。当前 Run #411 正验证显式临时目录清理检查。
+- ZIP 分享状态隔离 CI：[Run #408 / 47654680805](https://github.com/SX103057/111111111111111/actions/runs/47654680805)，HEAD `963d6e2...`，结果 **success**。UGC 探针 32 MiB 边界修正 CI：[Run #409 / 47655310526](https://github.com/SX103057/111111111111111/actions/runs/47655310526)，HEAD `cafd888...`，结果 **success**。手动真实传输首次成功：[Run #410 / 47655813482](https://github.com/SX103057/111111111111111/actions/runs/47655813482)，HEAD `77f319a...`，workflow_dispatch，结果 **success**；在公开小样本 `3851749171` 上完成 Manifest、3 个 Chunk、2 个文件和 SHA-1 校验。Run #411 / 47657409940（HEAD 759efb8...）已成功：70 项 smoke tests 通过，新增临时目录删除及不存在性验证通过；真实 UGC probe 在成功日志前确认输出目录已删除。
 - `testDownloadArchiveExporter` 在 smoke suite 的重复执行轮次中均 PASS：标准 CRC32、ZIP 结构、UTF-8 中文路径、文件清单、逐文件原始字节一致性、路径穿越拒绝、符号链接拒绝和归档大小限制均有覆盖。
-- Run #410 IPA artifact：[15989604950](https://github.com/SX103057/111111111111111/actions/runs/47655813482/artifacts/15989604950)，1,083,992 bytes，Artifact ZIP SHA-256：`ce8e94cce5792c9644628f909626efdf79c4762fb1394183a264951bc01408d7`，到期时间 `2026-12-13T13:38:09Z`。**IPA 未签名，安装需使用自己的合法签名方式。**
+- 最新 IPA artifact（Run #411）：[15991276716](https://github.com/SX103057/111111111111111/actions/runs/47657409940/artifacts/15991276716)，1,083,992 bytes，Artifact ZIP SHA-256：`d8d337a84e937786e3daecc4172de37ca190d3ad42dd10b2967f9760918d2351`，到期时间 `2026-12-13T13:54:00Z`。**IPA 未签名，安装需使用自己的合法签名方式。**
 - 完整 ZIP 导出已接入下载历史：后台流式写入临时目录，完成后提供 iOS 分享面板入口；ZIP 保留 Mod 内部相对路径和 UTF-8 文件名，采用 STORE（不压缩）/ZIP32，单个归档数据量上限 2 GiB，不支持 ZIP64。
 - 用户反馈下载进度和完成提示表现正常；跨 Mod ZIP 分享入口回退问题已修复并通过 Run #408 CI。用户最新反馈认为该问题应已解决；仍需在真实文件上确认 A、B 两份 ZIP 的内容身份及 Files 保存结果。
 - Steam STS2 在线授权样本仍是 6 个请求中 5 个具备 Manifest 元数据，5 个 Manifest Request Code 均返回 `EResult=15 (AccessDenied)`；没有获取这些 STS2 样本的 Steam Manifest/Chunks。
@@ -49,7 +49,7 @@
 - UGC 路径支持 manifest/chunk 获取、CDN token 刷新、文件组装与完整性校验；DIRECT 路径使用受限 HTTPS 下载。
 - 下载任务使用独立来源标识和历史记录，不与 Steam Community 来源静默互换。
 - 在线已验证：STS2 目录、条目详情、UGC 下载描述符和一个真实 CDN UGC 文件传输可用。Run #410 成功样本 ID `3851749171`，文件数 2、实际输出 1,706,730 bytes、逐文件 SHA-1 校验通过；请求的默认 ID `3847749746` 因超过 32 MiB 探针限制而未传输。
-- 已添加手动在线 UGC 传输探针：仅 UGC 模式执行，Manifest/单 Chunk 上限 8 MiB、总解码和输出上限 32 MiB，文件只写入 runner 临时目录，不上传文件内容。Run #410 已实际执行一次，详情见上；当前代码进一步增加显式清理后的存在性检查，等待 Run #411 验证。
+- 已添加手动在线 UGC 传输探针：仅 UGC 模式执行，Manifest/单 Chunk 上限 8 MiB、总解码和输出上限 32 MiB，文件只写入 runner 临时目录，不上传文件内容。Run #410 已实际执行一次，详情见上；当前代码已增加显式清理后的存在性检查，Run #411 验证通过。
 - **UGC 模式的真实 CDN 文件传输已对公开小样本完成一次端到端验证。** DIRECT 模式尚未做真实 CDN/文件样本验收；UGC 结果也不代表所有工坊条目都可下载。在线描述符成功与真实文件传输成功仍须分别记录。
 
 ### 猫站
@@ -98,7 +98,7 @@ GitHub Actions 生成未签名 IPA。安装前需使用用户自己的合法签�
 
 ## 下一步
 
-1. 完成 Run #411 对真实 UGC 探针临时目录清理的显式验证；随后评估是否需要针对指定大体积条目提高探针上限或通过分文件/分阶段方法验证（不得为了通过而取消资源保护）。
+1. 推进下载历史的来源版本记录与只读更新检查。完成后再评估是否需要对指定大体积条目用受控方式验证，不得为通过探针而取消资源保护。
 2. 使用自己的合法签名方式安装最新 IPA，在 iPad 验证浏览、搜索、分页、详情、下载队列、取消/重试、历史删除、空目录清理，以及新 ZIP 导出的分享面板、Files 保存和多文件目录结构。
 3. 对 Steam STS2 Manifest AccessDenied 保留准确错误，不使用他人凭据或尝试绕过访问控制。
 4. 后续再规划 Mod 版本检测、依赖提示、合集/批量下载；暂停续传、并发下载与 VZd/VSZd 增量补丁目前均未实现。

@@ -101,11 +101,19 @@ enum DownloadHistoryRevisionToken {
 
         switch (savedPayload, remotePayload, source) {
         case let (.steam(savedManifest, savedTime), .steam(remoteManifest, remoteTime), .steamAnonymous):
-            // hcontent_file maps to the Workshop manifest/content identity.
-            if let savedManifest, let remoteManifest {
-                return savedManifest == remoteManifest ? .current : .updateAvailable
+            // hcontent_file is the primary content identity when it was captured at download time.
+            if let savedManifest {
+                if let remoteManifest {
+                    return savedManifest == remoteManifest ? .current : .updateAvailable
+                }
+                // A newer update watermark is useful evidence of change, but an unchanged or
+                // older watermark cannot replace the missing content identity.
+                if let savedTime, let remoteTime, remoteTime > savedTime {
+                    return .updateAvailable
+                }
+                return .unknown
             }
-            // Older/partial records can fall back to the remote Workshop update watermark.
+            // Older/partial records without hcontent_file can use the remote update watermark.
             if let savedTime, let remoteTime {
                 return remoteTime > savedTime ? .updateAvailable : .current
             }

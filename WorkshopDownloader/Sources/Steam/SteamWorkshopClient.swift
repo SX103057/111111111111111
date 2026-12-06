@@ -336,10 +336,9 @@ struct SteamWorkshopClient {
         guard !ids.isEmpty else { return [:] }
 
         var form = URLComponents()
+        // GetPublishedFileDetails documents only itemcount and publishedfileids[n].
         form.queryItems = [
-            URLQueryItem(name: "itemcount", value: String(ids.count)),
-            URLQueryItem(name: "includechildren", value: "false"),
-            URLQueryItem(name: "appid", value: String(appID))
+            URLQueryItem(name: "itemcount", value: String(ids.count))
         ]
         for (index, id) in ids.enumerated() {
             form.queryItems?.append(
@@ -402,7 +401,8 @@ struct SteamWorkshopClient {
             guard let rawID = stringValue(item["publishedfileid"]),
                   expectedIDs.contains(rawID),
                   integerValue(item["result"]) == 1,
-                  integerValue(item["visibility"]) == 0,
+                  let visibility = integerValue(item["visibility"]),
+                  visibility == 0 || visibility == 3,
                   integerValue(item["banned"]) == 0,
                   let rawURL = stringValue(item["preview_url"]),
                   let components = URLComponents(string: rawURL),

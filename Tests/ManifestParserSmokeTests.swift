@@ -5360,6 +5360,13 @@ enum ManifestParserSmokeTests {
               {
                 "publishedfileid": "1234567894",
                 "result": 1,
+                "visibility": 3,
+                "banned": 0,
+                "preview_url": "https://images.example.invalid/unlisted.jpg"
+              },
+              {
+                "publishedfileid": "1234567895",
+                "result": 1,
                 "visibility": 0,
                 "banned": 0,
                 "preview_url": "http://images.example.invalid/insecure.jpg"
@@ -5371,14 +5378,15 @@ enum ManifestParserSmokeTests {
 
         let previews = try SteamWorkshopClient.parsePreviewURLs(
             fixture,
-            expectedIDs: ["1234567890", "1234567891", "1234567892", "1234567893", "1234567894"]
+            expectedIDs: ["1234567890", "1234567891", "1234567892", "1234567893", "1234567894", "1234567895"]
         )
-        precondition(previews.count == 2)
+        precondition(previews.count == 3)
         precondition(previews["1234567890"]?.absoluteString == "https://images.example.invalid/preview-a.jpg")
         precondition(previews["1234567891"]?.absoluteString == "https://images.example.invalid/preview-b.jpg")
+        precondition(previews["1234567894"]?.absoluteString == "https://images.example.invalid/unlisted.jpg")
         precondition(previews["1234567892"] == nil)
         precondition(previews["1234567893"] == nil)
-        precondition(previews["1234567894"] == nil)
+        precondition(previews["1234567895"] == nil)
     }
 
     private static func testSupplyStationCatalogPageParsing() throws {

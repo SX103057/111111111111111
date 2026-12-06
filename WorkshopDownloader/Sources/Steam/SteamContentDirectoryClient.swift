@@ -994,12 +994,13 @@ extension SteamContentDirectoryClient {
         }
 
         try Task.checkCancellation()
+        let regularOutputFileCount = manifest.files.filter { $0.isRegularFile }.count
         await progress?(.init(
             phase: .assemblingFiles,
             completedUnits: 0,
-            totalUnits: manifest.files.count
+            totalUnits: regularOutputFileCount
         ))
-        SteamDiagnosticLog.shared.append("\(sourceName): assembling \(manifest.files.count) output files.")
+        SteamDiagnosticLog.shared.append("\(sourceName): assembling \(regularOutputFileCount) regular output files.")
         let savedURLs = try SteamDepotFileWriter.writeAll(
             files: manifest.files,
             chunkDirectoryURL: chunkStoreDirectory,

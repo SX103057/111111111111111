@@ -119,6 +119,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testVerifiedFileWriterAndCollisionProtection") { try testVerifiedFileWriterAndCollisionProtection() }
         try runSmokeTest("testTransactionalDepotWriter") { try testTransactionalDepotWriter() }
         try runSmokeTest("testDiskBackedDepotWriter") { try testDiskBackedDepotWriter() }
+        try runSmokeTest("testManifestDirectoryEntries") { try testManifestDirectoryEntries() }
         try runSmokeTest("testDepotDownloadProgressValues") { try testDepotDownloadProgressValues() }
         try runSmokeTest("testDownloadHistoryStore") { try testDownloadHistoryStore() }
         try runSmokeTest("testDownloadTaskStore") { try testDownloadTaskStore() }
@@ -173,7 +174,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testManifestZIPRejectsCorruptCRC") { try testManifestZIPRejectsCorruptCRC() }
         try runSmokeTest("testManifestZIPRejectsMultipleEntries") { try testManifestZIPRejectsMultipleEntries() }
 
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, in-flight cancellation, diagnostic redaction and ZIP: 65 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, in-flight cancellation, diagnostic redaction and ZIP: 66 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -1865,6 +1866,98 @@ enum ManifestParserSmokeTests {
         } catch is CancellationError {
             let remaining = try FileManager.default.contentsOfDirectory(atPath: cancelledRoot.path)
             precondition(remaining.isEmpty, "cancelled staging left files behind")
+        }
+    }
+
+    private static func testManifestDirectoryEntries() throws {
+        let payload = Data("BaseLib-content".utf8)
+        let chunk = SteamDepotChunk(
+            id: Data(repeating: 0x6D, count: 20),
+            checksum: SteamDepotChunkProcessor.adler32ZeroSeed(payload),
+            offset: 0,
+            compressedLength: UInt32(payload.count),
+            uncompressedLength: UInt32(payload.count)
+        )
+        let directory = SteamDepotManifestFile(
+            path: "BaseLib",
+            size: 0,
+            flags: 64,
+            contentSHA1: Data(repeating: 0xFF, count: 20),
+            linkTarget: nil,
+            chunks: []
+        )
+        let file = SteamDepotManifestFile(
+            path: "BaseLib/manifest.json",
+            size: UInt64(payload.count),
+            flags: 0,
+            contentSHA1: Data(),
+            linkTarget: nil,
+            chunks: [chunk]
+        )
+        precondition(directory.isDirectory)
+        precondition(!directory.isRegularFile)
+        precondition(file.isRegularFile)
+
+        let parsedManifest = SteamDepotManifest(
+            depotID: 1,
+            manifestID: 1,
+            createdAt: Date(),
+            encryptedCRC: 0,
+            filenamesEncrypted: false,
+            files: [directory, file]
+        )
+        precondition(parsedManifest.uniqueChunks == [chunk])
+
+        let budget = try SteamDepotFileWriter.validateOutputBudget(
+            files: [directory, file],
+            maximumTotalOutputBytes: UInt64(payload.count),
+            maximumFileBytes: payload.count
+        )
+        precondition(budget == UInt64(payload.count))
+
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("WorkshopDirectoryEntry-\(UUID().uuidString)", isDirectory: true)
+        let chunkDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("WorkshopDirectoryChunks-\(UUID().uuidString)", isDirectory: true)
+        defer {
+            try? FileManager.default.removeItem(at: root)
+            try? FileManager.default.removeItem(at: chunkDirectory)
+        }
+        try FileManager.default.createDirectory(at: chunkDirectory, withIntermediateDirectories: false)
+        try payload.write(to: chunkDirectory.appendingPathComponent(chunk.idHex))
+
+        let written = try SteamDepotFileWriter.writeAll(
+            files: [directory, file],
+            chunkDirectoryURL: chunkDirectory,
+            to: root
+        )
+        precondition(written.count == 1, "directory entries must not be returned as regular files")
+        let directoryURL = root.appendingPathComponent("BaseLib", isDirectory: true)
+        let attributes = try FileManager.default.attributesOfItem(atPath: directoryURL.path)
+        precondition(attributes[.type] as? FileAttributeType == .typeDirectory)
+        let writtenBytes = try Data(contentsOf: written[0])
+        precondition(writtenBytes == payload)
+
+        let conflictRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("WorkshopDirectoryConflict-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: conflictRoot) }
+        let conflictingFile = SteamDepotManifestFile(
+            path: "BaseLib",
+            size: 0,
+            flags: 0,
+            contentSHA1: Data(),
+            linkTarget: nil,
+            chunks: []
+        )
+        do {
+            _ = try SteamDepotFileWriter.writeAll(
+                files: [directory, conflictingFile],
+                chunkDirectoryURL: chunkDirectory,
+                to: conflictRoot
+            )
+            preconditionFailure("a regular file was allowed to shadow a directory entry")
+        } catch SteamDepotManifestError.invalidFile {
+            // Expected: directory/file path conflicts are rejected before publishing.
         }
     }
 

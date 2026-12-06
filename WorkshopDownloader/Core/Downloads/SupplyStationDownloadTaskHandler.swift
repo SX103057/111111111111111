@@ -34,12 +34,35 @@ struct SupplyStationDownloadTaskHandler: DownloadTaskSourceHandler {
         let appID = identity.appID
         let publishedFileID = identity.publishedFileID
 
+        SteamDiagnosticLog.shared.append(
+            "Supply Station download: started, appID=\(appID), publishedFileID=\(publishedFileID)."
+        )
         try Task.checkCancellation()
         progress(.init(phase: .resolvingItemDetails))
-        let descriptor = try await apiClient.fetchDescriptor(
-            appID: appID,
-            publishedFileID: publishedFileID
-        )
+        let descriptor: ValidatedSupplyStationDescriptor
+        do {
+            descriptor = try await apiClient.fetchDescriptor(
+                appID: appID,
+                publishedFileID: publishedFileID
+            )
+            let suppliedEndpointCount = descriptor.source.endpoints.count
+            let usableEndpointCount = descriptor.endpoints.count
+            let rejectedEndpointCount = max(0, suppliedEndpointCount - usableEndpointCount)
+            SteamDiagnosticLog.shared.append(
+                "Supply Station descriptor: validated, mode=\(descriptor.mode == .direct ? "DIRECT" : "UGC"), endpoints=\(suppliedEndpointCount), usableHTTPS=\(usableEndpointCount), rejected=\(rejectedEndpointCount)."
+            )
+        } catch {
+            let safeReason: String
+            if let descriptorError = error as? SupplyStationDescriptorError {
+                safeReason = descriptorError.localizedDescription
+            } else {
+                safeReason = String(describing: type(of: error))
+            }
+            SteamDiagnosticLog.shared.append(
+                "Supply Station descriptor: failed, appID=\(appID), publishedFileID=\(publishedFileID), reason=\(safeReason)."
+            )
+            throw error
+        }
         try Task.checkCancellation()
 
         let title = descriptor.source.title.isEmpty ? record.title : descriptor.source.title

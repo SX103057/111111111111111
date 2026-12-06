@@ -3861,6 +3861,24 @@ enum ManifestParserSmokeTests {
         precondition(validatedUGC.endpoints.first?.origin == "https://cdn.example.invalid")
         precondition(validatedUGC.endpoints.first?.query == "", "null descriptor CDN query was not normalized to empty")
 
+        // A malformed/insecure endpoint must be skipped when a later HTTPS endpoint is usable.
+        let mixedEndpointJSON = String(data: validUGCJSON, encoding: .utf8)!
+            .replacingOccurrences(
+                of: "\"endpoints\": [\n            { \"origin\": \"https://cdn.example.invalid\", \"query\": null }\n          ],",
+                with: "\"endpoints\": [\n            { \"origin\": \"http://insecure.example.invalid\", \"query\": null },\n            { \"origin\": \"https://cdn.example.invalid\", \"query\": null }\n          ],"
+            )
+        let mixedEndpointDescriptor = try decoder.decode(
+            SupplyStationDescriptor.self,
+            from: Data(mixedEndpointJSON.utf8)
+        )
+        let validatedMixedEndpointDescriptor = try mixedEndpointDescriptor.validated(
+            for: 2868840,
+            publishedFileID: "1234567890",
+            now: now
+        )
+        precondition(validatedMixedEndpointDescriptor.endpoints.count == 1)
+        precondition(validatedMixedEndpointDescriptor.endpoints.first?.origin == "https://cdn.example.invalid")
+
         let insecureEndpointJSON = String(data: validUGCJSON, encoding: .utf8)!
             .replacingOccurrences(
                 of: "https://cdn.example.invalid",

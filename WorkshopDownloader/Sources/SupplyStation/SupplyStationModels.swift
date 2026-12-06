@@ -86,17 +86,28 @@ struct SupplyStationDescriptor: Decodable, Equatable {
                 throw SupplyStationDescriptorError.invalidUGCDescriptor
             }
 
-            let validatedEndpoints = try endpoints.enumerated().map { index, endpoint in
+            // Treat endpoints as an ordered fallback list: reject insecure entries,
+            // but do not discard valid HTTPS alternatives because one entry is malformed.
+            var validatedEndpoints: [ValidatedSupplyStationEndpoint] = []
+            var firstEndpointFailure: (index: Int, reason: String)?
+            for (index, endpoint) in endpoints.enumerated() {
                 let result = endpoint.validationResult()
-                guard let validatedEndpoint = result.value else {
-                    throw SupplyStationDescriptorError.invalidEndpointDetails(
-                        index: index,
-                        reason: result.failureReason ?? "validation_failed"
+                if let validatedEndpoint = result.value {
+                    validatedEndpoints.append(validatedEndpoint)
+                } else if firstEndpointFailure == nil {
+                    firstEndpointFailure = (
+                        index,
+                        result.failureReason ?? "validation_failed"
                     )
                 }
-                return validatedEndpoint
             }
             guard !validatedEndpoints.isEmpty else {
+                if let failure = firstEndpointFailure {
+                    throw SupplyStationDescriptorError.invalidEndpointDetails(
+                        index: failure.index,
+                        reason: failure.reason
+                    )
+                }
                 throw SupplyStationDescriptorError.invalidUGCDescriptor
             }
             return ValidatedSupplyStationDescriptor(

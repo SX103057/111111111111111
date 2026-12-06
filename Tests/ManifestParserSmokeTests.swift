@@ -5507,7 +5507,20 @@ enum ManifestParserSmokeTests {
                 maximumManifestBytes: maximumChunkBytes,
                 maximumChunkBytes: maximumChunkBytes
             )
-            let resourceSource = try await session.makeResourceSource()
+            let underlyingResourceSource = try await session.makeResourceSource()
+            let resourceSource = SteamDepotResourceSource(
+                depotKey: underlyingResourceSource.depotKey,
+                fetchManifest: {
+                    let data = try await underlyingResourceSource.fetchManifest()
+                    print("LIVE SUPPLY STATION UGC diagnostic: manifest response received, bytes=\(data.count).")
+                    return data
+                },
+                fetchChunk: { chunkIDHex in
+                    let data = try await underlyingResourceSource.fetchChunk(chunkIDHex)
+                    print("LIVE SUPPLY STATION UGC diagnostic: chunk response received, bytes=\(data.count).")
+                    return data
+                }
+            )
 
             try fileManager.createDirectory(
                 at: outputDirectory,
@@ -5556,6 +5569,21 @@ enum ManifestParserSmokeTests {
             print(
                 "LIVE SUPPLY STATION UGC TRANSFER SUCCESS: appID=\(appID), publishedFileID=\(selectedPublishedFileID), depotID=\(depotID), manifestID=\(manifestID), files=\(savedURLs.count), totalOutputBytes=\(totalBytes), perFileSHA1Verified=true, temporaryOutputWillBeRemoved=true."
             )
+        } catch let error as SteamDepotManifestError {
+            // Emit only the stable error case; associated details may contain paths or remote data.
+            let category: String
+            switch error {
+            case .truncatedData: category = "truncatedData"
+            case .invalidSection: category = "invalidSection"
+            case .sectionTooLarge: category = "sectionTooLarge"
+            case .missingPayload: category = "missingPayload"
+            case .missingMetadata: category = "missingMetadata"
+            case .invalidProtobuf: category = "invalidProtobuf"
+            case .invalidChunk: category = "invalidChunk"
+            case .invalidFile: category = "invalidFile"
+            case .unsafePath: category = "unsafePath"
+            }
+            print("LIVE SUPPLY STATION UGC TRANSFER FAILED: appID=\(appID), errorType=SteamDepotManifestError, category=\(category), sensitiveDetailsWithheld=true.")
         } catch {
             // Do not log URLs, query strings, request codes, CDN tokens, or descriptor secrets.
             print("LIVE SUPPLY STATION UGC TRANSFER FAILED: appID=\(appID), errorType=\(String(reflecting: type(of: error))), sensitiveDetailsWithheld=true.")

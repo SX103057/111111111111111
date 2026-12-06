@@ -5369,12 +5369,14 @@ enum ManifestParserSmokeTests {
     }
 
 
-    /// Performs a real, explicitly selected Spire Supply Station UGC transfer.
-    /// The probe never uploads downloaded mod contents and always removes its temporary output.
+    /// Performs a bounded real Spire Supply Station UGC transfer.
+    /// The requested item is tried first; oversized items fall back to small public catalog entries.
+    /// Downloaded mod contents are never uploaded and temporary output is always removed.
     private static func runLiveSupplyStationUGCDownloadProbe(publishedFileID: String) async {
         let appID: UInt32 = 2868840
         let maximumOutputBytes: UInt64 = 32 * 1024 * 1024
         let maximumChunkBytes = 8 * 1024 * 1024
+        let maximumCatalogDetailChecks = 24
 
         guard SupplyStationDescriptor.isPositiveDecimal(publishedFileID) else {
             print("LIVE SUPPLY STATION UGC transfer skipped: PublishedFileID must be a positive decimal integer.")
@@ -5392,29 +5394,108 @@ enum ManifestParserSmokeTests {
         }
 
         do {
-            print("LIVE SUPPLY STATION UGC transfer: requesting descriptor for appID=\(appID), publishedFileID=\(publishedFileID).")
             let apiClient = SupplyStationAPIClient()
-            let descriptor = try await apiClient.fetchDescriptor(
-                appID: appID,
-                publishedFileID: publishedFileID
-            )
-            guard descriptor.mode == .ugc,
+            var selectedPublishedFileID: String?
+            var selectedDescriptor: ValidatedSupplyStationDescriptor?
+
+            print("LIVE SUPPLY STATION UGC transfer: trying requested item appID=\(appID), publishedFileID=\(publishedFileID).")
+            do {
+                let descriptor = try await apiClient.fetchDescriptor(
+                    appID: appID,
+                    publishedFileID: publishedFileID
+                )
+                if let advertisedSize = descriptor.source.fileSizeBytes,
+                   advertisedSize > Int64(maximumOutputBytes) {
+                    print("LIVE SUPPLY STATION UGC transfer: requested item exceeds 32 MiB; searching public catalog for a bounded sample (bytes=\(advertisedSize)).")
+                } else if descriptor.mode == .ugc,
+                          descriptor.depotID != nil,
+                          descriptor.manifestID != nil,
+                          descriptor.depotKey?.count == 32 {
+                    selectedPublishedFileID = publishedFileID
+                    selectedDescriptor = descriptor
+                } else {
+                    print("LIVE SUPPLY STATION UGC transfer: requested item is not a complete UGC descriptor; searching public catalog.")
+                }
+            } catch {
+                print("LIVE SUPPLY STATION UGC transfer: requested item descriptor unavailable; searching public catalog.")
+            }
+
+            if selectedDescriptor == nil {
+                var candidateIDs: [String] = []
+                let sorts: [SupplyStationCatalogSort] = [.recent, .updated, .subscriptions]
+                for sort in sorts {
+                    do {
+                        let page = try await apiClient.fetchCatalog(
+                            appID: appID,
+                            page: 1,
+                            pageSize: 30,
+                            sort: sort
+                        )
+                        candidateIDs.append(contentsOf: page.items.map(\.publishedFileID))
+                    } catch {
+                        print("LIVE SUPPLY STATION UGC catalog scan: sort=\(sort.rawValue) unavailable.")
+                    }
+                }
+
+                var seen = Set<String>()
+                candidateIDs = candidateIDs.filter {
+                    $0 != publishedFileID && seen.insert($0).inserted
+                }
+
+                var checkedDetails = 0
+                for candidateID in candidateIDs.prefix(maximumCatalogDetailChecks) {
+                    checkedDetails += 1
+                    do {
+                        let item = try await apiClient.fetchCatalogItem(
+                            appID: appID,
+                            publishedFileID: candidateID
+                        )
+                        guard let size = item.fileSizeBytes,
+                              size > 0,
+                              size <= Int64(maximumOutputBytes) else {
+                            continue
+                        }
+
+                        let descriptor = try await apiClient.fetchDescriptor(
+                            appID: appID,
+                            publishedFileID: candidateID
+                        )
+                        guard descriptor.mode == .ugc,
+                              descriptor.depotID != nil,
+                              descriptor.manifestID != nil,
+                              descriptor.depotKey?.count == 32 else {
+                            continue
+                        }
+
+                        selectedPublishedFileID = candidateID
+                        selectedDescriptor = descriptor
+                        print("LIVE SUPPLY STATION UGC sample selected: publishedFileID=\(candidateID), advertisedBytes=\(size), catalogDetailsChecked=\(checkedDetails).")
+                        break
+                    } catch {
+                        // Public catalog entries can be unavailable or have expired descriptors.
+                        // Continue scanning without exposing server or authorization details.
+                    }
+                }
+            }
+
+            guard let selectedPublishedFileID,
+                  let descriptor = selectedDescriptor,
                   let depotID = descriptor.depotID,
-                  let manifestID = descriptor.manifestID,
-                  descriptor.depotKey?.count == 32 else {
-                print("LIVE SUPPLY STATION UGC transfer skipped: selected item did not return a complete UGC descriptor.")
+                  let manifestID = descriptor.manifestID else {
+                print("LIVE SUPPLY STATION UGC transfer skipped: no complete UGC catalog sample within the 32 MiB limit was found (catalogDetailsCheckedUpTo=\(maximumCatalogDetailChecks)).")
                 return
             }
 
             if let advertisedSize = descriptor.source.fileSizeBytes,
                advertisedSize > Int64(maximumOutputBytes) {
-                print("LIVE SUPPLY STATION UGC transfer skipped: advertised size exceeds the 32 MiB probe limit (bytes=\(advertisedSize)).")
+                print("LIVE SUPPLY STATION UGC transfer skipped: selected item exceeds the 32 MiB probe limit.")
                 return
             }
 
+            print("LIVE SUPPLY STATION UGC transfer: downloading selected item publishedFileID=\(selectedPublishedFileID), depotID=\(depotID), manifestID=\(manifestID).")
             let selection = SupplyStationDownloadSelection(
                 appID: appID,
-                publishedFileID: publishedFileID,
+                publishedFileID: selectedPublishedFileID,
                 gameBranch: nil,
                 selectedManifestID: manifestID
             )
@@ -5472,11 +5553,11 @@ enum ManifestParserSmokeTests {
             }
 
             print(
-                "LIVE SUPPLY STATION UGC TRANSFER SUCCESS: appID=\(appID), publishedFileID=\(publishedFileID), depotID=\(depotID), manifestID=\(manifestID), files=\(savedURLs.count), totalOutputBytes=\(totalBytes), perFileSHA1Verified=true, temporaryOutputWillBeRemoved=true."
+                "LIVE SUPPLY STATION UGC TRANSFER SUCCESS: appID=\(appID), publishedFileID=\(selectedPublishedFileID), depotID=\(depotID), manifestID=\(manifestID), files=\(savedURLs.count), totalOutputBytes=\(totalBytes), perFileSHA1Verified=true, temporaryOutputWillBeRemoved=true."
             )
         } catch {
             // Do not log URLs, query strings, request codes, CDN tokens, or descriptor secrets.
-            print("LIVE SUPPLY STATION UGC TRANSFER FAILED: appID=\(appID), publishedFileID=\(publishedFileID), errorType=\(String(reflecting: type(of: error))), sensitiveDetailsWithheld=true.")
+            print("LIVE SUPPLY STATION UGC TRANSFER FAILED: appID=\(appID), errorType=\(String(reflecting: type(of: error))), sensitiveDetailsWithheld=true.")
         }
     }
 

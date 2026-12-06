@@ -691,6 +691,11 @@ enum ManifestParserSmokeTests {
             manifestID: 123,
             updatedAtEpochSeconds: 1_700_000_000
         )
+        let supplyStationVersion = DownloadHistoryRevisionToken.supplyStation(
+            contentVersion: "v1.2",
+            manifestID: 42,
+            versionID: "manifest:42"
+        )
         let steamEntry = try store.record(
             source: .steamAnonymous,
             sourceItemID: "3677098410",
@@ -718,7 +723,7 @@ enum ManifestParserSmokeTests {
             title: "Spire Supply Station sample",
             gameName: "Slay the Spire 2",
             authorName: "Supply Station author",
-            version: "v1.2",
+            version: supplyStationVersion,
             method: .other,
             fileURLs: [supplyStationArchiveFile],
             documentsDirectory: documents,
@@ -742,8 +747,16 @@ enum ManifestParserSmokeTests {
         precondition(reloaded.count == 2, "history did not survive store recreation")
         precondition(reloaded[0].source == .supplyStation && reloaded[1].source == .steamAnonymous, "history chronological order is incorrect")
         precondition(reloaded[1].relativePaths.count == 2, "Steam file list did not survive reload")
-        precondition(reloaded[0].version == "v1.2", "Supply Station version did not survive history reload")
+        precondition(reloaded[0].version == supplyStationVersion, "Supply Station wrev2 token did not survive history reload")
         precondition(reloaded[1].version == steamVersion, "Steam revision token did not survive history reload")
+        precondition(
+            DownloadHistoryRevisionToken.compare(
+                saved: reloaded[0].version,
+                remote: supplyStationVersion,
+                source: .supplyStation
+            ) == .current,
+            "reloaded Supply Station wrev2 token did not compare correctly"
+        )
 
         do {
             _ = try store.record(
@@ -1044,6 +1057,10 @@ enum ManifestParserSmokeTests {
             manifestID: 200,
             versionID: "snapshot:201"
         )
+        let missingRemoteVersionID = DownloadHistoryRevisionToken.supplyStation(
+            contentVersion: "revision-A",
+            manifestID: 200
+        )
         precondition(savedStation != nil && sameStation != nil)
         precondition(
             DownloadHistoryRevisionToken.compare(
@@ -1076,6 +1093,14 @@ enum ManifestParserSmokeTests {
                 source: .supplyStation
             ) == .updateAvailable,
             "changed Supply Station versionId must be reported"
+        )
+        precondition(
+            DownloadHistoryRevisionToken.compare(
+                saved: savedStation,
+                remote: missingRemoteVersionID,
+                source: .supplyStation
+            ) == .unknown,
+            "a saved Supply Station versionId missing remotely must remain unknown"
         )
         let legacySupplyStationToken = "wrev1|supplyStation|200|cmV2aXNpb24tQQ=="
         precondition(
@@ -4331,6 +4356,7 @@ enum ManifestParserSmokeTests {
           "title": "Synthetic direct fixture",
           "fileName": "fixture.zip",
           "contentVersion": "fixture-v2",
+          "versionId": "direct:fixture-v2",
           "directUrl": "https://files.example.invalid/fixture.zip",
           "expiresAt": "2026-12-04T12:00:00Z"
         }
@@ -4399,6 +4425,7 @@ enum ManifestParserSmokeTests {
             publishedFileID: "1234567890",
             now: now
         )
+        precondition(direct.versionID == "direct:fixture-v2", "DIRECT descriptor versionId was not decoded")
         precondition(validatedDIRECT.mode == .direct)
         precondition(validatedDIRECT.directURL?.scheme == "https")
         precondition(validatedDIRECT.endpoints.isEmpty)

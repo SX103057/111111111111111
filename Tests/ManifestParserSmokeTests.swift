@@ -403,7 +403,7 @@ enum ManifestParserSmokeTests {
         precondition(DownloadTaskExecutionError.directFileUnavailable.errorDescription != nil)
         precondition(DownloadTaskExecutionError.steamPipeUnavailable.errorDescription != nil)
         precondition(DownloadTaskExecutionError.unsupportedMethod.errorDescription != nil)
-        precondition(DownloadTaskExecutionError.sourceUnavailable(.supplyStation).errorDescription?.contains("猫站") == true)
+        precondition(DownloadTaskExecutionError.sourceUnavailable(.supplyStation).errorDescription?.contains("尖塔补给站") == true)
         precondition(DownloadTaskExecutionError.sourceUnavailable(.importedFile).errorDescription?.contains("本地文件") == true)
     }
 
@@ -676,10 +676,10 @@ enum ManifestParserSmokeTests {
         try fileManager.createDirectory(at: supplyStationPayloadDirectory, withIntermediateDirectories: true)
         let steamManifestFile = documents.appendingPathComponent("Downloads/Steam/mod.bin")
         let steamConfigFile = documents.appendingPathComponent("Downloads/Steam/config.json")
-        let supplyStationArchiveFile = supplyStationPayloadDirectory.appendingPathComponent("cat-mod.zip")
+        let supplyStationArchiveFile = supplyStationPayloadDirectory.appendingPathComponent("spire-supply-station-mod.zip")
         try Data("steam-payload".utf8).write(to: steamManifestFile)
         try Data(#"{"enabled":true}"#.utf8).write(to: steamConfigFile)
-        try Data("cat-station-payload".utf8).write(to: supplyStationArchiveFile)
+        try Data("spire-supply-station-payload".utf8).write(to: supplyStationArchiveFile)
         try Data("outside".utf8).write(to: outside)
 
         let store = DownloadHistoryStore(
@@ -714,7 +714,7 @@ enum ManifestParserSmokeTests {
 
         let supplyStationEntries = try store.record(
             source: .supplyStation,
-            sourceItemID: "cat-mod-42",
+            sourceItemID: "spire-supply-station-mod-42",
             title: "Spire Supply Station sample",
             gameName: "Slay the Spire 2",
             authorName: "Supply Station author",
@@ -727,7 +727,7 @@ enum ManifestParserSmokeTests {
         precondition(supplyStationEntries.count == 2, "Supply Station history entry was not stored beside Steam history")
         precondition(supplyStationEntries[0].source == .supplyStation, "Supply Station source kind was not preserved")
         precondition(supplyStationEntries[0].source.displayName == "尖塔补给站", "Supply Station history source label is incorrect")
-        precondition(supplyStationEntries[0].relativePaths == ["Downloads/SupplyStation/Assets/Icons/cat-mod.zip"], "Cat Station relative path is incorrect")
+        precondition(supplyStationEntries[0].relativePaths == ["Downloads/SupplyStation/Assets/Icons/spire-supply-station-mod.zip"], "Spire Supply Station relative path is incorrect")
 
         let persistedURL = support.appendingPathComponent("download-history.json")
         let persistedText = try String(contentsOf: persistedURL, encoding: .utf8)

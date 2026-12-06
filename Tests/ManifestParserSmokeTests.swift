@@ -1015,6 +1015,18 @@ enum ManifestParserSmokeTests {
             manifestID: nil,
             updatedAtEpochSeconds: 200
         )
+        let savedSteamManifest = DownloadHistoryRevisionToken.steam(
+            manifestID: 300,
+            updatedAtEpochSeconds: 100
+        )
+        let missingRemoteManifestSameTime = DownloadHistoryRevisionToken.steam(
+            manifestID: nil,
+            updatedAtEpochSeconds: 100
+        )
+        let missingRemoteManifestNewerTime = DownloadHistoryRevisionToken.steam(
+            manifestID: nil,
+            updatedAtEpochSeconds: 200
+        )
         precondition(
             DownloadHistoryRevisionToken.compare(
                 saved: timeOnlyOld,
@@ -1022,6 +1034,22 @@ enum ManifestParserSmokeTests {
                 source: .steamAnonymous
             ) == .updateAvailable,
             "Steam timestamp fallback must use the remote update watermark"
+        )
+        precondition(
+            DownloadHistoryRevisionToken.compare(
+                saved: savedSteamManifest,
+                remote: missingRemoteManifestSameTime,
+                source: .steamAnonymous
+            ) == .unknown,
+            "a saved Steam hcontent_file missing remotely must not be reported as current"
+        )
+        precondition(
+            DownloadHistoryRevisionToken.compare(
+                saved: savedSteamManifest,
+                remote: missingRemoteManifestNewerTime,
+                source: .steamAnonymous
+            ) == .updateAvailable,
+            "a newer Steam update watermark can still reveal change when hcontent_file is missing"
         )
         precondition(
             DownloadHistoryRevisionToken.compare(

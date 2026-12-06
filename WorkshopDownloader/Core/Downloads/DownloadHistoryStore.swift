@@ -117,18 +117,34 @@ enum DownloadHistoryRevisionToken {
             .supplyStation
         ):
             var comparableFieldFound = false
-            if let savedManifest, let remoteManifest {
-                comparableFieldFound = true
-                if savedManifest != remoteManifest { return .updateAvailable }
+            var savedIdentityFieldMissingRemotely = false
+
+            if let savedManifest {
+                if let remoteManifest {
+                    comparableFieldFound = true
+                    if savedManifest != remoteManifest { return .updateAvailable }
+                } else {
+                    savedIdentityFieldMissingRemotely = true
+                }
             }
-            if let savedContentVersion, let remoteContentVersion {
-                comparableFieldFound = true
-                if savedContentVersion != remoteContentVersion { return .updateAvailable }
+            if let savedContentVersion {
+                if let remoteContentVersion {
+                    comparableFieldFound = true
+                    if savedContentVersion != remoteContentVersion { return .updateAvailable }
+                } else {
+                    savedIdentityFieldMissingRemotely = true
+                }
             }
-            if let savedVersionID, let remoteVersionID {
-                comparableFieldFound = true
-                if savedVersionID != remoteVersionID { return .updateAvailable }
+            if let savedVersionID {
+                if let remoteVersionID {
+                    comparableFieldFound = true
+                    if savedVersionID != remoteVersionID { return .updateAvailable }
+                } else {
+                    savedIdentityFieldMissingRemotely = true
+                }
             }
+
+            if savedIdentityFieldMissingRemotely { return .unknown }
             return comparableFieldFound ? .current : .unknown
 
         default:

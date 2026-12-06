@@ -284,10 +284,13 @@ struct ContentView: View {
                                     Text(item.authorName.isEmpty ? "作者信息未提供" : item.authorName)
                                         .font(.caption).foregroundStyle(.secondary)
                                     if !item.description.isEmpty {
-                                        Text(SteamWorkshopBrowseParser.plainTextDescription(item.description))
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(2)
+                                        WorkshopPlainTextView(
+                                            source: item.description,
+                                            font: .caption2,
+                                            lineLimit: 2,
+                                            isSelectable: false
+                                        )
+                                        .foregroundStyle(.secondary)
                                     }
                                     if let metrics = item.metrics {
                                         let metricLabels = [
@@ -450,10 +453,13 @@ struct ContentView: View {
                                 .foregroundStyle(.secondary)
                         }
                         if !item.description.isEmpty {
-                            Text(SteamWorkshopBrowseParser.plainTextDescription(item.description))
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(2)
+                            WorkshopPlainTextView(
+                                source: item.description,
+                                font: .caption2,
+                                lineLimit: 2,
+                                isSelectable: false
+                            )
+                            .foregroundStyle(.secondary)
                         }
                         if !item.tags.isEmpty {
                             Text(item.tags.joined(separator: " · "))
@@ -517,7 +523,6 @@ struct ContentView: View {
 
     private func supplyStationItemCard(_ item: SupplyStationCatalogItem) -> some View {
         let appIDString = item.appID.map { String($0) }
-        let readableDescription = SteamWorkshopBrowseParser.plainTextDescription(item.description)
         let matchingTask = downloadTasks.first {
             $0.source == .supplyStation
                 && $0.appID == appIDString
@@ -583,15 +588,18 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("完整简介（补给站）")
                     .font(.headline)
-                if readableDescription.isEmpty {
+                if item.description.isEmpty {
                     Text("补给站未提供简介。")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 } else {
-                    Text(readableDescription)
-                        .font(.subheadline)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
+                    WorkshopPlainTextView(
+                        source: item.description,
+                        font: .subheadline,
+                        lineLimit: nil,
+                        isSelectable: true
+                    )
+                    .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
@@ -1558,5 +1566,39 @@ private struct ContentPlaceholder: View {
             Spacer()
         }
         .padding()
+    }
+}
+
+private struct WorkshopPlainTextView: View {
+    let source: String
+    let font: Font
+    let lineLimit: Int?
+    let isSelectable: Bool
+
+    @State private var renderedText: String?
+
+    var body: some View {
+        Group {
+            if let renderedText {
+                if isSelectable {
+                    Text(renderedText)
+                        .textSelection(.enabled)
+                } else {
+                    Text(renderedText)
+                }
+            } else {
+                Text("正在整理简介…")
+            }
+        }
+        .font(font)
+        .lineLimit(lineLimit)
+        .task(id: source) {
+            let sourceSnapshot = source
+            let result = await Task.detached(priority: .userInitiated) {
+                SteamWorkshopBrowseParser.plainTextDescription(sourceSnapshot)
+            }.value
+            guard !Task.isCancelled else { return }
+            renderedText = result
+        }
     }
 }

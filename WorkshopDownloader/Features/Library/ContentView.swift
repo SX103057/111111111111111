@@ -1371,7 +1371,7 @@ struct ContentView: View {
             } else {
                 let missingPreviewIDs = result.items
                     .filter { $0.previewURL == nil && $0.imageURLs.isEmpty }
-                    .map(\\.publishedFileID)
+                    .map { $0.publishedFileID }
                 if !missingPreviewIDs.isEmpty {
                     let querySnapshot = supplyStationQuery
                     let sortSnapshot = supplyStationSort

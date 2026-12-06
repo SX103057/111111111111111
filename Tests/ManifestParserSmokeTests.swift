@@ -105,6 +105,9 @@ private final class SupplyStationTestFileManager: FileManager {
 
 @main
 enum ManifestParserSmokeTests {
+    private static let liveSupplyStationMaximumOutputBytes: UInt64 = 32 * 1024 * 1024
+    private static let liveSupplyStationMaximumChunkBytes = 8 * 1024 * 1024
+
     static func main() async throws {
         try runSmokeTest("testValidManifestAndUnknownFields") { try testValidManifestAndUnknownFields() }
         try runSmokeTest("testSteamAES256ECBVector") { try testSteamAES256ECBVector() }
@@ -123,6 +126,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testDepotDownloadProgressValues") { try testDepotDownloadProgressValues() }
         try runSmokeTest("testDownloadHistoryStore") { try testDownloadHistoryStore() }
         try runSmokeTest("testDownloadArchiveExportRegistry") { try testDownloadArchiveExportRegistry() }
+        try runSmokeTest("testLiveSupplyStationProbeBounds") { try testLiveSupplyStationProbeBounds() }
         try runSmokeTest("testDownloadArchiveExporter") { try testDownloadArchiveExporter() }
         try runSmokeTest("testDownloadTaskStore") { try testDownloadTaskStore() }
         try await runAsyncSmokeTest("testDownloadTaskExecutorRegistry") { try await testDownloadTaskExecutorRegistry() }
@@ -176,7 +180,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testManifestZIPRejectsCorruptCRC") { try testManifestZIPRejectsCorruptCRC() }
         try runSmokeTest("testManifestZIPRejectsMultipleEntries") { try testManifestZIPRejectsMultipleEntries() }
 
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, in-flight cancellation, diagnostic redaction and ZIP: 68 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, in-flight cancellation, diagnostic redaction and ZIP: 69 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -5741,14 +5745,29 @@ enum ManifestParserSmokeTests {
     }
 
 
+    private static func testLiveSupplyStationProbeBounds() throws {
+        precondition(
+            liveSupplyStationMaximumOutputBytes == 32 * 1024 * 1024,
+            "live UGC probe total output limit must match its 32 MiB workflow contract"
+        )
+        precondition(
+            liveSupplyStationMaximumChunkBytes == 8 * 1024 * 1024,
+            "live UGC probe per-manifest/chunk limit must remain 8 MiB"
+        )
+        precondition(
+            liveSupplyStationMaximumChunkBytes <= liveSupplyStationMaximumOutputBytes,
+            "per-chunk limit cannot exceed the total output limit"
+        )
+    }
+
     /// Performs a bounded real Spire Supply Station UGC transfer.
     /// The requested item is tried first; oversized items fall back to small public catalog entries.
     /// Downloaded mod contents are never uploaded and temporary output is always removed.
     private static func runLiveSupplyStationUGCDownloadProbe(publishedFileID: String) async {
         let appID: UInt32 = 2868840
-        let maximumOutputBytes: UInt64 = 128 * 1024 * 1024
+        let maximumOutputBytes = Self.liveSupplyStationMaximumOutputBytes
         let minimumSampleBytes: Int64 = 1 * 1024 * 1024
-        let maximumChunkBytes = 8 * 1024 * 1024
+        let maximumChunkBytes = Self.liveSupplyStationMaximumChunkBytes
         let maximumCatalogDetailChecks = 24
 
         guard SupplyStationDescriptor.isPositiveDecimal(publishedFileID) else {
@@ -5779,7 +5798,7 @@ enum ManifestParserSmokeTests {
                 )
                 if let advertisedSize = descriptor.source.fileSizeBytes,
                    advertisedSize > Int64(maximumOutputBytes) {
-                    print("LIVE SUPPLY STATION UGC transfer: requested item exceeds 128 MiB; searching public catalog for a bounded sample (bytes=\(advertisedSize)).")
+                    print("LIVE SUPPLY STATION UGC transfer: requested item exceeds 32 MiB; searching public catalog for a bounded sample (bytes=\(advertisedSize)).")
                 } else if descriptor.mode == .ugc,
                           descriptor.depotID != nil,
                           descriptor.manifestID != nil,
@@ -5855,13 +5874,13 @@ enum ManifestParserSmokeTests {
                   let descriptor = selectedDescriptor,
                   let depotID = descriptor.depotID,
                   let manifestID = descriptor.manifestID else {
-                print("LIVE SUPPLY STATION UGC transfer skipped: no complete UGC catalog sample within the 128 MiB limit was found (catalogDetailsCheckedUpTo=\(maximumCatalogDetailChecks)).")
+                print("LIVE SUPPLY STATION UGC transfer skipped: no complete UGC catalog sample within the 32 MiB limit was found (catalogDetailsCheckedUpTo=\(maximumCatalogDetailChecks)).")
                 return
             }
 
             if let advertisedSize = descriptor.source.fileSizeBytes,
                advertisedSize > Int64(maximumOutputBytes) {
-                print("LIVE SUPPLY STATION UGC transfer skipped: selected item exceeds the 128 MiB probe limit.")
+                print("LIVE SUPPLY STATION UGC transfer skipped: selected item exceeds the 32 MiB probe limit.")
                 return
             }
 

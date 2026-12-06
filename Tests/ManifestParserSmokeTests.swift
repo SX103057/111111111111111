@@ -671,15 +671,15 @@ enum ManifestParserSmokeTests {
             at: documents.appendingPathComponent("Downloads/Steam", isDirectory: true),
             withIntermediateDirectories: true
         )
-        let catDirectory = documents.appendingPathComponent("Downloads/CatStation", isDirectory: true)
-        let catPayloadDirectory = catDirectory.appendingPathComponent("Assets/Icons", isDirectory: true)
-        try fileManager.createDirectory(at: catPayloadDirectory, withIntermediateDirectories: true)
+        let supplyStationDirectory = documents.appendingPathComponent("Downloads/SupplyStation", isDirectory: true)
+        let supplyStationPayloadDirectory = supplyStationDirectory.appendingPathComponent("Assets/Icons", isDirectory: true)
+        try fileManager.createDirectory(at: supplyStationPayloadDirectory, withIntermediateDirectories: true)
         let steamManifestFile = documents.appendingPathComponent("Downloads/Steam/mod.bin")
         let steamConfigFile = documents.appendingPathComponent("Downloads/Steam/config.json")
-        let catArchiveFile = catPayloadDirectory.appendingPathComponent("cat-mod.zip")
+        let supplyStationArchiveFile = supplyStationPayloadDirectory.appendingPathComponent("cat-mod.zip")
         try Data("steam-payload".utf8).write(to: steamManifestFile)
         try Data(#"{"enabled":true}"#.utf8).write(to: steamConfigFile)
-        try Data("cat-station-payload".utf8).write(to: catArchiveFile)
+        try Data("cat-station-payload".utf8).write(to: supplyStationArchiveFile)
         try Data("outside".utf8).write(to: outside)
 
         let store = DownloadHistoryStore(
@@ -712,21 +712,22 @@ enum ManifestParserSmokeTests {
         precondition(steamEntry[0].totalBytes == Int64("steam-payload".utf8.count + #"{"enabled":true}"#.utf8.count), "Steam history byte total is incorrect")
         precondition(steamEntry[0].relativePaths.allSatisfy(DownloadHistoryStore.isSafeRelativePath), "Steam history contains an unsafe relative path")
 
-        let catEntries = try store.record(
+        let supplyStationEntries = try store.record(
             source: .supplyStation,
             sourceItemID: "cat-mod-42",
-            title: "Cat Station sample",
+            title: "Spire Supply Station sample",
             gameName: "Slay the Spire 2",
-            authorName: "Cat author",
+            authorName: "Supply Station author",
             version: "v1.2",
             method: .other,
-            fileURLs: [catArchiveFile],
+            fileURLs: [supplyStationArchiveFile],
             documentsDirectory: documents,
             completedAt: Date(timeIntervalSince1970: 200)
         )
-        precondition(catEntries.count == 2, "Cat Station history entry was not stored beside Steam history")
-        precondition(catEntries[0].source == .supplyStation, "Cat Station source kind was not preserved")
-        precondition(catEntries[0].relativePaths == ["Downloads/CatStation/Assets/Icons/cat-mod.zip"], "Cat Station relative path is incorrect")
+        precondition(supplyStationEntries.count == 2, "Supply Station history entry was not stored beside Steam history")
+        precondition(supplyStationEntries[0].source == .supplyStation, "Supply Station source kind was not preserved")
+        precondition(supplyStationEntries[0].source.displayName == "尖塔补给站", "Supply Station history source label is incorrect")
+        precondition(supplyStationEntries[0].relativePaths == ["Downloads/SupplyStation/Assets/Icons/cat-mod.zip"], "Cat Station relative path is incorrect")
 
         let persistedURL = support.appendingPathComponent("download-history.json")
         let persistedText = try String(contentsOf: persistedURL, encoding: .utf8)
@@ -768,7 +769,7 @@ enum ManifestParserSmokeTests {
             sourceItemID: "first",
             title: "First",
             method: .other,
-            fileURLs: [catArchiveFile],
+            fileURLs: [supplyStationArchiveFile],
             documentsDirectory: documents,
             completedAt: Date(timeIntervalSince1970: 100)
         )
@@ -786,12 +787,12 @@ enum ManifestParserSmokeTests {
         precondition(limited.count == 1 && limited[0].title == "Second", "history retention limit was not enforced")
 
         let removed = try store.remove(
-            id: catEntries[0].id,
+            id: supplyStationEntries[0].id,
             documentsDirectory: documents
         )
         precondition(removed.count == 1 && removed[0].source == .steamAnonymous, "history entry removal failed")
-        precondition(!fileManager.fileExists(atPath: catArchiveFile.path), "history removal left the completed local download on disk")
-        precondition(!fileManager.fileExists(atPath: catDirectory.path), "history removal left empty nested download folders behind")
+        precondition(!fileManager.fileExists(atPath: supplyStationArchiveFile.path), "history removal left the completed local download on disk")
+        precondition(!fileManager.fileExists(atPath: supplyStationDirectory.path), "history removal left empty nested download folders behind")
         let downloadsDirectory = documents.appendingPathComponent("Downloads", isDirectory: true)
         precondition(fileManager.fileExists(atPath: downloadsDirectory.path), "history removal deleted the shared Downloads root")
         precondition(fileManager.fileExists(atPath: steamManifestFile.path), "history removal deleted another entry's file")

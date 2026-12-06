@@ -10,7 +10,7 @@ enum DownloadHistoryMethod: String, Codable {
 extension WorkshopSourceKind {
     var displayName: String {
         switch self {
-        case .supplyStation: return "猫站"
+        case .supplyStation: return "尖塔补给站"
         case .steamAnonymous: return "Steam 工坊"
         case .importedFile: return "本地文件"
         }

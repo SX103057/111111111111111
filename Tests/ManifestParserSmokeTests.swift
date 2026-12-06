@@ -122,6 +122,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testManifestDirectoryEntries") { try testManifestDirectoryEntries() }
         try runSmokeTest("testDepotDownloadProgressValues") { try testDepotDownloadProgressValues() }
         try runSmokeTest("testDownloadHistoryStore") { try testDownloadHistoryStore() }
+        try runSmokeTest("testDownloadArchiveExportRegistry") { try testDownloadArchiveExportRegistry() }
         try runSmokeTest("testDownloadArchiveExporter") { try testDownloadArchiveExporter() }
         try runSmokeTest("testDownloadTaskStore") { try testDownloadTaskStore() }
         try await runAsyncSmokeTest("testDownloadTaskExecutorRegistry") { try await testDownloadTaskExecutorRegistry() }
@@ -175,7 +176,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testManifestZIPRejectsCorruptCRC") { try testManifestZIPRejectsCorruptCRC() }
         try runSmokeTest("testManifestZIPRejectsMultipleEntries") { try testManifestZIPRejectsMultipleEntries() }
 
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, in-flight cancellation, diagnostic redaction and ZIP: 67 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, in-flight cancellation, diagnostic redaction and ZIP: 68 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -902,6 +903,53 @@ enum ManifestParserSmokeTests {
         }
     }
 
+
+    private static func testDownloadArchiveExportRegistry() throws {
+        var registry = DownloadArchiveExportRegistry()
+        let entryA = UUID()
+        let entryB = UUID()
+        let archiveA = URL(fileURLWithPath: "/tmp/Workshop-A.zip")
+        let archiveB = URL(fileURLWithPath: "/tmp/Workshop-B.zip")
+        let replacementArchiveA = URL(fileURLWithPath: "/tmp/Workshop-A-new.zip")
+
+        registry.setArchiveURL(archiveA, for: entryA)
+        precondition(
+            registry.archiveURL(for: entryA) == archiveA,
+            "archive registry did not retain the first entry's ZIP URL"
+        )
+
+        // Exporting a second Mod must not clear or replace the first Mod's share target.
+        registry.setArchiveURL(archiveB, for: entryB)
+        precondition(
+            registry.archiveURL(for: entryA) == archiveA,
+            "exporting a second entry cleared the first entry's ZIP URL"
+        )
+        precondition(
+            registry.archiveURL(for: entryB) == archiveB,
+            "archive registry did not retain the second entry's ZIP URL"
+        )
+
+        // Replacing one entry must leave every other entry untouched.
+        registry.setArchiveURL(replacementArchiveA, for: entryA)
+        precondition(
+            registry.archiveURL(for: entryA) == replacementArchiveA,
+            "archive registry did not replace the selected entry's ZIP URL"
+        )
+        precondition(
+            registry.archiveURL(for: entryB) == archiveB,
+            "replacing one entry changed another entry's ZIP URL"
+        )
+
+        let removedArchive = registry.removeArchive(for: entryA)
+        precondition(
+            removedArchive == replacementArchiveA && registry.archiveURL(for: entryA) == nil,
+            "archive registry did not remove the selected entry"
+        )
+        precondition(
+            registry.archiveURL(for: entryB) == archiveB,
+            "removing one entry changed another entry's ZIP URL"
+        )
+    }
 
     private static func testDownloadArchiveExporter() throws {
         let fileManager = FileManager.default

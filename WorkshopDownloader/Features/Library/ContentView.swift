@@ -58,8 +58,7 @@ struct ContentView: View {
     @State private var downloadHistory: [DownloadHistoryEntry] = []
     @State private var historyLoadError: String?
     @State private var archiveExportingEntryID: UUID?
-    @State private var exportedArchiveEntryID: UUID?
-    @State private var exportedArchiveURL: URL?
+    @State private var exportedArchives = DownloadArchiveExportRegistry()
     @State private var archiveExportErrorEntryID: UUID?
     @State private var archiveExportError: String?
     @State private var downloadTasks: [DownloadTaskRecord] = []
@@ -1070,8 +1069,7 @@ struct ContentView: View {
                                 if archiveExportingEntryID == entry.id {
                                     ProgressView("正在打包完整 Mod…")
                                         .font(.caption)
-                                } else if exportedArchiveEntryID == entry.id,
-                                          let exportedArchiveURL {
+                                } else if let exportedArchiveURL = exportedArchives.archiveURL(for: entry.id) {
                                     ShareLink(item: exportedArchiveURL) {
                                         Label("分享完整 ZIP", systemImage: "archivebox")
                                             .font(.caption)
@@ -1436,8 +1434,6 @@ struct ContentView: View {
         }
 
         archiveExportingEntryID = entry.id
-        exportedArchiveEntryID = nil
-        exportedArchiveURL = nil
         archiveExportErrorEntryID = nil
         archiveExportError = nil
 
@@ -1458,8 +1454,7 @@ struct ContentView: View {
                     )
                 }
                 let archiveURL = try await exportTask.value
-                exportedArchiveURL = archiveURL
-                exportedArchiveEntryID = entry.id
+                exportedArchives.setArchiveURL(archiveURL, for: entry.id)
             } catch {
                 archiveExportErrorEntryID = entry.id
                 archiveExportError = error.localizedDescription
@@ -1484,6 +1479,9 @@ struct ContentView: View {
                 id: entry.id,
                 documentsDirectory: documentsDirectory
             )
+            if let archiveURL = exportedArchives.removeArchive(for: entry.id) {
+                try? FileManager.default.removeItem(at: archiveURL)
+            }
             historyLoadError = nil
             reconcileCompletedTasksWithHistory()
             statusMessage = "已删除本地文件和下载记录：\(entry.title)"

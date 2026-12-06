@@ -32,6 +32,25 @@ enum DownloadArchiveExporterError: LocalizedError {
     }
 }
 
+/// Keeps each completed download's ZIP URL attached to its own history entry.
+/// Exporting another Mod must not replace an earlier entry's share target.
+struct DownloadArchiveExportRegistry {
+    private var archiveURLs: [UUID: URL] = [:]
+
+    func archiveURL(for entryID: UUID) -> URL? {
+        archiveURLs[entryID]
+    }
+
+    mutating func setArchiveURL(_ url: URL, for entryID: UUID) {
+        archiveURLs[entryID] = url
+    }
+
+    @discardableResult
+    mutating func removeArchive(for entryID: UUID) -> URL? {
+        archiveURLs.removeValue(forKey: entryID)
+    }
+}
+
 /// Creates a standards-compliant, uncompressed ZIP archive without loading whole
 /// Mod files into memory. File bytes are streamed in bounded chunks and CRC32 is
 /// checked again while writing to detect changes between the preflight and copy pass.

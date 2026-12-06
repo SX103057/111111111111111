@@ -60,6 +60,11 @@ struct ContentView: View {
     @State private var downloadTasks: [DownloadTaskRecord] = []
     @State private var taskStoreError: String?
     @State private var didRestoreTaskState = false
+    @State private var isTaskResultAlertPresented = false
+    @State private var taskResultAlertTitle = ""
+    @State private var taskResultAlertMessage = ""
+    @State private var latestTaskResultTitle: String?
+    @State private var latestTaskResultMessage: String?
 
     private let steamClient = SteamWorkshopClient()
     private let supplyStationClient = SupplyStationAPIClient()
@@ -123,6 +128,11 @@ struct ContentView: View {
             }
         }
         .onAppear(perform: loadApplicationState)
+        .alert(Text(taskResultAlertTitle), isPresented: $isTaskResultAlertPresented) {
+            Button("知道了", role: .cancel) {}
+        } message: {
+            Text(taskResultAlertMessage)
+        }
     }
 
     private var discoveryContent: some View {
@@ -825,6 +835,56 @@ struct ContentView: View {
 
     private var downloadsContent: some View {
         List {
+            if isDownloading {
+                Section("当前下载") {
+                    VStack(alignment: .leading, spacing: 9) {
+                        Text(downloadTasks.first(where: { $0.status == .running })?.title ?? "正在执行下载任务")
+                            .font(.headline)
+                            .lineLimit(2)
+                        Text(downloadProgress?.phase.title ?? "正在准备下载")
+                            .font(.subheadline.weight(.semibold))
+                        if let fraction = downloadProgress?.fractionCompleted {
+                            HStack(spacing: 10) {
+                                ProgressView(value: fraction)
+                                Text("\(Int((fraction * 100).rounded()))%")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                        } else {
+                            ProgressView()
+                        }
+                        Text(downloadProgress?.detail ?? "正在连接下载来源并准备文件…")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        Button("取消当前下载", role: .destructive) {
+                            activeTransferTask?.cancel()
+                        }
+                        .font(.footnote)
+                        .buttonStyle(.borderless)
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+
+            if let latestTaskResultTitle, let latestTaskResultMessage {
+                Section("最近一次任务结果") {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Label(
+                            latestTaskResultTitle,
+                            systemImage: latestTaskResultTitle == "下载完成"
+                                ? "checkmark.circle.fill"
+                                : (latestTaskResultTitle == "下载失败" ? "exclamationmark.circle.fill" : "xmark.circle")
+                        )
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(latestTaskResultTitle == "下载完成" ? .green : (latestTaskResultTitle == "下载失败" ? .red : .secondary))
+                        Text(latestTaskResultMessage)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                    .padding(.vertical, 3)
+                }
+            }
             if let historyLoadError {
                 Section {
                     Label("下载历史读取失败：\(historyLoadError)", systemImage: "exclamationmark.triangle")
@@ -1164,7 +1224,14 @@ struct ContentView: View {
                 downloadedDepotURLs = result.fileURLs
             }
             updateDownloadTask(record.id, status: .completed)
+            // The handler writes history to disk; refresh the in-memory list immediately
+            // so the Downloads tab reflects the result without a manual refresh.
+            loadDownloadHistory()
             statusMessage = result.statusMessage
+            presentTaskResult(
+                title: "下载完成",
+                message: "\(record.title)\n\(result.statusMessage)"
+            )
         } catch {
             let wasCancelled = Task.isCancelled
                 || error is CancellationError
@@ -1172,6 +1239,10 @@ struct ContentView: View {
             if wasCancelled {
                 updateDownloadTask(record.id, status: .cancelled)
                 statusMessage = "当前任务已取消；后续排队任务将继续。"
+                presentTaskResult(
+                    title: "下载已取消",
+                    message: "\(record.title)\n后续排队任务将继续。"
+                )
             } else {
                 SteamDiagnosticLog.shared.append(
                     "Download task failed: source=\(record.source.rawValue), method=\(record.method.rawValue), error=\(SteamDiagnosticLog.describe(error))."
@@ -1189,9 +1260,21 @@ struct ContentView: View {
                 statusMessage = record.source == .steamAnonymous && record.method == .steamPipe
                     ? "SteamPipe 下载失败：\(error.localizedDescription)"
                     : "任务失败：\(error.localizedDescription)"
+                presentTaskResult(
+                    title: "下载失败",
+                    message: "\(record.title)\n\(error.localizedDescription)"
+                )
             }
             downloadProgress = nil
         }
+    }
+
+    private func presentTaskResult(title: String, message: String) {
+        latestTaskResultTitle = title
+        latestTaskResultMessage = message
+        taskResultAlertTitle = title
+        taskResultAlertMessage = message
+        isTaskResultAlertPresented = true
     }
 
     private func enqueueDownloadTask(

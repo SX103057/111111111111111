@@ -849,6 +849,20 @@ extension SteamContentDirectoryClient {
         )
     }
 
+    private static func manifestDiagnosticCategory(_ error: SteamDepotManifestError) -> String {
+        switch error {
+        case .truncatedData: return "truncatedData"
+        case .invalidSection: return "invalidSection"
+        case .sectionTooLarge: return "sectionTooLarge"
+        case .missingPayload: return "missingPayload"
+        case .missingMetadata: return "missingMetadata"
+        case .invalidProtobuf: return "invalidProtobuf"
+        case .invalidChunk: return "invalidChunk"
+        case .invalidFile: return "invalidFile"
+        case .unsafePath: return "unsafePath"
+        }
+    }
+
     private func persistDepotPayload(
         appID: UInt32,
         depotID: UInt32,
@@ -868,7 +882,15 @@ extension SteamContentDirectoryClient {
             manifestPayload,
             maximumUncompressedBytes: 64 * 1024 * 1024
         )
-        let downloadedManifest = try SteamDepotManifestParser.parse(manifestBytes)
+        SteamDiagnosticLog.shared.append("\(sourceName): parsing manifest payload; bytes=\(manifestBytes.count).")
+        let downloadedManifest: SteamDepotManifest
+        do {
+            downloadedManifest = try SteamDepotManifestParser.parse(manifestBytes)
+            SteamDiagnosticLog.shared.append("\(sourceName): manifest parsed; files=\(downloadedManifest.files.count), filenamesEncrypted=\(downloadedManifest.filenamesEncrypted).")
+        } catch let error as SteamDepotManifestError {
+            SteamDiagnosticLog.shared.append("\(sourceName): manifest parse failed; category=\(Self.manifestDiagnosticCategory(error)).")
+            throw error
+        }
         guard downloadedManifest.depotID == depotID,
               downloadedManifest.manifestID == manifestID else {
             throw SteamContentDirectoryError.invalidResponse
@@ -876,8 +898,14 @@ extension SteamContentDirectoryClient {
 
         try Task.checkCancellation()
         await progress?(.init(phase: .decryptingManifest, completedUnits: 0, totalUnits: 0))
-        let manifest = try downloadedManifest.preparingForDownload(depotKey: depotKey)
-        SteamDiagnosticLog.shared.append("\(sourceName): manifest prepared; filenamesEncrypted=\(manifest.filenamesEncrypted), files=\(manifest.files.count), uniqueChunks=\(manifest.uniqueChunks.count).")
+        let manifest: SteamDepotManifest
+        do {
+            manifest = try downloadedManifest.preparingForDownload(depotKey: depotKey)
+            SteamDiagnosticLog.shared.append("\(sourceName): manifest preparation succeeded; files=\(manifest.files.count), uniqueChunks=\(manifest.uniqueChunks.count).")
+        } catch let error as SteamDepotManifestError {
+            SteamDiagnosticLog.shared.append("\(sourceName): manifest preparation failed; category=\(Self.manifestDiagnosticCategory(error)).")
+            throw error
+        }
 
         let maximumFileBytes = maximumChunkBytes > (256 * 1024 * 1024) / 4
             ? 256 * 1024 * 1024

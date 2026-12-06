@@ -686,11 +686,16 @@ enum ManifestParserSmokeTests {
             directoryURL: support,
             maximumEntries: 10
         )
+        let steamVersion = DownloadHistoryRevisionToken.steam(
+            manifestID: 123,
+            updatedAtEpochSeconds: 1_700_000_000
+        )
         let steamEntry = try store.record(
             source: .steamAnonymous,
             sourceItemID: "3677098410",
             title: "Steam public sample",
             gameName: "Test game",
+            version: steamVersion,
             authorName: "Test author",
             appID: "646570",
             publishedFileID: "3677098410",
@@ -701,6 +706,7 @@ enum ManifestParserSmokeTests {
         )
         precondition(steamEntry.count == 1, "Steam history entry was not stored")
         precondition(steamEntry[0].source == .steamAnonymous, "Steam source kind was not preserved")
+        precondition(steamEntry[0].version == steamVersion, "Steam revision token was not stored in history")
         precondition(steamEntry[0].fileCount == 2, "Steam multi-file history count is incorrect")
         precondition(steamEntry[0].totalBytes == Int64("steam-payload".utf8.count + #"{"enabled":true}"#.utf8.count), "Steam history byte total is incorrect")
         precondition(steamEntry[0].relativePaths.allSatisfy(DownloadHistoryStore.isSafeRelativePath), "Steam history contains an unsafe relative path")
@@ -734,6 +740,8 @@ enum ManifestParserSmokeTests {
         precondition(reloaded.count == 2, "history did not survive store recreation")
         precondition(reloaded[0].source == .supplyStation && reloaded[1].source == .steamAnonymous, "history chronological order is incorrect")
         precondition(reloaded[1].relativePaths.count == 2, "Steam file list did not survive reload")
+        precondition(reloaded[0].version == "v1.2", "Supply Station version did not survive history reload")
+        precondition(reloaded[1].version == steamVersion, "Steam revision token did not survive history reload")
 
         do {
             _ = try store.record(

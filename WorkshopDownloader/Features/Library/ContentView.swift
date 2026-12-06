@@ -1499,7 +1499,7 @@ struct ContentView: View {
                     source: entry.source
                 ) {
                 case .updateAvailable:
-                    historyRevisionMessages[entry.id] = "发现远端内容版本变化；本地文件未修改，可重新下载获取新版本。"
+                    historyRevisionMessages[entry.id] = "发现远端版本标识或更新时间变化；本地文件未修改，可重新下载后核对内容。"
                 case .current:
                     historyRevisionMessages[entry.id] = "远端内容版本标识未变化。"
                 case .unknown:

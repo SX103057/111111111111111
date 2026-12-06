@@ -202,12 +202,12 @@ struct SteamAnonymousDownloadTaskHandler: DownloadTaskSourceHandler {
                 source: .steamAnonymous,
                 sourceItemID: item.publishedFileID,
                 title: item.title,
-                appID: item.appID,
-                publishedFileID: item.publishedFileID,
                 version: DownloadHistoryRevisionToken.steam(
                     manifestID: item.manifestID,
                     updatedAtEpochSeconds: item.timeUpdated
                 ),
+                appID: item.appID,
+                publishedFileID: item.publishedFileID,
                 method: method,
                 fileURLs: fileURLs,
                 documentsDirectory: documentsDirectory

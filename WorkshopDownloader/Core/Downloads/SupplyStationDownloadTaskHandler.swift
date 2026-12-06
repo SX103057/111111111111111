@@ -150,12 +150,12 @@ struct SupplyStationDownloadTaskHandler: DownloadTaskSourceHandler {
                 source: .supplyStation,
                 sourceItemID: publishedFileID,
                 title: title,
-                appID: appIDString,
-                publishedFileID: publishedFileID,
                 version: DownloadHistoryRevisionToken.supplyStation(
                     contentVersion: descriptor.source.contentVersion,
                     manifestID: descriptor.manifestID
                 ),
+                appID: appIDString,
+                publishedFileID: publishedFileID,
                 method: method,
                 fileURLs: fileURLs,
                 documentsDirectory: documentsDirectory

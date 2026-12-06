@@ -92,6 +92,11 @@ struct ContentView: View {
                                         Button("完成") { itemDetails = nil }
                                     }
                                 }
+                                .alert(Text(taskResultAlertTitle), isPresented: $isTaskResultAlertPresented) {
+                                    Button("知道了", role: .cancel) {}
+                                } message: {
+                                    Text(taskResultAlertMessage)
+                                }
                         }
                     }
                     .sheet(item: $supplyStationDetails) { item in
@@ -103,6 +108,11 @@ struct ContentView: View {
                                     ToolbarItem(placement: .topBarTrailing) {
                                         Button("完成") { supplyStationDetails = nil }
                                     }
+                                }
+                                .alert(Text(taskResultAlertTitle), isPresented: $isTaskResultAlertPresented) {
+                                    Button("知道了", role: .cancel) {}
+                                } message: {
+                                    Text(taskResultAlertMessage)
                                 }
                         }
                     }
@@ -631,6 +641,33 @@ struct ContentView: View {
 
             if let matchingTask {
                 taskFeedback(for: matchingTask)
+            }
+            if matchingTask?.status == .running, isDownloading {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(downloadProgress?.phase.title ?? "正在准备下载")
+                        .font(.subheadline.weight(.semibold))
+                    if let fraction = downloadProgress?.fractionCompleted {
+                        HStack(spacing: 10) {
+                            ProgressView(value: fraction)
+                            Text("\(Int((fraction * 100).rounded()))%")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    } else {
+                        ProgressView()
+                    }
+                    Text(downloadProgress?.detail ?? "正在连接补给站并准备文件…")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Button("取消当前下载", role: .destructive) {
+                        activeTransferTask?.cancel()
+                    }
+                    .font(.footnote)
+                    .buttonStyle(.borderless)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
             }
         }
         .padding()

@@ -883,12 +883,21 @@ extension SteamContentDirectoryClient {
             maximumUncompressedBytes: 64 * 1024 * 1024
         )
         SteamDiagnosticLog.shared.append("\(sourceName): parsing manifest payload; bytes=\(manifestBytes.count).")
+        if sourceName == "Supply Station" {
+            print("LIVE SUPPLY STATION UGC stage: manifest_payload_extracted, bytes=\(manifestBytes.count).")
+        }
         let downloadedManifest: SteamDepotManifest
         do {
             downloadedManifest = try SteamDepotManifestParser.parse(manifestBytes)
             SteamDiagnosticLog.shared.append("\(sourceName): manifest parsed; files=\(downloadedManifest.files.count), filenamesEncrypted=\(downloadedManifest.filenamesEncrypted).")
+            if sourceName == "Supply Station" {
+                print("LIVE SUPPLY STATION UGC stage: manifest_parse_succeeded, files=\(downloadedManifest.files.count), filenamesEncrypted=\(downloadedManifest.filenamesEncrypted).")
+            }
         } catch let error as SteamDepotManifestError {
             SteamDiagnosticLog.shared.append("\(sourceName): manifest parse failed; category=\(Self.manifestDiagnosticCategory(error)).")
+            if sourceName == "Supply Station" {
+                print("LIVE SUPPLY STATION UGC stage_failed: stage=manifest_parse, category=\(Self.manifestDiagnosticCategory(error)).")
+            }
             throw error
         }
         guard downloadedManifest.depotID == depotID,
@@ -902,19 +911,35 @@ extension SteamContentDirectoryClient {
         do {
             manifest = try downloadedManifest.preparingForDownload(depotKey: depotKey)
             SteamDiagnosticLog.shared.append("\(sourceName): manifest preparation succeeded; files=\(manifest.files.count), uniqueChunks=\(manifest.uniqueChunks.count).")
+            if sourceName == "Supply Station" {
+                print("LIVE SUPPLY STATION UGC stage: manifest_preparation_succeeded, files=\(manifest.files.count), uniqueChunks=\(manifest.uniqueChunks.count), depotKeyPresent=\(depotKey != nil).")
+            }
         } catch let error as SteamDepotManifestError {
             SteamDiagnosticLog.shared.append("\(sourceName): manifest preparation failed; category=\(Self.manifestDiagnosticCategory(error)).")
+            if sourceName == "Supply Station" {
+                print("LIVE SUPPLY STATION UGC stage_failed: stage=manifest_preparation, category=\(Self.manifestDiagnosticCategory(error)), depotKeyPresent=\(depotKey != nil).")
+            }
             throw error
         }
 
         let maximumFileBytes = maximumChunkBytes > (256 * 1024 * 1024) / 4
             ? 256 * 1024 * 1024
             : maximumChunkBytes * 4
-        _ = try SteamDepotFileWriter.validateOutputBudget(
-            files: manifest.files,
-            maximumTotalOutputBytes: maximumTotalOutputBytes,
-            maximumFileBytes: maximumFileBytes
-        )
+        do {
+            _ = try SteamDepotFileWriter.validateOutputBudget(
+                files: manifest.files,
+                maximumTotalOutputBytes: maximumTotalOutputBytes,
+                maximumFileBytes: maximumFileBytes
+            )
+            if sourceName == "Supply Station" {
+                print("LIVE SUPPLY STATION UGC stage: output_budget_validation_succeeded.")
+            }
+        } catch let error as SteamDepotManifestError {
+            if sourceName == "Supply Station" {
+                print("LIVE SUPPLY STATION UGC stage_failed: stage=output_budget_validation, category=\(Self.manifestDiagnosticCategory(error)).")
+            }
+            throw error
+        }
 
         var totalDecodedBytes: UInt64 = 0
         for chunk in manifest.uniqueChunks {

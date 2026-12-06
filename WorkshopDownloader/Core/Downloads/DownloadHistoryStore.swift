@@ -17,6 +17,153 @@ extension WorkshopSourceKind {
     }
 }
 
+// Source-qualified revision helpers are kept beside the history schema so the
+// persisted `version` field remains backward-compatible and optional.
+enum DownloadHistoryRevisionComparison: Equatable {
+    case updateAvailable
+    case current
+    case unknown
+}
+
+/// Compact, source-qualified version baselines for completed downloads.
+/// Tokens are persisted in DownloadHistoryEntry.version; no URL or credential is stored.
+enum DownloadHistoryRevisionToken {
+    private enum Payload {
+        case steam(manifestID: UInt64?, updatedAtEpochSeconds: Int64?)
+        case supplyStation(manifestID: UInt64?, contentVersion: String?)
+    }
+
+    static func steam(
+        manifestID: UInt64?,
+        updatedAtEpochSeconds: Int64?
+    ) -> String? {
+        let validManifestID = manifestID.flatMap { $0 > 0 ? $0 : nil }
+        let validUpdatedAt = updatedAtEpochSeconds.flatMap { $0 > 0 ? $0 : nil }
+        guard validManifestID != nil || validUpdatedAt != nil else { return nil }
+
+        let manifestField = validManifestID.map(String.init) ?? "-"
+        let updatedField = validUpdatedAt.map(String.init) ?? "-"
+        return "wrev1|steam|\(manifestField)|\(updatedField)"
+    }
+
+    static func supplyStation(
+        contentVersion: String?,
+        manifestID: UInt64?
+    ) -> String? {
+        let validManifestID = manifestID.flatMap { $0 > 0 ? $0 : nil }
+        let normalizedVersion = contentVersion?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let safeVersion = normalizedVersion.flatMap { value -> String? in
+            guard !value.isEmpty,
+                  value.utf8.count <= 48,
+                  !value.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
+                return nil
+            }
+            return Data(value.utf8).base64EncodedString()
+        }
+        guard validManifestID != nil || safeVersion != nil else { return nil }
+
+        let manifestField = validManifestID.map(String.init) ?? "-"
+        let versionField = safeVersion ?? "-"
+        let token = "wrev1|supplyStation|\(manifestField)|\(versionField)"
+        return token.utf8.count <= 128 ? token : nil
+    }
+
+    static func compare(
+        saved: String?,
+        remote: String?,
+        source: WorkshopSourceKind
+    ) -> DownloadHistoryRevisionComparison {
+        guard let savedPayload = parse(saved),
+              let remotePayload = parse(remote) else {
+            return .unknown
+        }
+
+        switch (savedPayload, remotePayload, source) {
+        case let (.steam(savedManifest, savedTime), .steam(remoteManifest, remoteTime), .steamAnonymous):
+            // hcontent_file maps to the Workshop manifest/content identity.
+            if let savedManifest, let remoteManifest {
+                return savedManifest == remoteManifest ? .current : .updateAvailable
+            }
+            // Older/partial records can fall back to the remote Workshop update watermark.
+            if let savedTime, let remoteTime {
+                return remoteTime > savedTime ? .updateAvailable : .current
+            }
+            return .unknown
+
+        case let (.supplyStation(savedManifest, savedVersion), .supplyStation(remoteManifest, remoteVersion), .supplyStation):
+            var comparableFieldFound = false
+            if let savedManifest, let remoteManifest {
+                comparableFieldFound = true
+                if savedManifest != remoteManifest { return .updateAvailable }
+            }
+            if let savedVersion, let remoteVersion {
+                comparableFieldFound = true
+                if savedVersion != remoteVersion { return .updateAvailable }
+            }
+            return comparableFieldFound ? .current : .unknown
+
+        default:
+            return .unknown
+        }
+    }
+
+    private static func parse(_ token: String?) -> Payload? {
+        guard let token, token.utf8.count <= 128 else { return nil }
+        let fields = token.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+        guard fields.count == 4, fields[0] == "wrev1" else { return nil }
+
+        switch fields[1] {
+        case "steam":
+            let manifestID: UInt64?
+            if fields[2] == "-" {
+                manifestID = nil
+            } else if let value = UInt64(fields[2]), value > 0 {
+                manifestID = value
+            } else {
+                return nil
+            }
+
+            let updatedAt: Int64?
+            if fields[3] == "-" {
+                updatedAt = nil
+            } else if let value = Int64(fields[3]), value > 0 {
+                updatedAt = value
+            } else {
+                return nil
+            }
+            guard manifestID != nil || updatedAt != nil else { return nil }
+            return .steam(manifestID: manifestID, updatedAtEpochSeconds: updatedAt)
+
+        case "supplyStation":
+            let manifestID: UInt64?
+            if fields[2] == "-" {
+                manifestID = nil
+            } else if let value = UInt64(fields[2]), value > 0 {
+                manifestID = value
+            } else {
+                return nil
+            }
+
+            let contentVersion: String?
+            if fields[3] == "-" {
+                contentVersion = nil
+            } else if let data = Data(base64Encoded: fields[3]),
+                      let value = String(data: data, encoding: .utf8),
+                      !value.isEmpty,
+                      value.utf8.count <= 48 {
+                contentVersion = value
+            } else {
+                return nil
+            }
+            guard manifestID != nil || contentVersion != nil else { return nil }
+            return .supplyStation(manifestID: manifestID, contentVersion: contentVersion)
+
+        default:
+            return nil
+        }
+    }
+}
+
 struct DownloadHistoryEntry: Identifiable, Codable, Equatable {
     let id: UUID
     let source: WorkshopSourceKind

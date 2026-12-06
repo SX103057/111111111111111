@@ -125,6 +125,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testManifestDirectoryEntries") { try testManifestDirectoryEntries() }
         try runSmokeTest("testDepotDownloadProgressValues") { try testDepotDownloadProgressValues() }
         try runSmokeTest("testDownloadHistoryStore") { try testDownloadHistoryStore() }
+        try runSmokeTest("testDownloadHistoryRevisionTokens") { try testDownloadHistoryRevisionTokens() }
         try runSmokeTest("testDownloadArchiveExportRegistry") { try testDownloadArchiveExportRegistry() }
         try runSmokeTest("testLiveSupplyStationProbeBounds") { try testLiveSupplyStationProbeBounds() }
         try runSmokeTest("testLiveProbeOutputCleanup") { try testLiveProbeOutputCleanup() }
@@ -181,7 +182,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testManifestZIPRejectsCorruptCRC") { try testManifestZIPRejectsCorruptCRC() }
         try runSmokeTest("testManifestZIPRejectsMultipleEntries") { try testManifestZIPRejectsMultipleEntries() }
 
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, in-flight cancellation, diagnostic redaction and ZIP: 70 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, in-flight cancellation, diagnostic redaction and ZIP: 71 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -908,6 +909,121 @@ enum ManifestParserSmokeTests {
         }
     }
 
+
+    private static func testDownloadHistoryRevisionTokens() throws {
+        let savedSteam = DownloadHistoryRevisionToken.steam(
+            manifestID: 100,
+            updatedAtEpochSeconds: 1_700_000_000
+        )
+        let sameSteamManifest = DownloadHistoryRevisionToken.steam(
+            manifestID: 100,
+            updatedAtEpochSeconds: 1_700_000_100
+        )
+        let changedSteamManifest = DownloadHistoryRevisionToken.steam(
+            manifestID: 101,
+            updatedAtEpochSeconds: 1_700_000_000
+        )
+        precondition(savedSteam != nil && sameSteamManifest != nil && changedSteamManifest != nil)
+        precondition(
+            DownloadHistoryRevisionToken.compare(
+                saved: savedSteam,
+                remote: sameSteamManifest,
+                source: .steamAnonymous
+            ) == .current,
+            "same Steam hcontent_file must not be reported as a content update"
+        )
+        precondition(
+            DownloadHistoryRevisionToken.compare(
+                saved: savedSteam,
+                remote: changedSteamManifest,
+                source: .steamAnonymous
+            ) == .updateAvailable,
+            "changed Steam hcontent_file must be reported as a remote revision change"
+        )
+
+        let timeOnlyOld = DownloadHistoryRevisionToken.steam(
+            manifestID: nil,
+            updatedAtEpochSeconds: 100
+        )
+        let timeOnlyNew = DownloadHistoryRevisionToken.steam(
+            manifestID: nil,
+            updatedAtEpochSeconds: 200
+        )
+        precondition(
+            DownloadHistoryRevisionToken.compare(
+                saved: timeOnlyOld,
+                remote: timeOnlyNew,
+                source: .steamAnonymous
+            ) == .updateAvailable,
+            "Steam timestamp fallback must use the remote update watermark"
+        )
+        precondition(
+            DownloadHistoryRevisionToken.compare(
+                saved: nil,
+                remote: timeOnlyNew,
+                source: .steamAnonymous
+            ) == .unknown,
+            "missing installed baseline must not claim that the item is current"
+        )
+
+        let savedStation = DownloadHistoryRevisionToken.supplyStation(
+            contentVersion: "revision-A",
+            manifestID: 200
+        )
+        let sameStation = DownloadHistoryRevisionToken.supplyStation(
+            contentVersion: "revision-A",
+            manifestID: 200
+        )
+        let changedStationVersion = DownloadHistoryRevisionToken.supplyStation(
+            contentVersion: "revision-B",
+            manifestID: 200
+        )
+        let changedStationManifest = DownloadHistoryRevisionToken.supplyStation(
+            contentVersion: "revision-A",
+            manifestID: 201
+        )
+        precondition(savedStation != nil && sameStation != nil)
+        precondition(
+            DownloadHistoryRevisionToken.compare(
+                saved: savedStation,
+                remote: sameStation,
+                source: .supplyStation
+            ) == .current,
+            "unchanged Supply Station contentVersion and manifest must be current"
+        )
+        precondition(
+            DownloadHistoryRevisionToken.compare(
+                saved: savedStation,
+                remote: changedStationVersion,
+                source: .supplyStation
+            ) == .updateAvailable,
+            "changed Supply Station contentVersion must be reported"
+        )
+        precondition(
+            DownloadHistoryRevisionToken.compare(
+                saved: savedStation,
+                remote: changedStationManifest,
+                source: .supplyStation
+            ) == .updateAvailable,
+            "changed Supply Station manifest must be reported"
+        )
+        precondition(
+            DownloadHistoryRevisionToken.compare(
+                saved: savedStation,
+                remote: sameSteamManifest,
+                source: .supplyStation
+            ) == .unknown,
+            "revision tokens from different sources must never compare equal"
+        )
+        precondition(
+            DownloadHistoryRevisionToken.steam(manifestID: nil, updatedAtEpochSeconds: nil) == nil,
+            "Steam token must be absent when both revision identifiers are missing"
+        )
+        precondition(
+            DownloadHistoryRevisionToken.supplyStation(contentVersion: nil, manifestID: nil) == nil,
+            "Supply Station token must be absent when both revision identifiers are missing"
+        )
+    }
 
     private static func testDownloadArchiveExportRegistry() throws {
         var registry = DownloadArchiveExportRegistry()

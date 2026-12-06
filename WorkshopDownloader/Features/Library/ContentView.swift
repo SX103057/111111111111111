@@ -61,6 +61,8 @@ struct ContentView: View {
     @State private var exportedArchives = DownloadArchiveExportRegistry()
     @State private var archiveExportErrorEntryID: UUID?
     @State private var archiveExportError: String?
+    @State private var historyRevisionCheckingEntryID: UUID?
+    @State private var historyRevisionMessages: [UUID: String] = [:]
     @State private var downloadTasks: [DownloadTaskRecord] = []
     @State private var taskStoreError: String?
     @State private var didRestoreTaskState = false
@@ -1066,6 +1068,21 @@ struct ContentView: View {
                             }
 
                             HStack(spacing: 12) {
+                                if entry.source == .steamAnonymous || entry.source == .supplyStation {
+                                    Button {
+                                        checkDownloadHistoryVersion(entry)
+                                    } label: {
+                                        if historyRevisionCheckingEntryID == entry.id {
+                                            ProgressView()
+                                        } else {
+                                            Label("检查更新", systemImage: "arrow.clockwise")
+                                                .font(.caption)
+                                        }
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .disabled(historyRevisionCheckingEntryID != nil)
+                                }
+
                                 if archiveExportingEntryID == entry.id {
                                     ProgressView("正在打包完整 Mod…")
                                         .font(.caption)
@@ -1084,6 +1101,13 @@ struct ContentView: View {
                                     .buttonStyle(.borderless)
                                     .disabled(archiveExportingEntryID != nil)
                                 }
+                            }
+
+                            if let revisionMessage = historyRevisionMessages[entry.id] {
+                                Text(revisionMessage)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .textSelection(.enabled)
                             }
 
                             if archiveExportErrorEntryID == entry.id,
@@ -1420,6 +1444,73 @@ struct ContentView: View {
         }
     }
 
+    @MainActor
+    private func checkDownloadHistoryVersion(_ entry: DownloadHistoryEntry) {
+        guard historyRevisionCheckingEntryID == nil else { return }
+        guard let installedVersion = entry.version else {
+            historyRevisionMessages[entry.id] = "此下载记录没有保存版本基线，无法判断是否有更新；重新下载后才能检测。"
+            return
+        }
+        guard let appIDString = entry.appID,
+              let appID = UInt32(appIDString),
+              appID > 0,
+              let publishedFileID = entry.publishedFileID,
+              UInt64(publishedFileID) != nil else {
+            historyRevisionMessages[entry.id] = "下载记录缺少有效的来源标识，无法检测。"
+            return
+        }
+
+        historyRevisionCheckingEntryID = entry.id
+        historyRevisionMessages[entry.id] = "正在检查远端版本…"
+
+        Task {
+            defer { historyRevisionCheckingEntryID = nil }
+            do {
+                let remoteVersion: String?
+                switch entry.source {
+                case .steamAnonymous:
+                    let details = try await steamClient.fetchDetails(
+                        appID: appIDString,
+                        publishedFileID: publishedFileID
+                    )
+                    remoteVersion = DownloadHistoryRevisionToken.steam(
+                        manifestID: details.manifestID,
+                        updatedAtEpochSeconds: details.timeUpdated
+                    )
+
+                case .supplyStation:
+                    let descriptor = try await supplyStationClient.fetchDescriptor(
+                        appID: appID,
+                        publishedFileID: publishedFileID
+                    )
+                    remoteVersion = DownloadHistoryRevisionToken.supplyStation(
+                        contentVersion: descriptor.source.contentVersion,
+                        manifestID: descriptor.manifestID
+                    )
+
+                case .importedFile:
+                    historyRevisionMessages[entry.id] = "本地导入文件没有远端版本信息，无法检测。"
+                    return
+                }
+
+                switch DownloadHistoryRevisionToken.compare(
+                    saved: installedVersion,
+                    remote: remoteVersion,
+                    source: entry.source
+                ) {
+                case .updateAvailable:
+                    historyRevisionMessages[entry.id] = "发现远端内容版本变化；本地文件未修改，可重新下载获取新版本。"
+                case .current:
+                    historyRevisionMessages[entry.id] = "远端内容版本标识未变化。"
+                case .unknown:
+                    historyRevisionMessages[entry.id] = "版本标识不完整或无法比较，不能确认是否有更新。"
+                }
+            } catch {
+                historyRevisionMessages[entry.id] = "检查失败：\(error.localizedDescription)"
+            }
+        }
+    }
+
         private func exportDownloadHistoryEntry(_ entry: DownloadHistoryEntry) {
         guard archiveExportingEntryID == nil else { return }
         guard let documentsDirectory = try? FileManager.default.url(
@@ -1483,6 +1574,7 @@ struct ContentView: View {
                 try? FileManager.default.removeItem(at: archiveURL)
             }
             historyLoadError = nil
+            historyRevisionMessages.removeValue(forKey: entry.id)
             reconcileCompletedTasksWithHistory()
             statusMessage = "已删除本地文件和下载记录：\(entry.title)"
         } catch {

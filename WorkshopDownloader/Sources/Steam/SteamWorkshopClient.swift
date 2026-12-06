@@ -44,6 +44,7 @@ struct SteamWorkshopItemDetails: Identifiable {
     let fileSize: Int64?
     let hcontentFile: String?
     let consumerAppID: UInt32?
+    let timeUpdated: Int64?
 
     /// Steam's hcontent_file is the manifest identifier, not the depot identifier.
     var manifestID: UInt64? {
@@ -316,7 +317,8 @@ struct SteamWorkshopClient {
             previewURL: previewURL,
             fileSize: int64Value(item["file_size"]),
             hcontentFile: stringValue(item["hcontent_file"]),
-            consumerAppID: uint32Value(item["consumer_app_id"])
+            consumerAppID: uint32Value(item["consumer_app_id"]),
+            timeUpdated: int64Value(item["time_updated"])
         )
     }
 

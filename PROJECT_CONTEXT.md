@@ -1470,3 +1470,14 @@
 - 真机边界：自动化测试验证 exporter 的合成多文件样本，但未验证 iPad ShareLink/Files 流程或任一真实 Mod 导出的最终使用体验。真实补给站 CDN UGC 文件传输也仍待手动运行探针。
 - 当前 PR #2 仍 Draft/Open，未合并；main 仍为 `f01900b5d8be74e34fc3ac2f611a430ef0d77e97`。当前工作分支 HEAD 后续会因本次 docs-only 更新变化；应用验证精确对应 Run #406 HEAD `9e1283f...`。
 - 下一最小任务：在授权允许前提下手动运行补给站 UGC 真实传输探针；之后使用合法签名 IPA 在 iPad 实测 ZIP 分享面板、Files 导出和完整文件结构。
+
+## 2026-12-06 — Per-entry complete Mod ZIP share-state fix
+
+- iPad acceptance found a cross-entry UI regression: after Mod A finished ZIP export and its row showed “分享完整 ZIP”, exporting Mod B caused Mod A's row to revert to “导出完整 Mod ZIP”.
+- Root cause in `WorkshopDownloader/Features/Library/ContentView.swift`: the view stored only one `exportedArchiveEntryID` and one `exportedArchiveURL`. Starting any new export cleared both values, so only the most recently exported history entry could retain a ShareLink.
+- Fixed in commit `963d6e2d4cd2e1eb96bff7d4dae3812340ac492b` (`fix: keep completed ZIP shares per Workshop item`). Added `DownloadArchiveExportRegistry`, keyed by `DownloadHistoryEntry.id`, so each completed Mod keeps its own ZIP URL. Starting or completing another Mod's export does not clear earlier ShareLinks.
+- When a completed history entry is deleted successfully, its associated temporary ZIP is removed from the registry and best-effort deleted from the temporary directory. Other entries' ZIPs are left untouched.
+- Added `testDownloadArchiveExportRegistry`: verifies A remains shareable after B is exported, replacing A does not affect B, and deleting A does not remove B's URL. The smoke-test summary is now 68.
+- Run #408 (Actions ID `47654680805`) was triggered by commit `963d6e2...`. At the time of this note, it was still in progress at the generic iOS Release build step; do not mark this fix CI-verified until the run completes successfully. Run #407 success is for the prior commit and does not verify this fix.
+- Still requires iPad acceptance: export A, export B, verify both rows retain “分享完整 ZIP”, open each share sheet and confirm each file belongs to the correct PublishedFileID; then delete A and confirm B's share link still works. CI success does not replace this device test.
+- PR #2 remains Draft/Open and unmerged. The default branch `main` is not changed by this fix.

@@ -152,7 +152,8 @@ struct SupplyStationDownloadTaskHandler: DownloadTaskSourceHandler {
                 title: title,
                 version: DownloadHistoryRevisionToken.supplyStation(
                     contentVersion: descriptor.source.contentVersion,
-                    manifestID: descriptor.manifestID
+                    manifestID: descriptor.manifestID,
+                    versionID: descriptor.source.versionID
                 ),
                 appID: appIDString,
                 publishedFileID: publishedFileID,

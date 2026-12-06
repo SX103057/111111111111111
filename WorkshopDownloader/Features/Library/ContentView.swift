@@ -1485,7 +1485,8 @@ struct ContentView: View {
                     )
                     remoteVersion = DownloadHistoryRevisionToken.supplyStation(
                         contentVersion: descriptor.source.contentVersion,
-                        manifestID: descriptor.manifestID
+                        manifestID: descriptor.manifestID,
+                        versionID: descriptor.source.versionID
                     )
 
                 case .importedFile:

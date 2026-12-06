@@ -30,7 +30,7 @@ enum DownloadHistoryRevisionComparison: Equatable {
 enum DownloadHistoryRevisionToken {
     private enum Payload {
         case steam(manifestID: UInt64?, updatedAtEpochSeconds: Int64?)
-        case supplyStation(manifestID: UInt64?, contentVersion: String?)
+        case supplyStation(manifestID: UInt64?, contentVersion: String?, versionID: String?)
     }
 
     static func steam(
@@ -48,24 +48,45 @@ enum DownloadHistoryRevisionToken {
 
     static func supplyStation(
         contentVersion: String?,
-        manifestID: UInt64?
+        manifestID: UInt64?,
+        versionID: String? = nil
     ) -> String? {
         let validManifestID = manifestID.flatMap { $0 > 0 ? $0 : nil }
-        let normalizedVersion = contentVersion?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let safeVersion = normalizedVersion.flatMap { value -> String? in
-            guard !value.isEmpty,
-                  value.utf8.count <= 48,
-                  !value.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
-                return nil
-            }
-            return Data(value.utf8).base64EncodedString()
+        let contentVersionField = encodeOpaqueVersionField(contentVersion) ?? "-"
+        let versionIDField = encodeOpaqueVersionField(versionID) ?? "-"
+        guard validManifestID != nil
+                || contentVersionField != "-"
+                || versionIDField != "-" else {
+            return nil
         }
-        guard validManifestID != nil || safeVersion != nil else { return nil }
 
         let manifestField = validManifestID.map(String.init) ?? "-"
-        let versionField = safeVersion ?? "-"
-        let token = "wrev1|supplyStation|\(manifestField)|\(versionField)"
-        return token.utf8.count <= 128 ? token : nil
+        let token = "wrev2|supplyStation|\(manifestField)|\(contentVersionField)|\(versionIDField)"
+        return token.utf8.count <= 192 ? token : nil
+    }
+
+    private static func encodeOpaqueVersionField(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let normalized = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalized.isEmpty,
+              normalized.utf8.count <= 48,
+              !normalized.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
+            return nil
+        }
+        return Data(normalized.utf8).base64EncodedString()
+    }
+
+    /// Returns nil for malformed input and .some(nil) for the explicit empty marker.
+    private static func decodeOpaqueVersionField(_ field: String) -> String?? {
+        if field == "-" { return .some(nil) }
+        guard let data = Data(base64Encoded: field),
+              let value = String(data: data, encoding: .utf8),
+              !value.isEmpty,
+              value.utf8.count <= 48,
+              !value.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
+            return nil
+        }
+        return .some(value)
     }
 
     static func compare(
@@ -90,15 +111,23 @@ enum DownloadHistoryRevisionToken {
             }
             return .unknown
 
-        case let (.supplyStation(savedManifest, savedVersion), .supplyStation(remoteManifest, remoteVersion), .supplyStation):
+        case let (
+            .supplyStation(savedManifest, savedContentVersion, savedVersionID),
+            .supplyStation(remoteManifest, remoteContentVersion, remoteVersionID),
+            .supplyStation
+        ):
             var comparableFieldFound = false
             if let savedManifest, let remoteManifest {
                 comparableFieldFound = true
                 if savedManifest != remoteManifest { return .updateAvailable }
             }
-            if let savedVersion, let remoteVersion {
+            if let savedContentVersion, let remoteContentVersion {
                 comparableFieldFound = true
-                if savedVersion != remoteVersion { return .updateAvailable }
+                if savedContentVersion != remoteContentVersion { return .updateAvailable }
+            }
+            if let savedVersionID, let remoteVersionID {
+                comparableFieldFound = true
+                if savedVersionID != remoteVersionID { return .updateAvailable }
             }
             return comparableFieldFound ? .current : .unknown
 
@@ -108,21 +137,21 @@ enum DownloadHistoryRevisionToken {
     }
 
     private static func parse(_ token: String?) -> Payload? {
-        guard let token, token.utf8.count <= 128 else { return nil }
+        guard let token, token.utf8.count <= 192 else { return nil }
         let fields = token.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
-        guard fields.count == 4, fields[0] == "wrev1" else { return nil }
+        guard fields.count >= 4 else { return nil }
 
-        switch fields[1] {
-        case "steam":
-            let manifestID: UInt64?
-            if fields[2] == "-" {
-                manifestID = nil
-            } else if let value = UInt64(fields[2]), value > 0 {
-                manifestID = value
-            } else {
-                return nil
-            }
+        let manifestID: UInt64?
+        if fields[2] == "-" {
+            manifestID = nil
+        } else if let value = UInt64(fields[2]), value > 0 {
+            manifestID = value
+        } else {
+            return nil
+        }
 
+        switch (fields[0], fields[1], fields.count) {
+        case ("wrev1", "steam", 4):
             let updatedAt: Int64?
             if fields[3] == "-" {
                 updatedAt = nil
@@ -134,29 +163,26 @@ enum DownloadHistoryRevisionToken {
             guard manifestID != nil || updatedAt != nil else { return nil }
             return .steam(manifestID: manifestID, updatedAtEpochSeconds: updatedAt)
 
-        case "supplyStation":
-            let manifestID: UInt64?
-            if fields[2] == "-" {
-                manifestID = nil
-            } else if let value = UInt64(fields[2]), value > 0 {
-                manifestID = value
-            } else {
-                return nil
-            }
-
-            let contentVersion: String?
-            if fields[3] == "-" {
-                contentVersion = nil
-            } else if let data = Data(base64Encoded: fields[3]),
-                      let value = String(data: data, encoding: .utf8),
-                      !value.isEmpty,
-                      value.utf8.count <= 48 {
-                contentVersion = value
-            } else {
-                return nil
-            }
+        case ("wrev1", "supplyStation", 4):
+            guard let contentVersion = decodeOpaqueVersionField(fields[3]) else { return nil }
             guard manifestID != nil || contentVersion != nil else { return nil }
-            return .supplyStation(manifestID: manifestID, contentVersion: contentVersion)
+            return .supplyStation(
+                manifestID: manifestID,
+                contentVersion: contentVersion,
+                versionID: nil
+            )
+
+        case ("wrev2", "supplyStation", 5):
+            guard let contentVersion = decodeOpaqueVersionField(fields[3]),
+                  let versionID = decodeOpaqueVersionField(fields[4]) else {
+                return nil
+            }
+            guard manifestID != nil || contentVersion != nil || versionID != nil else { return nil }
+            return .supplyStation(
+                manifestID: manifestID,
+                contentVersion: contentVersion,
+                versionID: versionID
+            )
 
         default:
             return nil
@@ -290,7 +316,7 @@ struct DownloadHistoryStore {
               Self.isValidText(cleanTitle, maximumBytes: 512),
               Self.isOptionalTextValid(gameName, maximumBytes: 256),
               Self.isOptionalTextValid(authorName, maximumBytes: 256),
-              Self.isOptionalTextValid(version, maximumBytes: 128),
+              Self.isOptionalTextValid(version, maximumBytes: 192),
               fileURLs.count > 0,
               fileURLs.count <= 10_000,
               (appID == nil) == (publishedFileID == nil),
@@ -606,7 +632,7 @@ struct DownloadHistoryStore {
             && isValidText(entry.title, maximumBytes: 512)
             && isOptionalTextValid(entry.gameName, maximumBytes: 256)
             && isOptionalTextValid(entry.authorName, maximumBytes: 256)
-            && isOptionalTextValid(entry.version, maximumBytes: 128)
+            && isOptionalTextValid(entry.version, maximumBytes: 192)
             && ((entry.appID == nil && entry.publishedFileID == nil)
                 || (entry.appID.flatMap { UInt32($0) } != nil
                     && entry.publishedFileID.flatMap { UInt64($0) } != nil))

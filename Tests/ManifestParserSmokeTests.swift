@@ -1021,19 +1021,28 @@ enum ManifestParserSmokeTests {
 
         let savedStation = DownloadHistoryRevisionToken.supplyStation(
             contentVersion: "revision-A",
-            manifestID: 200
+            manifestID: 200,
+            versionID: "manifest:200"
         )
         let sameStation = DownloadHistoryRevisionToken.supplyStation(
             contentVersion: "revision-A",
-            manifestID: 200
+            manifestID: 200,
+            versionID: "manifest:200"
         )
         let changedStationVersion = DownloadHistoryRevisionToken.supplyStation(
             contentVersion: "revision-B",
-            manifestID: 200
+            manifestID: 200,
+            versionID: "manifest:200"
         )
         let changedStationManifest = DownloadHistoryRevisionToken.supplyStation(
             contentVersion: "revision-A",
-            manifestID: 201
+            manifestID: 201,
+            versionID: "manifest:201"
+        )
+        let changedStationVersionID = DownloadHistoryRevisionToken.supplyStation(
+            contentVersion: "revision-A",
+            manifestID: 200,
+            versionID: "snapshot:201"
         )
         precondition(savedStation != nil && sameStation != nil)
         precondition(
@@ -1063,6 +1072,23 @@ enum ManifestParserSmokeTests {
         precondition(
             DownloadHistoryRevisionToken.compare(
                 saved: savedStation,
+                remote: changedStationVersionID,
+                source: .supplyStation
+            ) == .updateAvailable,
+            "changed Supply Station versionId must be reported"
+        )
+        let legacySupplyStationToken = "wrev1|supplyStation|200|cmV2aXNpb24tQQ=="
+        precondition(
+            DownloadHistoryRevisionToken.compare(
+                saved: legacySupplyStationToken,
+                remote: sameStation,
+                source: .supplyStation
+            ) == .current,
+            "legacy wrev1 Supply Station tokens must still compare by shared fields"
+        )
+        precondition(
+            DownloadHistoryRevisionToken.compare(
+                saved: savedStation,
                 remote: sameSteamManifest,
                 source: .supplyStation
             ) == .unknown,
@@ -1073,7 +1099,7 @@ enum ManifestParserSmokeTests {
             "Steam token must be absent when both revision identifiers are missing"
         )
         precondition(
-            DownloadHistoryRevisionToken.supplyStation(contentVersion: nil, manifestID: nil) == nil,
+            DownloadHistoryRevisionToken.supplyStation(contentVersion: nil, manifestID: nil, versionID: nil) == nil,
             "Supply Station token must be absent when both revision identifiers are missing"
         )
     }
@@ -4284,6 +4310,7 @@ enum ManifestParserSmokeTests {
           "fileName": "fixture.pck",
           "fileSizeBytes": 100,
           "contentVersion": "fixture-v1",
+          "versionId": "manifest:123",
           "directUrl": null,
           "manifestId": "123",
           "depotId": 456,
@@ -4317,6 +4344,7 @@ enum ManifestParserSmokeTests {
             now: now
         )
         precondition(validatedUGC.mode == .ugc)
+        precondition(ugc.versionID == "manifest:123", "Supply Station versionId was not decoded")
         precondition(validatedUGC.manifestID == 123)
         precondition(validatedUGC.depotID == 456)
         precondition(validatedUGC.requestCode == 789)

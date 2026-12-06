@@ -10,6 +10,7 @@ struct SupplyStationDescriptor: Decodable, Equatable {
     let fileName: String
     let fileSizeBytes: Int64?
     let contentVersion: String
+    let versionID: String?
     let directURL: String?
     let manifestID: String?
     let depotID: UInt32?
@@ -26,6 +27,7 @@ struct SupplyStationDescriptor: Decodable, Equatable {
         case fileName
         case fileSizeBytes
         case contentVersion
+        case versionID = "versionId"
         case directURL = "directUrl"
         case manifestID = "manifestId"
         case depotID = "depotId"
@@ -44,6 +46,7 @@ struct SupplyStationDescriptor: Decodable, Equatable {
         fileName = try values.decode(String.self, forKey: .fileName)
         fileSizeBytes = try values.decodeIfPresent(Int64.self, forKey: .fileSizeBytes)
         contentVersion = try values.decode(String.self, forKey: .contentVersion)
+        versionID = try values.decodeIfPresent(String.self, forKey: .versionID)
         directURL = try values.decodeIfPresent(String.self, forKey: .directURL)
         manifestID = try values.decodeIfPresent(String.self, forKey: .manifestID)
         depotID = try values.decodeIfPresent(UInt32.self, forKey: .depotID)

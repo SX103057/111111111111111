@@ -127,7 +127,7 @@ struct ContentView: View {
 
     private var discoveryContent: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            LazyVStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("STS2 工坊下载")
                         .font(.headline)
@@ -256,23 +256,29 @@ struct ContentView: View {
                         .foregroundStyle(.red)
                 }
                 if discoverySource == .steam && !browseItems.isEmpty {
-                    VStack(alignment: .leading, spacing: 10) {
+                    LazyVStack(alignment: .leading, spacing: 10) {
                         Text("公开工坊结果 · 第 \(browsePage) 页")
                             .font(.headline)
                         ForEach(browseItems) { item in
                             HStack(spacing: 10) {
-                                if let previewURL = item.previewURL {
-                                    AsyncImage(url: previewURL) { phase in
-                                        if let image = phase.image {
-                                            image.resizable().scaledToFill()
-                                        } else {
-                                            RoundedRectangle(cornerRadius: 8).fill(.quaternary)
-                                                .overlay(Image(systemName: "photo").foregroundStyle(.secondary))
+                                Group {
+                                    if let previewURL = item.previewURL {
+                                        AsyncImage(url: previewURL) { phase in
+                                            if let image = phase.image {
+                                                image.resizable().scaledToFill()
+                                            } else {
+                                                RoundedRectangle(cornerRadius: 8).fill(.quaternary)
+                                                    .overlay(Image(systemName: "photo").foregroundStyle(.secondary))
+                                            }
                                         }
+                                    } else {
+                                        RoundedRectangle(cornerRadius: 8)
+                                            .fill(.quaternary)
+                                            .overlay(Image(systemName: "photo").foregroundStyle(.secondary))
                                     }
-                                    .frame(width: 76, height: 58)
-                                    .clipShape(RoundedRectangle(cornerRadius: 8))
                                 }
+                                .frame(width: 76, height: 58)
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(2)
                                     Text(item.authorName.isEmpty ? "作者信息未提供" : item.authorName)
@@ -281,7 +287,7 @@ struct ContentView: View {
                                         Text(SteamWorkshopBrowseParser.plainTextDescription(item.description))
                                             .font(.caption2)
                                             .foregroundStyle(.secondary)
-                                            .fixedSize(horizontal: false, vertical: true)
+                                            .lineLimit(2)
                                     }
                                     if let metrics = item.metrics {
                                         let metricLabels = [
@@ -403,7 +409,7 @@ struct ContentView: View {
     }
 
     private var supplyStationResultsSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        LazyVStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("补给站结果 · 第 \(supplyStationPage) 页")
                     .font(.headline)
@@ -413,7 +419,7 @@ struct ContentView: View {
 
             ForEach(supplyStationItems) { item in
                 HStack(alignment: .top, spacing: 10) {
-                    if let previewURL = item.previewURL ?? item.imageURLs.first {
+                    if let previewURL = item.displayPreviewURL {
                         AsyncImage(url: previewURL) { phase in
                             if let image = phase.image {
                                 image.resizable().scaledToFill()
@@ -436,14 +442,18 @@ struct ContentView: View {
                             .font(.subheadline.weight(.semibold))
                             .lineLimit(2)
                         Text("补给站提供 · AppID \(item.appID.map { String($0) } ?? "未知") · ID \(item.publishedFileID)")
+                        if item.steamPreviewURL != nil {
+                            Text("预览图来自 Steam；条目介绍与下载仍来自补给站")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                         if !item.description.isEmpty {
                             Text(SteamWorkshopBrowseParser.plainTextDescription(item.description))
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
-                                .lineLimit(3)
-                                .fixedSize(horizontal: false, vertical: true)
+                                .lineLimit(2)
                         }
                         if !item.tags.isEmpty {
                             Text(item.tags.joined(separator: " · "))
@@ -514,7 +524,7 @@ struct ContentView: View {
                 && $0.publishedFileID == item.publishedFileID
         }
         let hasActiveTask = matchingTask?.status == .queued || matchingTask?.status == .running
-        return VStack(alignment: .leading, spacing: 12) {
+        return LazyVStack(alignment: .leading, spacing: 12) {
             Text(item.title)
                 .font(.title3.weight(.semibold))
 
@@ -536,7 +546,7 @@ struct ContentView: View {
                 LabeledContent("补给站发布时间", value: createdAt)
             }
 
-            if let imageURL = item.previewURL ?? item.imageURLs.first {
+            if let imageURL = item.displayPreviewURL {
                 AsyncImage(url: imageURL) { phase in
                     if let image = phase.image {
                         image.resizable().scaledToFit()
@@ -1358,6 +1368,48 @@ struct ContentView: View {
             supplyStationHasNextPage = result.hasNextPage
             if result.items.isEmpty {
                 supplyStationError = "补给站这一页没有返回可显示的条目。"
+            } else {
+                let missingPreviewIDs = result.items
+                    .filter { $0.previewURL == nil && $0.imageURLs.isEmpty }
+                    .map(\\.publishedFileID)
+                if !missingPreviewIDs.isEmpty {
+                    let querySnapshot = supplyStationQuery
+                    let sortSnapshot = supplyStationSort
+                    let pageSnapshot = result.page ?? targetPage
+                    Task { @MainActor in
+                        do {
+                            let previews = try await steamClient.fetchPreviewURLs(
+                                appID: numericAppID,
+                                publishedFileIDs: missingPreviewIDs
+                            )
+                            guard self.appID.trimmingCharacters(in: .whitespacesAndNewlines) == normalizedAppID,
+                                  self.supplyStationPage == pageSnapshot,
+                                  self.supplyStationQuery == querySnapshot,
+                                  self.supplyStationSort == sortSnapshot else {
+                                return
+                            }
+                            if !previews.isEmpty {
+                                self.supplyStationItems = self.supplyStationItems.map { item in
+                                    guard item.previewURL == nil,
+                                          item.imageURLs.isEmpty,
+                                          let preview = previews[item.publishedFileID] else {
+                                        return item
+                                    }
+                                    var updated = item
+                                    updated.steamPreviewURL = preview
+                                    return updated
+                                }
+                            }
+                            SteamDiagnosticLog.shared.append(
+                                "Supply Station preview fallback: missing=\\(missingPreviewIDs.count), resolved=\\(previews.count)."
+                            )
+                        } catch {
+                            SteamDiagnosticLog.shared.append(
+                                "Supply Station preview fallback unavailable: \\(SteamDiagnosticLog.describe(error))."
+                            )
+                        }
+                    }
+                }
             }
         } catch {
             supplyStationError = "补给站目录请求失败：\(error.localizedDescription)"
@@ -1388,7 +1440,15 @@ struct ContentView: View {
                   detail.publishedFileID == summary.publishedFileID else {
                 throw SupplyStationAPIError.invalidResponse
             }
-            supplyStationDetails = detail
+            var displayDetail = detail
+            if detail.previewURL == nil && detail.imageURLs.isEmpty,
+               let previews = try? await steamClient.fetchPreviewURLs(
+                    appID: expectedAppID,
+                    publishedFileIDs: [detail.publishedFileID]
+               ) {
+                displayDetail.steamPreviewURL = previews[detail.publishedFileID]
+            }
+            supplyStationDetails = displayDetail
         } catch {
             supplyStationError = "补给站详情请求失败：\(error.localizedDescription)"
             SteamDiagnosticLog.shared.append("Supply Station detail failed: \(SteamDiagnosticLog.describe(error)).")

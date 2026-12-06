@@ -320,6 +320,103 @@ struct SteamWorkshopClient {
         )
     }
 
+    /// Fetches display-only preview images for a page of externally sourced Workshop items.
+    /// This does not change item metadata or the download source.
+    func fetchPreviewURLs(appID: UInt32, publishedFileIDs: [String]) async throws -> [String: URL] {
+        guard appID > 0 else {
+            throw SteamWorkshopClientError.invalidIdentifier
+        }
+        var seen = Set<String>()
+        let ids = Array(publishedFileIDs.filter { id in
+            !id.isEmpty
+                && id.utf8.allSatisfy { $0 >= 48 && $0 <= 57 }
+                && UInt64(id) != nil
+                && seen.insert(id).inserted
+        }.prefix(30))
+        guard !ids.isEmpty else { return [:] }
+
+        var form = URLComponents()
+        form.queryItems = [
+            URLQueryItem(name: "itemcount", value: String(ids.count)),
+            URLQueryItem(name: "includechildren", value: "false"),
+            URLQueryItem(name: "appid", value: String(appID))
+        ]
+        for (index, id) in ids.enumerated() {
+            form.queryItems?.append(
+                URLQueryItem(name: "publishedfileids[\\(index)]", value: id)
+            )
+        }
+        guard let body = form.percentEncodedQuery?.data(using: .utf8) else {
+            throw SteamWorkshopClientError.invalidRequest
+        }
+
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.httpBody = body
+        request.timeoutInterval = 25
+        request.setValue(
+            "application/x-www-form-urlencoded; charset=utf-8",
+            forHTTPHeaderField: "Content-Type"
+        )
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("WorkshopDownloader-iOS/0.1", forHTTPHeaderField: "User-Agent")
+
+        let (data, response) = try await responseWithRetry(request)
+        guard let http = response as? HTTPURLResponse else {
+            throw SteamWorkshopClientError.invalidResponse
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            throw SteamWorkshopClientError.httpStatus(http.statusCode)
+        }
+
+        let previews = try Self.parsePreviewURLs(data, expectedIDs: Set(ids))
+        SteamDiagnosticLog.shared.append(
+            "Steam preview fallback: requested=\\(ids.count), resolved=\\(previews.count)."
+        )
+        return previews
+    }
+
+    static func parsePreviewURLs(
+        _ data: Data,
+        expectedIDs: Set<String>
+    ) throws -> [String: URL] {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let response = root["response"] as? [String: Any],
+              let details = response["publishedfiledetails"] as? [[String: Any]] else {
+            throw SteamWorkshopClientError.invalidResponse
+        }
+
+        func stringValue(_ value: Any?) -> String? {
+            if let value = value as? String { return value }
+            if let value = value as? NSNumber { return value.stringValue }
+            return nil
+        }
+        func integerValue(_ value: Any?) -> Int? {
+            if let value = value as? NSNumber { return value.intValue }
+            if let raw = value as? String { return Int(raw) }
+            return nil
+        }
+
+        var result: [String: URL] = [:]
+        for item in details {
+            guard let rawID = stringValue(item["publishedfileid"]),
+                  expectedIDs.contains(rawID),
+                  integerValue(item["result"]) == 1,
+                  integerValue(item["visibility"]) == 0,
+                  integerValue(item["banned"]) == 0,
+                  let rawURL = stringValue(item["preview_url"]),
+                  let components = URLComponents(string: rawURL),
+                  components.scheme?.lowercased() == "https",
+                  let host = components.host, !host.isEmpty,
+                  components.user == nil, components.password == nil,
+                  let url = components.url else {
+                continue
+            }
+            result[rawID] = url
+        }
+        return result
+    }
+
     private func fetchLocalizedWorkshopPageDescription(publishedFileID: String) async -> String? {
         var components = URLComponents(string: "https://steamcommunity.com/sharedfiles/filedetails/")!
         components.queryItems = [

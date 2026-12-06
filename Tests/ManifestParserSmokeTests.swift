@@ -152,6 +152,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testSupplyStationAPIRequestURLs") { try testSupplyStationAPIRequestURLs() }
         try runSmokeTest("testSupplyStationCatalogRequestURLs") { try testSupplyStationCatalogRequestURLs() }
         try runSmokeTest("testSupplyStationCatalogPageParsing") { try testSupplyStationCatalogPageParsing() }
+        try runSmokeTest("testSteamWorkshopPreviewURLBatchParser") { try testSteamWorkshopPreviewURLBatchParser() }
         try runSmokeTest("testSupplyStationTokenIntegerExpiry") { try testSupplyStationTokenIntegerExpiry() }
         try runSmokeTest("testSupplyStationDownloadSessionPaths") { try testSupplyStationDownloadSessionPaths() }
         try runSmokeTest("testSupplyStationDescriptorRefreshIdentity") { try testSupplyStationDescriptorRefreshIdentity() }
@@ -172,7 +173,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testManifestZIPRejectsCorruptCRC") { try testManifestZIPRejectsCorruptCRC() }
         try runSmokeTest("testManifestZIPRejectsMultipleEntries") { try testManifestZIPRejectsMultipleEntries() }
 
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, in-flight cancellation, diagnostic redaction and ZIP: 64 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, in-flight cancellation, diagnostic redaction and ZIP: 65 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -5228,6 +5229,63 @@ enum ManifestParserSmokeTests {
         } catch SupplyStationAPIError.invalidRequest {
             // Expected.
         }
+    }
+
+    private static func testSteamWorkshopPreviewURLBatchParser() throws {
+        let fixture = #"""
+        {
+          "response": {
+            "publishedfiledetails": [
+              {
+                "publishedfileid": "1234567890",
+                "result": 1,
+                "visibility": 0,
+                "banned": 0,
+                "preview_url": "https://images.example.invalid/preview-a.jpg"
+              },
+              {
+                "publishedfileid": "1234567891",
+                "result": 1,
+                "visibility": 0,
+                "banned": 0,
+                "preview_url": "https://images.example.invalid/preview-b.jpg"
+              },
+              {
+                "publishedfileid": "1234567892",
+                "result": 1,
+                "visibility": 1,
+                "banned": 0,
+                "preview_url": "https://images.example.invalid/private.jpg"
+              },
+              {
+                "publishedfileid": "1234567893",
+                "result": 1,
+                "visibility": 0,
+                "banned": 1,
+                "preview_url": "https://images.example.invalid/banned.jpg"
+              },
+              {
+                "publishedfileid": "1234567894",
+                "result": 1,
+                "visibility": 0,
+                "banned": 0,
+                "preview_url": "http://images.example.invalid/insecure.jpg"
+              }
+            ]
+          }
+        }
+        """#.data(using: .utf8)!
+
+        let previews = try SteamWorkshopClient.parsePreviewURLs(
+            fixture,
+            expectedIDs: ["1234567890", "1234567891", "1234567892", "1234567893", "1234567894"]
+        )
+        precondition(previews.count == 2)
+        precondition(previews["1234567890"]?.absoluteString == "https://images.example.invalid/preview-a.jpg")
+        precondition(previews["1234567891"]?.absoluteString == "https://images.example.invalid/preview-b.jpg")
+        precondition(previews["1234567892"] == nil)
+        precondition(previews["1234567893"] == nil)
+        precondition(previews["1234567894"] == nil)
     }
 
     private static func testSupplyStationCatalogPageParsing() throws {

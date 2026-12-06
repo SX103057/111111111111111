@@ -256,6 +256,11 @@ struct SupplyStationCatalogItem: Equatable, Identifiable {
     let creatorSteamID: String?
     let previewURL: URL?
     let imageURLs: [URL]
+    /// Display-only fallback from Steam when the Supply Station API has no image.
+    var steamPreviewURL: URL? = nil
+    var displayPreviewURL: URL? {
+        previewURL ?? imageURLs.first ?? steamPreviewURL
+    }
     let workshopURL: URL?
     let fileName: String?
     let fileSizeBytes: Int64?

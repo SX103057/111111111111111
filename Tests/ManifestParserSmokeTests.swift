@@ -947,21 +947,35 @@ enum ManifestParserSmokeTests {
 
         let integrity = try runArchiveUtility(["-t", archiveURL.path])
         precondition(integrity.status == 0, "system unzip rejected the exported multi-file archive")
-        let listing = try runArchiveUtility(["-Z", "-1", archiveURL.path])
-        precondition(listing.status == 0, "system unzip could not list the exported archive")
+
+        let listingScript = """
+        import sys
+        import zipfile
+        with zipfile.ZipFile(sys.argv[1]) as archive:
+            bad_entry = archive.testzip()
+            assert bad_entry is None, bad_entry
+            print("\\n".join(archive.namelist()))
+        """
+        let listing = try runPythonArchiveUtility(["-c", listingScript, archiveURL.path])
+        precondition(listing.status == 0, "Python zipfile could not list or CRC-check the exported archive")
         let names = String(decoding: listing.output, as: UTF8.self)
             .split(whereSeparator: \.isNewline)
             .map(String.init)
         let expectedNames: Set<String> = ["Assets/图标/卡牌.png", "bin/Example.dll", "mod.json"]
-        print("ZIP export archive entry names: \(names)")
         precondition(
             names.count == expectedNames.count && Set(names) == expectedNames,
             "ZIP export entry names differ. Expected: \(expectedNames.sorted()), actual: \(names)"
         )
 
-        let manifestFromArchive = try runArchiveUtility(["-p", archiveURL.path, "mod.json"])
-        let textureFromArchive = try runArchiveUtility(["-p", archiveURL.path, "Assets/图标/卡牌.png"])
-        let libraryFromArchive = try runArchiveUtility(["-p", archiveURL.path, "bin/Example.dll"])
+        let extractionScript = """
+        import sys
+        import zipfile
+        with zipfile.ZipFile(sys.argv[1]) as archive:
+            sys.stdout.buffer.write(archive.read(sys.argv[2]))
+        """
+        let manifestFromArchive = try runPythonArchiveUtility(["-c", extractionScript, archiveURL.path, "mod.json"])
+        let textureFromArchive = try runPythonArchiveUtility(["-c", extractionScript, archiveURL.path, "Assets/图标/卡牌.png"])
+        let libraryFromArchive = try runPythonArchiveUtility(["-c", extractionScript, archiveURL.path, "bin/Example.dll"])
         precondition(manifestFromArchive.status == 0 && manifestFromArchive.output == manifestData, "ZIP manifest payload changed")
         precondition(textureFromArchive.status == 0 && textureFromArchive.output == textureData, "ZIP nested UTF-8 payload changed")
         precondition(libraryFromArchive.status == 0 && libraryFromArchive.output == libraryData, "ZIP DLL payload changed")
@@ -1014,6 +1028,19 @@ enum ManifestParserSmokeTests {
         let pipe = Pipe()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
         process.arguments = arguments
+        process.standardOutput = pipe
+        process.standardError = pipe
+        try process.run()
+        let output = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return (process.terminationStatus, output)
+    }
+
+    private static func runPythonArchiveUtility(_ arguments: [String]) throws -> (status: Int32, output: Data) {
+        let process = Process()
+        let pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        process.arguments = ["python3"] + arguments
         process.standardOutput = pipe
         process.standardError = pipe
         try process.run()

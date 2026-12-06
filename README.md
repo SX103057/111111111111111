@@ -4,14 +4,16 @@
 
 ## 当前开发状态
 
-- 当前开发分支：`feat/pics-workshop-depot-integrated`；当前 PR 分支最新 HEAD 为文档同步提交 `05dadb991148df77c81207c389eba550380c6f76`，应用代码提交为 `ba59a14e7f111755fb3d9e5ffc06b5a6b709315b`。
+- 当前开发分支：`feat/pics-workshop-depot-integrated`；当前 PR 分支 HEAD 为 `9e1283f32bac09cc46aafcf492be95e03f22ef71`，其中完整 ZIP 导出应用代码在 `187fba8d307e90ae0a4aa39963ff567517d91f95`，ZIP 中文路径测试修正为 `46173eec99a0e60e01a7aa13c19570e00eba1cc4`。
 - PR [#2](https://github.com/SX103057/111111111111111/pull/2) 仍为 Draft / Open，未合并；默认分支 `main` HEAD 为 `f01900b5d8be74e34fc3ac2f611a430ef0d77e97`。
-- 最新应用代码 CI：[Run #401 / 47650332616](https://github.com/SX103057/111111111111111/actions/runs/47650332616)，对应应用代码提交 `ba59a14...`，结果 **success**。
-- 验证内容：Xcode generic iOS Release build 成功；66 项 smoke tests 通过；本地 HTTP 直链进度/取消集成测试通过；Steam、STS2 Workshop、补给站目录/详情/下载描述符在线探测步骤完成；unsigned IPA 打包和上传成功。
-- Steam STS2 在线授权样本：6 个请求中 5 个具备 Manifest 元数据，5 个 Manifest Request Code 均返回 `EResult=15 (AccessDenied)`；没有获取这些样本的 Steam Manifest/Chunks。
-- 补给站在线探测：STS2 目录返回 30 项并支持下一页；所测详情身份匹配；下载描述符身份匹配，返回 UGC 模式、Manifest/Depot 元数据及 8 个校验端点。**Run #401 的真实 CDN UGC 文件传输步骤为 Skipped；尚无真实补给站 CDN 文件下载成功证据。**
-- 最新 IPA artifact：[15988600527](https://github.com/SX103057/111111111111111/actions/runs/47650332616/artifacts/15988600527)，1,049,958 bytes，Artifact ZIP SHA-256：`4e4c7c7ef5400d744bb9dd005a0947c47333ebdd936431161378f1c7d1f9b681`，到期时间 `2026-12-13T12:41:17Z`。**IPA 未签名，安装需使用自己的合法签名方式。**
-- 用户反馈最新版本的下载进度与完成提示目前表现正常。
+- 最近一次完整成功 CI：[Run #405 / 47652081372](https://github.com/SX103057/111111111111111/actions/runs/47652081372)，应用构建、ZIP 导出测试、直链进度/取消测试、在线探测和 unsigned IPA 打包均成功。
+- 新增 `testDownloadArchiveExporter`：测试标准 CRC32、ZIP 文件结构、UTF-8 中文路径、文件清单、每个文件原始字节、路径穿越拒绝、符号链接拒绝和归档大小限制。ZIP 用例在 CI 的重复 smoke-test 轮次中均通过。
+- 最新 IPA artifact：[15989245018](https://github.com/SX103057/111111111111111/actions/runs/47652081372/artifacts/15989245018)，1,081,063 bytes，Artifact ZIP SHA-256：`d50341e6d584dd40ff3e6c2eca95e7baafc29119fdea96bd8bf1b5d6c3cad8ef`，到期时间 `2026-12-13T12:58:53Z`。**IPA 未签名，安装需使用自己的合法签名方式。**
+- Run #406 / `47652377508` 正在验证 PR 最新 HEAD 的 smoke-test 汇总数字修正；Run #405 已验证相同的应用代码和 ZIP 功能。Run #406 完成后再刷新最终分支验证状态。
+- ZIP 导出在下载历史每条记录中提供“导出完整 Mod ZIP”，后台流式写入临时目录，生成完成后显示 iOS 分享面板入口。它会去掉应用的 `Downloads/<item folder>/` 前缀，保留 Mod 内部相对路径；当前采用 ZIP STORE（不压缩）、ZIP32，最大归档数据量 2 GiB，不支持 ZIP64。
+- 用户反馈最新版本下载进度和完成提示目前表现正常；ZIP 功能尚待 iPad 真机确认分享面板、Files 保存和多文件导出体验。
+- Steam STS2 在线授权样本仍是 6 个请求中 5 个具备 Manifest 元数据，5 个 Manifest Request Code 均返回 `EResult=15 (AccessDenied)`；没有获取这些 STS2 样本的 Steam Manifest/Chunks。
+- 补给站真实 CDN UGC 文件传输尚未完成验收。普通 push 工作流中的手动传输步骤为 `Skipped`；需在 GitHub Actions 手动运行 workflow_dispatch，使用默认公开样本 `3847749746` 或其他获准测试 ID，不能把 descriptor 探测或 mock fixture 说成真实下载成功。
 - 仓库可见性当前为 **Public**，GitHub 仓库 license 元数据为空（尚未指定许可证）。公开仓库提交前必须检查是否包含密钥、账号凭据或私人数据。
 ## Workshop 浏览与排序
 
@@ -59,17 +61,19 @@
 
 - 持久化 FIFO 下载队列：单活动传输；取消当前项后保留后续任务；重试从头开始并排到队尾；重启后未完成任务标记为中断，不自动续跑。
 - 支持下载进度、取消清理、失败回滚、已完成下载历史与系统分享。
+- 已完成下载记录提供逐文件分享入口（最多显示前 3 个文件），并新增“导出完整 Mod ZIP”，可将该记录追踪的全部文件打包后通过 iOS 分享面板导出。
+- ZIP 使用流式写入和 CRC32 前后核验；保留 Mod 内部相对目录和 UTF-8 文件名，不包含 App 的 Downloads/item 前缀。当前为 STORE 无压缩 ZIP32，归档数据上限 2 GiB，不支持 ZIP64。
+- 导出只使用该历史记录登记的普通文件；拒绝路径穿越、符号链接、跨下载目录混合打包和超限归档。ZIP 暂存于应用临时目录，完成后可通过系统分享；删除历史记录不会自动删除已导出的 ZIP 临时副本，系统可按临时目录策略清理。
 - 删除历史时，只清理受该记录追踪的文件和空目录；保留共享目录、无关下载和未记录文件。
-- 多文件 Mod 目前只有前 3 个文件的单独分享入口；尚无整目录或 ZIP 一键导出，更多文件只显示数量提示。
 - 历史路径的读取、登记和删除会拒绝符号链接路径，避免内部链接把操作转向另一份文件。路径检查采用逐组件 `lstat`；它不是对所有并发路径替换（TOCTOU）竞态的原子防护。
-
 ## 验证边界与已知限制
 
 - 在线公开样本 AppID `646570` 的匿名 CM 登录及 manifest request-code 调用获准；一个公开样本此前完成过 manifest 获取与解析、depot key、VZstd chunk 解码、文件组装、SHA-1 校验及暂存写入。这不代表所有游戏和条目都兼容。
 - 本轮 STS2 在线授权探测请求 6 个条目，其中 5 个具备 manifest metadata；5 个 manifest request-code 均返回 `EResult=15 (AccessDenied)`，未获取 STS2 manifest/chunks。必须尊重该访问结果，不使用他人凭据或尝试绕过。
 - Steam Community 搜索结果可能命中完整描述，而不只标题、标签或短简介；当前查询结果不应只按标题/标签在本地过滤。
-- 当前不支持 VZd / VSZd 增量 patch、暂停/断点续传或并发下载。
+- 当前不支持 VZd / VSZd 增量 patch、暂停/断点续传或并发下载。完整 ZIP 导出为打包导出，不等于压缩下载或安装 Mod。
 - 一个公开样本的完整下载成功不等于所有游戏、工坊条目和网络环境均兼容。
+- ZIP 导出已通过 CI 的系统 unzip 结构/CRC 检查和 Python zipfile UTF-8 路径、字节一致性测试；尚待 iPad 真机验证分享面板。
 - 项目许可证尚未指定。引入第三方代码前必须检查许可和声明要求。
 
 ## STS2 文件说明
@@ -95,9 +99,8 @@ GitHub Actions 生成未签名 IPA。安装前需使用用户自己的合法签�
 
 ## 下一步
 
-1. 在服务条款与作者许可允许的前提下，使用 GitHub Actions 手动运行 UGC 传输探针。工作流默认选用公开目录样本 `3847749746`，也允许填写其他获准测试的 PublishedFileID；核对文件数量、实际字节数、manifest/chunk 校验、SHA-1 与相对目录结构。普通 push 构建会跳过该步骤。
-2. 继续完成 iPad 真机回归：Steam/补给站浏览、搜索、分页、详情、真实下载、连续任务、取消/重试、历史删除、空目录清理和文件分享。用户已反馈进度/完成提示表现正常。
-3. 实现多文件 Mod 的整目录/ZIP 导出；当前仅能逐个分享前 3 个文件，不适合作为完整 Mod 的最终导出体验。
-4. 对 Steam STS2 的 Manifest AccessDenied 保留准确错误，不使用他人凭据或尝试绕过访问控制。
-5. 之后再规划 Mod 版本检测、依赖提示、合集/批量下载；暂停续传、并发下载与 VZd/VSZd 增量补丁目前均未实现。
-6. 每次应用代码变更均以精确 commit SHA 对应的 CI 结果为准；继续阅读 `PROJECT_CONTEXT.md` 与 `docs/STEAM_UGC_PROTOCOL.md` 后再做协议修改。
+1. 在服务条款与作者许可允许的前提下，手动运行 GitHub Actions 的 UGC 传输探针，使用默认公开样本 `3847749746` 或其他获准测试的 PublishedFileID；核对文件数、字节数、manifest/chunk 校验、SHA-1 与目录结构。当前工作流连接不能自动触发该手动操作，普通 push 会跳过它。
+2. 使用自己的合法签名方式安装最新 IPA，在 iPad 验证浏览、搜索、分页、详情、下载队列、取消/重试、历史删除、空目录清理，以及新 ZIP 导出的分享面板、Files 保存和多文件目录结构。
+3. 对 Steam STS2 Manifest AccessDenied 保留准确错误，不使用他人凭据或尝试绕过访问控制。
+4. 后续再规划 Mod 版本检测、依赖提示、合集/批量下载；暂停续传、并发下载与 VZd/VSZd 增量补丁目前均未实现。
+5. 每次应用代码变更均以精确 commit SHA 对应的 CI 结果为准；继续阅读 `PROJECT_CONTEXT.md` 与 `docs/STEAM_UGC_PROTOCOL.md` 后再做协议修改。

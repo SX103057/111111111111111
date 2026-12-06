@@ -1443,3 +1443,18 @@
 - 用户已反馈最新版本的下载进度与完成提示表现正常；不得将这一项扩大解释为完整 iPad 回归全部通过。
 - 当前 PR 分支 HEAD 为文档提交 `05dadb991148df77c81207c389eba550380c6f76`，其中应用代码头为 `ba59a14...`。PR #2 仍 Draft/Open，未合并。默认分支 main 仍为 `f01900b...`。
 - 仓库当前可见性为 Public，license 元数据为空。下一最小任务：手动运行 workflow_dispatch 的补给站 UGC 真实传输探针（默认条目 `3847749746`，仍需符合服务条款/作者许可）；取得真实下载结果后核对文件清单、实际大小、SHA-1 和目录结构。随后实现整目录/ZIP 导出。
+
+
+## 2026-12-06 — 完整 Mod ZIP 导出实现与 Run #405
+
+- 本轮修复此前已知的多文件导出缺口：下载历史条目增加“导出完整 Mod ZIP”，打包完成后通过 iOS ShareLink/系统分享面板导出；此前前 3 个文件的逐文件 ShareLink 保留。
+- 新增 `WorkshopDownloader/Core/Downloads/DownloadArchiveExporter.swift`。采用 ZIP STORE（不压缩）和流式读写（1 MiB buffer），避免将完整 DLL/PCK/资源文件读入内存。打包前计算 CRC32，写入期间重新校验字节数和 CRC32；发现文件变化即停止并删除不完整归档。
+- ZIP 内去掉应用私有的 `Downloads/<item folder>/` 前缀，保留 Mod 自身目录结构和 UTF-8 文件名。只接受同一下载目录中的历史追踪普通文件，拒绝 traversal、symlink、跨下载目录混合打包和超过 2 GiB 的归档。当前 ZIP32、不支持 ZIP64。
+- 新增 `testDownloadArchiveExporter`，验证标准 CRC32 向量、系统 `unzip -t`、Python `zipfile.testzip()`、中文路径/entry 集合、JSON/PNG/DLL 原始字节一致、路径穿越、符号链接和大小限制。注意 macOS 系统 `unzip -Z -1` 的中文列表输出受本地字符编码影响，测试已改用 Python zipfile 验证 UTF-8 名称；不要把该终端显示问题误认成 ZIP 内容损坏。
+- Run #405（Actions ID `47652081372`，HEAD `46173eec99a0e60e01a7aa13c19570e00eba1cc4`）结果 `success`。Xcode generic iOS Release build、67 项 smoke tests（57 sync + 10 async）、本地 HTTP 直链进度/取消集成测试、Steam/STS2/补给站在线探测、unsigned IPA packaging/upload 均成功。ZIP 新测试在 smoke suite 的重复执行轮次里均 PASS。
+- Run #405 artifact：`WorkshopDownloader-unsigned-IPA`，ID `15989245018`，大小 1,081,063 bytes，Artifact ZIP SHA-256 `d50341e6d584dd40ff3e6c2eca95e7baafc29119fdea96bd8bf1b5d6c3cad8ef`，到期 `2026-12-13T12:58:53Z`。IPA 未签名。
+- Run #405 的 STS2 Steam Manifest 探测仍是 5/5 `EResult=15 (AccessDenied)`。补给站目录/详情/描述符在线探测完成，但真实 CDN UGC 文件传输手动步骤 `skipped`，没有真实传输结果。
+- 完整 ZIP 导出尚待 iPad 真机验收：确认 UI 按钮可用、分享面板打开、能存到 Files/传到电脑，并验证真实 Mod 的多文件/中文目录结构。CI 证明 exporter 与合成文件样本工作，不等于真实设备分享行为通过。
+- Run #406（Actions ID `47652377508`，HEAD `9e1283f32bac09cc46aafcf492be95e03f22ef71`）只修正 smoke-test 汇总数字从 66 到 67；截至本补记时该 run 仍 in progress，不能记录为 success。Run #405 已验证相同应用代码。
+- 当前分支 HEAD 为 `9e1283f32bac09cc46aafcf492be95e03f22ef71`；PR #2 仍 Draft/Open，未合并；main 仍为 `f01900b5d8be74e34fc3ac2f611a430ef0d77e97`。
+- 下一项：等 Run #406 完成并同步状态；其后手动运行 workflow_dispatch 的真实 UGC transfer probe（需符合服务条款/作者许可），再做 ZIP 导出 iPad 实测。

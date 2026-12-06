@@ -4,16 +4,15 @@
 
 ## 当前开发状态
 
-- 当前开发分支：`feat/pics-workshop-depot-integrated`；当前 PR 分支 HEAD 为 `9e1283f32bac09cc46aafcf492be95e03f22ef71`，其中完整 ZIP 导出应用代码在 `187fba8d307e90ae0a4aa39963ff567517d91f95`，ZIP 中文路径测试修正为 `46173eec99a0e60e01a7aa13c19570e00eba1cc4`。
+- 当前开发分支：`feat/pics-workshop-depot-integrated`；完整 ZIP 导出实现位于应用代码提交 `187fba8d307e90ae0a4aa39963ff567517d91f95`，UTF-8 ZIP 测试修正提交 `46173eec99a0e60e01a7aa13c19570e00eba1cc4`，测试汇总数字修正提交 `9e1283f32bac09cc46aafcf492be95e03f22ef71`。
 - PR [#2](https://github.com/SX103057/111111111111111/pull/2) 仍为 Draft / Open，未合并；默认分支 `main` HEAD 为 `f01900b5d8be74e34fc3ac2f611a430ef0d77e97`。
-- 最近一次完整成功 CI：[Run #405 / 47652081372](https://github.com/SX103057/111111111111111/actions/runs/47652081372)，应用构建、ZIP 导出测试、直链进度/取消测试、在线探测和 unsigned IPA 打包均成功。
-- 新增 `testDownloadArchiveExporter`：测试标准 CRC32、ZIP 文件结构、UTF-8 中文路径、文件清单、每个文件原始字节、路径穿越拒绝、符号链接拒绝和归档大小限制。ZIP 用例在 CI 的重复 smoke-test 轮次中均通过。
-- 最新 IPA artifact：[15989245018](https://github.com/SX103057/111111111111111/actions/runs/47652081372/artifacts/15989245018)，1,081,063 bytes，Artifact ZIP SHA-256：`d50341e6d584dd40ff3e6c2eca95e7baafc29119fdea96bd8bf1b5d6c3cad8ef`，到期时间 `2026-12-13T12:58:53Z`。**IPA 未签名，安装需使用自己的合法签名方式。**
-- Run #406 / `47652377508` 正在验证 PR 最新 HEAD 的 smoke-test 汇总数字修正；Run #405 已验证相同的应用代码和 ZIP 功能。Run #406 完成后再刷新最终分支验证状态。
-- ZIP 导出在下载历史每条记录中提供“导出完整 Mod ZIP”，后台流式写入临时目录，生成完成后显示 iOS 分享面板入口。它会去掉应用的 `Downloads/<item folder>/` 前缀，保留 Mod 内部相对路径；当前采用 ZIP STORE（不压缩）、ZIP32，最大归档数据量 2 GiB，不支持 ZIP64。
-- 用户反馈最新版本下载进度和完成提示目前表现正常；ZIP 功能尚待 iPad 真机确认分享面板、Files 保存和多文件导出体验。
+- 最新 CI：[Run #406 / 47652377508](https://github.com/SX103057/111111111111111/actions/runs/47652377508)，HEAD `9e1283f...`，结果 **success**。Xcode generic iOS Release build、67 项 smoke tests、本地 HTTP 直链进度/取消集成测试、Steam/STS2/补给站在线探测、unsigned IPA 打包和上传均成功。
+- `testDownloadArchiveExporter` 在 smoke suite 的重复执行轮次中均 PASS：标准 CRC32、ZIP 结构、UTF-8 中文路径、文件清单、逐文件原始字节一致性、路径穿越拒绝、符号链接拒绝和归档大小限制均有覆盖。
+- 最新 IPA artifact：[15988823713](https://github.com/SX103057/111111111111111/actions/runs/47652377508/artifacts/15988823713)，1,081,063 bytes，Artifact ZIP SHA-256：`ae04ecf6b34a3d496bac69d9a6bc269ef8dbd69dd54ff4f7177285652c1c73a3`，到期时间 `2026-12-13T13:03:02Z`。**IPA 未签名，安装需使用自己的合法签名方式。**
+- 完整 ZIP 导出已接入下载历史：后台流式写入临时目录，完成后提供 iOS 分享面板入口；ZIP 保留 Mod 内部相对路径和 UTF-8 文件名，采用 STORE（不压缩）/ZIP32，单个归档数据量上限 2 GiB，不支持 ZIP64。
+- 用户反馈最新版本下载进度和完成提示目前表现正常；ZIP 功能虽已通过自动化测试，但分享面板、Files 保存和真实 Mod 导出结构仍待 iPad 真机验收。
 - Steam STS2 在线授权样本仍是 6 个请求中 5 个具备 Manifest 元数据，5 个 Manifest Request Code 均返回 `EResult=15 (AccessDenied)`；没有获取这些 STS2 样本的 Steam Manifest/Chunks。
-- 补给站真实 CDN UGC 文件传输尚未完成验收。普通 push 工作流中的手动传输步骤为 `Skipped`；需在 GitHub Actions 手动运行 workflow_dispatch，使用默认公开样本 `3847749746` 或其他获准测试 ID，不能把 descriptor 探测或 mock fixture 说成真实下载成功。
+- 补给站真实 CDN UGC 文件传输尚未完成验收。Run #406 的手动传输步骤为 `Skipped`；需在 GitHub Actions 手动运行 workflow_dispatch，使用默认公开样本 `3847749746` 或其他获准测试 ID。不能把 descriptor 探测或 mock fixture 说成真实下载成功。
 - 仓库可见性当前为 **Public**，GitHub 仓库 license 元数据为空（尚未指定许可证）。公开仓库提交前必须检查是否包含密钥、账号凭据或私人数据。
 ## Workshop 浏览与排序
 
@@ -62,8 +61,8 @@
 - 持久化 FIFO 下载队列：单活动传输；取消当前项后保留后续任务；重试从头开始并排到队尾；重启后未完成任务标记为中断，不自动续跑。
 - 支持下载进度、取消清理、失败回滚、已完成下载历史与系统分享。
 - 已完成下载记录提供逐文件分享入口（最多显示前 3 个文件），并新增“导出完整 Mod ZIP”，可将该记录追踪的全部文件打包后通过 iOS 分享面板导出。
-- ZIP 使用流式写入和 CRC32 前后核验；保留 Mod 内部相对目录和 UTF-8 文件名，不包含 App 的 Downloads/item 前缀。当前为 STORE 无压缩 ZIP32，归档数据上限 2 GiB，不支持 ZIP64。
-- 导出只使用该历史记录登记的普通文件；拒绝路径穿越、符号链接、跨下载目录混合打包和超限归档。ZIP 暂存于应用临时目录，完成后可通过系统分享；删除历史记录不会自动删除已导出的 ZIP 临时副本，系统可按临时目录策略清理。
+- ZIP 使用流式写入和 CRC32 前后核验；保留 Mod 内部相对路径和 UTF-8 文件名，不包含 App 的 Downloads/item 前缀。当前为 STORE 无压缩 ZIP32，归档数据上限 2 GiB，不支持 ZIP64。
+- 导出只使用该历史记录登记的普通文件；拒绝路径穿越、符号链接、跨下载目录混合打包和超限归档。ZIP 暂存于应用临时目录，完成后可通过系统分享。
 - 删除历史时，只清理受该记录追踪的文件和空目录；保留共享目录、无关下载和未记录文件。
 - 历史路径的读取、登记和删除会拒绝符号链接路径，避免内部链接把操作转向另一份文件。路径检查采用逐组件 `lstat`；它不是对所有并发路径替换（TOCTOU）竞态的原子防护。
 ## 验证边界与已知限制

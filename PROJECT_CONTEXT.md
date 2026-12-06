@@ -1458,3 +1458,15 @@
 - Run #406（Actions ID `47652377508`，HEAD `9e1283f32bac09cc46aafcf492be95e03f22ef71`）只修正 smoke-test 汇总数字从 66 到 67；截至本补记时该 run 仍 in progress，不能记录为 success。Run #405 已验证相同应用代码。
 - 当前分支 HEAD 为 `9e1283f32bac09cc46aafcf492be95e03f22ef71`；PR #2 仍 Draft/Open，未合并；main 仍为 `f01900b5d8be74e34fc3ac2f611a430ef0d77e97`。
 - 下一项：等 Run #406 完成并同步状态；其后手动运行 workflow_dispatch 的真实 UGC transfer probe（需符合服务条款/作者许可），再做 ZIP 导出 iPad 实测。
+
+## 2026-12-06 — Run #406 最新 HEAD 全部通过
+
+- PR 分支提交 `9e1283f32bac09cc46aafcf492be95e03f22ef71` 对应 Run #406（Actions ID `47652377508`）已完成，结果 `success`。Xcode generic iOS Release build、67 项 smoke tests、本地 HTTP 直链进度/取消集成测试、Steam/STS2/补给站在线探测、unsigned IPA packaging/upload 全部成功。
+- Run #406 中 `testDownloadArchiveExporter` 在重复 smoke-test 轮次中均 PASS；汇总文本现在准确报告 67 项测试（57 项同步 + 10 项异步）。
+- Run #406 artifact：`WorkshopDownloader-unsigned-IPA`，ID `15988823713`，1,081,063 bytes，Artifact ZIP SHA-256 `ae04ecf6b34a3d496bac69d9a6bc269ef8dbd69dd54ff4f7177285652c1c73a3`，到期 `2026-12-13T13:03:02Z`。IPA 未签名。
+- Run #406 STS2 Steam Manifest 探测仍返回 5/5 `EResult=15 (AccessDenied)`；补给站在线目录/详情/描述符探测完成，但手动真实 CDN UGC transfer step `skipped`，本轮无真实 CDN 下载结果。
+- 最新应用代码的多文件 Mod ZIP 导出已实现并通过 CI：在下载历史行点击“导出完整 Mod ZIP”，后台流式写入归档，完成后显示“分享完整 ZIP”入口。ZIP 内去掉 App 私有的 Downloads/item 前缀，保留 Mod 目录结构及 UTF-8 中文名；使用 STORE 无压缩 ZIP32，最大 2 GiB；前后 CRC32 校验文件，拒绝不安全路径、符号链接、跨 item 文件和超限包。
+- ZIP exporter 具体改动始于 `187fba8d307e90ae0a4aa39963ff567517d91f95`；ZIP 工作流续行修正 `1f19471f64c6275851a3d5d0ad1439a797c6afab`；ZIP entry 比较测试修正 `a2075cfea24b5facc9c2d054ffe2db6caab49cb2`；改用 Python zipfile 处理 UTF-8 ZIP 文件名测试 `46173eec99a0e60e01a7aa13c19570e00eba1cc4`；测试摘要计数修正 `9e1283f32bac09cc46aafcf492be95e03f22ef71`。
+- 真机边界：自动化测试验证 exporter 的合成多文件样本，但未验证 iPad ShareLink/Files 流程或任一真实 Mod 导出的最终使用体验。真实补给站 CDN UGC 文件传输也仍待手动运行探针。
+- 当前 PR #2 仍 Draft/Open，未合并；main 仍为 `f01900b5d8be74e34fc3ac2f611a430ef0d77e97`。当前工作分支 HEAD 后续会因本次 docs-only 更新变化；应用验证精确对应 Run #406 HEAD `9e1283f...`。
+- 下一最小任务：在授权允许前提下手动运行补给站 UGC 真实传输探针；之后使用合法签名 IPA 在 iPad 实测 ZIP 分享面板、Files 导出和完整文件结构。

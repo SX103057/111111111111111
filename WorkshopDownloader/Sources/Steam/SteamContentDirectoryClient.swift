@@ -922,9 +922,10 @@ extension SteamContentDirectoryClient {
             throw error
         }
 
-        let maximumFileBytes = maximumChunkBytes > (256 * 1024 * 1024) / 4
-            ? 256 * 1024 * 1024
-            : maximumChunkBytes * 4
+        // A file may legitimately span many SteamPipe chunks. The per-chunk
+        // response limit must not impose an arbitrary four-chunk file-size cap;
+        // the aggregate output budget above remains the authoritative disk bound.
+        let maximumFileBytes = 256 * 1024 * 1024
         do {
             _ = try SteamDepotFileWriter.validateOutputBudget(
                 files: manifest.files,

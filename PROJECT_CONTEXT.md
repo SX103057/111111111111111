@@ -1414,3 +1414,17 @@
 - CI 已验证空目录清理相关 smoke tests：深层空目录会被清理，共享 Downloads 根目录和无关 Steam 目录保留；含未记录文件的非空目录不会被误删。
 - **仍待 iPad 实机验收**：安装并测试删除已完成下载后，条目专属空目录及多层子目录是否实际消失；同时确认非空目录/其他下载内容不受影响。CI 通过不等于 iPad 实测通过。
 - PR #2 仍为 Draft/Open，未合并。
+
+
+## 2026-12-06 — Run #400 与下载反馈收尾
+
+- 当前默认分支 `main` HEAD 为 `f01900b5d8be74e34fc3ac2f611a430ef0d77e97`。开发分支 `feat/pics-workshop-depot-integrated` HEAD 为 `ae99b122fabb5fe6a704f76852068760aa5efd0c`；PR #2 仍 Draft/Open，未合并。
+- Run #400（Actions ID `47648172475`，HEAD `ae99b122...`）结果 `success`：Xcode generic iOS Release build 成功、66 项 smoke tests 通过、本地 HTTP 直链进度/取消集成测试通过、Steam/STS2/补给站在线探测步骤完成、unsigned IPA package/upload 成功。
+- Run #400 artifact：`WorkshopDownloader-unsigned-IPA`，ID `15986344137`，大小 1,050,109 bytes，ZIP SHA-256 `0d9352b79573b7689b376ee95234d7b7b21d6dc533ff16ceaad740d60879f14d`，到期 `2026-12-13T12:17:42Z`。IPA 未签名。
+- 用户反馈最新版本的下载进度与完成提示现在表现正常。当前代码在下载页显示运行任务进度/阶段/详情/取消入口，结果通过 alert 和“最近一次任务结果”保留；Steam 与补给站详情 sheet 也有对应进度和结果提示。
+- Run #400 的 STS2 Steam Manifest 探测：请求 6 个条目，5 个具备 Manifest metadata；5 个请求均返回 `EResult=15 (AccessDenied)`，未获取这些 STS2 样本的 Manifest/Chunks。匿名 Steam CM 登录与公开 AppInfo 可用，不代表下载授权通过。
+- Run #400 的补给站在线目录返回 30 项并支持下一页，所测详情身份匹配，下载描述符身份匹配且模式为 UGC，存在 Manifest/Depot 元数据和 8 个校验端点。**手动真实 CDN UGC 传输步骤为 `skipped`；目前 UGC/DIRECT 传输端到端仍只有本地模拟 HTTP fixture 验证。**
+- 本轮工程收尾：设置页补给站状态从旧的“待核实接入”改为“已接入（目录/详情/UGC/DIRECT，实机待验）”；Steam 普通直链下载现在把详情 API 的 `item.fileSize` 传给 DownloadManager，使其校验响应/实际下载字节数。此改动需由本轮提交的 CI 再次验证。
+- 仓库可见性当前为 Public，GitHub 仓库 license 元数据为空。项目许可证尚未指定；公开仓库提交前继续检查是否包含密钥、token、Cookie、账号数据或私人日志。
+- 尚未实现：Mod 版本/更新检测、依赖识别、合集管理、批量下载、暂停/断点续传、并行下载、VZd/VSZd 增量补丁；猫站未作为独立来源接入。
+- 下一最小可验证任务：检查本轮 CI；随后在获得明确测试条目 ID 且符合服务条款/作者许可时，手动运行补给站 UGC 真实传输探针并核对文件清单、字节数及校验结果。不要把 workflow 中 `Skipped` 的步骤写成通过。

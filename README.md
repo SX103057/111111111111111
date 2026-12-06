@@ -4,14 +4,16 @@
 
 ## 当前开发状态
 
-- 开发分支：`feat/pics-workshop-depot-integrated`。
-- 最近验证的应用代码提交：`5f0de66d5ede8d48a71463e06212f156a7db3e48`；之后的分支提交只更新项目文档，没有改动应用代码。
-- 最新应用代码 CI：[Run 367 / 47497889645](https://github.com/SX103057/111111111111111/actions/runs/47497889645)，结果 **success**。
-- 验证内容：Xcode generic iOS arm64 Release 构建成功；64 项不同 smoke tests 连续执行 9 轮，共 576 条通过记录；本地 HTTP 下载进度/取消测试通过；在线探测步骤完成；未签名 IPA 打包上传成功。
-- 最新 IPA artifact：[15923406925](https://github.com/SX103057/111111111111111/actions/runs/47497889645/artifacts/15923406925)，985,725 bytes，上传包 SHA-256：`8c6586cf55757f481710a2951038a8e4703c0c8ea5750c99f61cdec69ac01330`。**IPA 未签名，未在 iPad 实机安装或测试。**
-- PR [#2](https://github.com/SX103057/111111111111111/pull/2) 仍为 Draft / Open，尚未合并。
-- 仓库当前 GitHub 元数据为 **Public**（`private=false`）。如原本希望保持私有，请在 GitHub 仓库设置中自行确认可见性，并检查提交历史与 Actions 日志中没有密钥、账号数据或私人日志。
-
+- 当前开发分支：`feat/pics-workshop-depot-integrated`。
+- 当前 PR 分支应用代码提交：`ae99b122fabb5fe6a704f76852068760aa5efd0c`；PR [#2](https://github.com/SX103057/111111111111111/pull/2) 仍为 Draft / Open，未合并。
+- 最新 CI：[Run #400 / 47648172475](https://github.com/SX103057/111111111111111/actions/runs/47648172475)，对应提交 `ae99b122...`，结果 **success**。
+- 验证内容：Xcode generic iOS Release build 成功；66 项 smoke tests 通过；本地 HTTP 直链进度/取消集成测试通过；Steam Workshop 与补给站在线目录、详情、描述符探测完成；unsigned IPA 打包上传成功。
+- Steam STS2 在线授权样本：6 个请求中 5 个具备 Manifest 元数据，5 个 Manifest Request Code 均返回 `EResult=15 (AccessDenied)`；未获取这些 STS2 样本的 Manifest/Chunks。
+- 补给站在线探测：STS2 目录返回 30 项并支持下一页；所测详情身份匹配；下载描述符返回 UGC 模式、Manifest/Depot 元数据及 8 个校验端点。**Run #400 的真实 CDN UGC 文件传输步骤为 Skipped；当前没有据此宣称真实补给站文件下载成功。**
+- 最新 IPA artifact：[15986344137](https://github.com/SX103057/111111111111111/actions/runs/47648172475/artifacts/15986344137)，1,050,109 bytes，Artifact ZIP SHA-256：`0d9352b79573b7689b376ee95234d7b7b21d6dc533ff16ceaad740d60879f14d`，到期时间 `2026-12-13T12:17:42Z`。**IPA 未签名，安装需使用自己的合法签名方式。**
+- 用户反馈最新版本的下载进度和完成提示目前表现正常；这不替代全流程回归与真实 UGC 文件验收。
+- 仓库可见性当前为 **Public**，且 GitHub 仓库元数据中的 license 为空（尚未指定许可证）。检查提交历史和 Actions 日志，不要提交密钥、账号凭据或私人数据。
+- 默认分支 `main` 当前 HEAD：`f01900b5d8be74e34fc3ac2f611a430ef0d77e97`；上述应用更新仍在 PR #2 分支，尚未进入 main。
 ## Workshop 浏览与排序
 
 已接入 Steam Community Workshop 浏览页解析（SSR JSON，兼容旧 HTML fallback）、关键词查询、分页、AppID 过滤和详情查看。STS2 在线探测确认以下五种排序均可返回 30 项并支持下一页：
@@ -93,7 +95,8 @@ GitHub Actions 生成未签名 IPA。安装前需使用用户自己的合法签�
 
 ## 下一步
 
-1. 使用自己的合法签名方式安装最新 IPA，在 iPad 实测浏览、搜索、分页、详情简介、下载、队列、取消/重试、历史删除、空目录清理和文件分享。
-2. 在服务条款与作者许可允许的前提下，选定一个明确的补给站条目，完成真实 CDN UGC 下载并核对文件大小、manifest/chunk 校验和目录结构；不要用 mock 测试冒充线上验证。
-3. Steam 对 STS2 manifest 明确拒绝时继续保留 AccessDenied 状态，不绕过。
-4. 阅读 `PROJECT_CONTEXT.md`、`docs/PROJECT_CONTEXT_ADDENDUM_2026-12-05.md` 与 `docs/STEAM_UGC_PROTOCOL.md` 后再开展协议层修改；每次应用代码变更都以精确 commit SHA 对应的 CI 结果为准。
+1. 在服务条款与作者许可允许的前提下，选择一个明确获准测试的 STS2 补给站 PublishedFileID，手动运行 workflow_dispatch 的 UGC 传输探针；核对文件数量、实际字节数、manifest/chunk 校验、SHA-1 与相对目录结构。未执行真实传输前，不把描述符探测或 mock 测试记为成功下载。
+2. 使用自己的合法签名方式安装当前 IPA，继续完成 iPad 回归：Steam/补给站浏览与搜索、分页、详情、真实下载、连续任务、取消/重试、历史删除、空目录清理和文件分享。用户已反馈进度/完成提示表现正常。
+3. 对 Steam STS2 的 Manifest AccessDenied 保留准确错误，不使用他人凭据或尝试绕过访问控制。
+4. 之后再规划 Mod 版本检测、依赖提示、合集/批量下载；暂停续传、并发下载与 VZd/VSZd 增量补丁目前均未实现。
+5. 阅读 `PROJECT_CONTEXT.md`、`docs/STEAM_UGC_PROTOCOL.md` 和最新项目上下文补记后再修改协议层；每次应用代码变更均以精确 commit SHA 对应的 CI 结果为准。

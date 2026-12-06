@@ -100,6 +100,7 @@ struct SteamAnonymousDownloadTaskHandler: DownloadTaskSourceHandler {
                 from: remoteURL,
                 suggestedFileName: item.fileName,
                 outputDirectoryName: outputDirectoryName,
+                expectedFileSizeBytes: item.fileSize,
                 progress: progress
             )
             fileURLs = [savedURL]

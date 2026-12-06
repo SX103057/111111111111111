@@ -1086,7 +1086,7 @@ struct ContentView: View {
                 LabeledContent("Steam 公开工坊浏览", value: "已接入（待 iPad 真机验证）")
                 LabeledContent("Steam file_url 直链", value: "已接入")
                 LabeledContent("Steam UGC 清单/CDN", value: "已接入（单样本端到端验证）")
-                LabeledContent("补给站", value: "待核实接入")
+                LabeledContent("补给站", value: "已接入（目录/详情/UGC/DIRECT，实机待验）")
             }
 
             Section("诊断") {

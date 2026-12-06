@@ -127,6 +127,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testDownloadHistoryStore") { try testDownloadHistoryStore() }
         try runSmokeTest("testDownloadArchiveExportRegistry") { try testDownloadArchiveExportRegistry() }
         try runSmokeTest("testLiveSupplyStationProbeBounds") { try testLiveSupplyStationProbeBounds() }
+        try runSmokeTest("testLiveProbeOutputCleanup") { try testLiveProbeOutputCleanup() }
         try runSmokeTest("testDownloadArchiveExporter") { try testDownloadArchiveExporter() }
         try runSmokeTest("testDownloadTaskStore") { try testDownloadTaskStore() }
         try await runAsyncSmokeTest("testDownloadTaskExecutorRegistry") { try await testDownloadTaskExecutorRegistry() }
@@ -180,7 +181,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testManifestZIPRejectsCorruptCRC") { try testManifestZIPRejectsCorruptCRC() }
         try runSmokeTest("testManifestZIPRejectsMultipleEntries") { try testManifestZIPRejectsMultipleEntries() }
 
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, in-flight cancellation, diagnostic redaction and ZIP: 69 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, in-flight cancellation, diagnostic redaction and ZIP: 70 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -5760,6 +5761,40 @@ enum ManifestParserSmokeTests {
         )
     }
 
+    private static func testLiveProbeOutputCleanup() throws {
+        let fileManager = FileManager.default
+        let root = fileManager.temporaryDirectory
+            .appendingPathComponent("SupplyStationProbeCleanupTest-\(UUID().uuidString)", isDirectory: true)
+        let payload = root.appendingPathComponent("nested/mod.bin")
+        defer { try? fileManager.removeItem(at: root) }
+
+        try fileManager.createDirectory(
+            at: payload.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try Data("temporary probe payload".utf8).write(to: payload)
+
+        try removeProbeOutputDirectory(at: root, fileManager: fileManager)
+        precondition(
+            !fileManager.fileExists(atPath: root.path),
+            "live UGC probe cleanup left its temporary output directory behind"
+        )
+
+        // Cleanup should remain safe and idempotent if a previous cleanup already removed it.
+        try removeProbeOutputDirectory(at: root, fileManager: fileManager)
+    }
+
+    private static func removeProbeOutputDirectory(
+        at url: URL,
+        fileManager: FileManager
+    ) throws {
+        guard fileManager.fileExists(atPath: url.path) else { return }
+        try fileManager.removeItem(at: url)
+        guard !fileManager.fileExists(atPath: url.path) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+    }
+
     /// Performs a bounded real Spire Supply Station UGC transfer.
     /// The requested item is tried first; oversized items fall back to small public catalog entries.
     /// Downloaded mod contents are never uploaded and temporary output is always removed.
@@ -5781,7 +5816,7 @@ enum ManifestParserSmokeTests {
         var outputDirectoryCreated = false
         defer {
             if outputDirectoryCreated {
-                try? fileManager.removeItem(at: outputDirectory)
+                try? Self.removeProbeOutputDirectory(at: outputDirectory, fileManager: fileManager)
             }
         }
 
@@ -5957,8 +5992,10 @@ enum ManifestParserSmokeTests {
                 totalBytes = nextTotal
             }
 
+            try Self.removeProbeOutputDirectory(at: outputDirectory, fileManager: fileManager)
+            outputDirectoryCreated = false
             print(
-                "LIVE SUPPLY STATION UGC TRANSFER SUCCESS: appID=\(appID), publishedFileID=\(selectedPublishedFileID), depotID=\(depotID), manifestID=\(manifestID), files=\(savedURLs.count), totalOutputBytes=\(totalBytes), perFileSHA1Verified=true, temporaryOutputWillBeRemoved=true."
+                "LIVE SUPPLY STATION UGC TRANSFER SUCCESS: appID=\(appID), publishedFileID=\(selectedPublishedFileID), depotID=\(depotID), manifestID=\(manifestID), files=\(savedURLs.count), totalOutputBytes=\(totalBytes), perFileSHA1Verified=true, temporaryOutputCleanupVerified=true."
             )
         } catch let error as SteamDepotManifestError {
             // Emit only the stable error case; associated details may contain paths or remote data.

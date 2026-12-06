@@ -1500,3 +1500,12 @@
 - Before implementing update checks, validate that each source's revision identifier remains stable across repeated reads and changes when payload content changes. For Steam, compare the stored `hcontent_file`/manifest identity rather than using `time_updated` alone. For Supply Station, compare its opaque `contentVersion` together with manifest identity after confirming the service's semantics. Missing/ambiguous identifiers must yield “无法确认版本”, not “已是最新”.
 - Planned behavior: store a source-qualified version token at successful download time; add a per-history-entry check action; report “发现新版本 / 未发现新版本 / 无法检测”; never auto-overwrite existing files or silently switch download source. Re-download remains a user-initiated separate task.
 - This is the next product feature after the real Supply Station UGC transfer is proven end to end. Do not let version-check UI obscure the current blocking evidence gap: Run #408's manual UGC transfer step was skipped, and Run #409 is a normal push run that skips it too.
+
+## 2026-12-06 — Run #409 completed successfully
+
+- Run #409 (Actions ID `47655310526`) on code/test commit `cafd888a98b30fe3f4d1df93827b14e1ba5527dc` completed with `success`.
+- Verified: generic iOS Release build; 69 smoke tests; `testLiveSupplyStationProbeBounds` passed in each smoke-suite execution; direct-download progress/cancellation integration tests; Steam directory/PICS/anonymous CM probes; STS2 browse and authorization probes; Supply Station catalog/detail/descriptor probes; unsigned IPA packaging/upload.
+- Artifact ID `15989728595`, 1,083,992 bytes, artifact ZIP SHA-256 `2ec1e68027666b2d695f34c4dab10bdd6f9cd32f131d5fd4c0f78c749968ea6a`, expires `2026-12-13T13:32:57Z`; IPA is unsigned.
+- The 32 MiB total output / 8 MiB per-manifest-or-chunk contract is now consistent between workflow description, README and the actual probe constants. The regression test asserts both bounds.
+- The manual real UGC CDN transfer step remains `Skipped` in Run #409 because it is only enabled for `workflow_dispatch`. This run proves the probe compiles and its configured bounds are tested; it does **not** prove the live transfer works.
+- Current PR #2 is still Draft/Open and unmerged. Main remains unchanged.

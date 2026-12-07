@@ -2471,16 +2471,6 @@ private struct WorkshopPrerequisiteReviewSheet: View {
                         )
                     }
 
-                    if !prompt.unresolvedItems.isEmpty {
-                        prerequisiteItemsSection(
-                            title: "依赖信息未核实",
-                            subtitle: "这些项目的下一层依赖清单没有成功读取；不会猜测或自动补全",
-                            symbol: "questionmark.circle",
-                            tint: .orange,
-                            items: prompt.unresolvedItems
-                        )
-                    }
-
                     if let unavailableReason = prompt.unavailableReason {
                         Label {
                             Text(unavailableReason)
@@ -2559,6 +2549,11 @@ private struct WorkshopPrerequisiteReviewSheet: View {
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)
+                        if prompt.unresolvedItems.contains(where: { $0.publishedFileID == item.publishedFileID }) {
+                            Label("下一层依赖未核实", systemImage: "questionmark.circle")
+                                .font(.caption2)
+                                .foregroundStyle(.orange)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }

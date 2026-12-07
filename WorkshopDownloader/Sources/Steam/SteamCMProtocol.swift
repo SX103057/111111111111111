@@ -48,7 +48,7 @@ enum SteamCMProtocolError: LocalizedError {
             return Self.failureMessage("Steam account CM logon was rejected; sign in again with the Steam QR flow", result, message)
         case .serviceMethodRejected(let method, let result, let message):
             if method == "ContentServerDirectory.GetManifestRequestCode#1", result == 15 {
-                return "Steam 明确拒绝了该工坊内容的匿名 Manifest 授权请求（AccessDenied）。这是访问授权限制，不是网络或解析错误；下载器不会尝试未授权的 CDN 回退。该条目暂不可通过匿名 SteamPipe 下载。"
+                return "Steam 拒绝了当前会话对该工坊 Manifest 的授权（AccessDenied）。这属于 Steam 访问权限判断，不是网络或解析错误；下载器不会尝试未授权的 CDN 回退。匿名会话被拒绝时，可用拥有相应游戏权限的 Steam 账号重新尝试；已登录账号仍被拒绝时，应以 Steam 的授权结果为准。"
             }
             return Self.failureMessage("Steam service method \(method) was rejected", result, message)
         case .requestTimedOut:

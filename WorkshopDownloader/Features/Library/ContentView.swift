@@ -98,7 +98,7 @@ struct ContentView: View {
                         NavigationStack {
                             prerequisiteReviewSheet(
                                 for: ScrollView { itemCard(item).padding() }
-                                    .id("steam-workshop-detail-\\(item.appID)-\\(item.publishedFileID)")
+                                    .id("steam-workshop-detail-\(item.appID)-\(item.publishedFileID)")
                             )
                                 .navigationTitle("Steam 工坊条目")
                                 .navigationBarTitleDisplayMode(.inline)
@@ -118,7 +118,7 @@ struct ContentView: View {
                         NavigationStack {
                             prerequisiteReviewSheet(
                                 for: ScrollView { supplyStationItemCard(item).padding() }
-                                    .id("supply-station-detail-\\(item.appID.map(String.init) ?? "unknown")-\\(item.publishedFileID)")
+                                    .id("supply-station-detail-\(item.appID.map(String.init) ?? "unknown")-\(item.publishedFileID)")
                             )
                                 .navigationTitle("补给站条目")
                                 .navigationBarTitleDisplayMode(.inline)

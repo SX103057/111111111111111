@@ -557,6 +557,15 @@ struct SteamProtobufMessage {
         fieldVarint(number, UInt64(bitPattern: Int64(value)))
     }
 
+    static func fieldFixed32(_ number: Int, _ value: UInt32) -> Data {
+        var data = Data()
+        appendVarint(UInt64((number << 3) | 5), to: &data)
+        for index in 0..<4 {
+            data.append(UInt8((value >> (index * 8)) & 0xFF))
+        }
+        return data
+    }
+
     static func fieldFixed64(_ number: Int, _ value: UInt64) -> Data {
         var data = Data()
         appendVarint(UInt64((number << 3) | 1), to: &data)

@@ -136,7 +136,7 @@ enum SteamWorkshopBrowseSort: String, CaseIterable, Identifiable {
     /// client-side API values and are not public web browse sorts.
     var browseSort: String {
         switch self {
-        case .searchRelevance: return "relevance"
+        case .searchRelevance: return "textsearch"
         case .topRated: return "toprated"
         case .mostPopularToday, .trending7Days, .trending30Days, .mostPopularYear:
             return "trend"
@@ -152,7 +152,8 @@ enum SteamWorkshopBrowseSort: String, CaseIterable, Identifiable {
         case .trending7Days: return "7"
         case .trending30Days: return "30"
         case .mostPopularYear: return "365"
-        case .searchRelevance, .topRated, .mostSubscribed, .mostRecent, .recentlyUpdated:
+        case .searchRelevance: return "7"
+        case .topRated, .mostSubscribed, .mostRecent, .recentlyUpdated:
             return nil
         }
     }

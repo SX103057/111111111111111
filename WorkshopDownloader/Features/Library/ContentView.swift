@@ -245,10 +245,8 @@ struct ContentView: View {
                         .disabled(isBrowsing)
                         .onChange(of: browseSort) { _ in
                             if !browseItems.isEmpty {
-                                Task {
-                                    await searchWorkshop(page: 1)
-                                    withAnimation { scrollProxy.scrollTo("steam-workshop-results-top", anchor: .top) }
-                                }
+                                withAnimation { scrollProxy.scrollTo("steam-workshop-results-top", anchor: .top) }
+                                Task { await searchWorkshop(page: 1) }
                             }
                         }
                         Text("输入关键词时使用 Steam 搜索相关度；空搜索默认回退到近 7 天热门。游戏时间排序属于 Steamworks 客户端查询类型，公开网页浏览接口不提供相同的六种排序。")
@@ -261,16 +259,16 @@ struct ContentView: View {
                                 .submitLabel(.search)
                                 .disabled(isBrowsing)
                                 .onSubmit {
-                                    Task {
-                                        await searchWorkshop(page: 1)
+                                    if !browseItems.isEmpty {
                                         withAnimation { scrollProxy.scrollTo("steam-workshop-results-top", anchor: .top) }
                                     }
+                                    Task { await searchWorkshop(page: 1) }
                                 }
                             Button {
-                                Task {
-                                    await searchWorkshop(page: 1)
+                                if !browseItems.isEmpty {
                                     withAnimation { scrollProxy.scrollTo("steam-workshop-results-top", anchor: .top) }
                                 }
+                                Task { await searchWorkshop(page: 1) }
                             } label: {
                                 if isBrowsing { ProgressView() } else { Image(systemName: "magnifyingglass") }
                             }
@@ -407,10 +405,8 @@ struct ContentView: View {
                         }
                         HStack(spacing: 12) {
                             Button {
-                                Task {
-                                    await searchWorkshop(page: browsePage - 1)
-                                    withAnimation { scrollProxy.scrollTo("steam-workshop-results-top", anchor: .top) }
-                                }
+                                withAnimation { scrollProxy.scrollTo("steam-workshop-results-top", anchor: .top) }
+                                Task { await searchWorkshop(page: browsePage - 1) }
                             } label: {
                                 Label("上一页", systemImage: "chevron.left")
                             }
@@ -426,10 +422,8 @@ struct ContentView: View {
                             Spacer(minLength: 8)
 
                             Button {
-                                Task {
-                                    await searchWorkshop(page: browsePage + 1)
-                                    withAnimation { scrollProxy.scrollTo("steam-workshop-results-top", anchor: .top) }
-                                }
+                                withAnimation { scrollProxy.scrollTo("steam-workshop-results-top", anchor: .top) }
+                                Task { await searchWorkshop(page: browsePage + 1) }
                             } label: {
                                 HStack(spacing: 4) {
                                     Text(isBrowsing ? "加载中" : "下一页")

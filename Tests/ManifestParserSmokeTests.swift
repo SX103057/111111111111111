@@ -3832,17 +3832,18 @@ enum ManifestParserSmokeTests {
         await runLiveSTS2WorkshopSSRFieldsProbe()
         // Compare Steam search results against title, short description, tags,
         // and the full description returned by GetPublishedFileDetails.
-        let diagnosticQuery = "baselib"
+        let diagnosticQuery = "Minty Spire 2"
         do {
             let queryPage = try await client.searchWorkshop(
                 appID: "2868840",
                 query: diagnosticQuery,
                 page: 1,
-                sort: .trending7Days
+                sort: .searchRelevance
             )
-            let queryItems = Array(queryPage.items.prefix(10))
+            let queryItems = Array(queryPage.items.prefix(30))
             let queryIDs = queryItems.map(\.publishedFileID)
-            print("LIVE STS2 Workshop query diagnostic: query=\(diagnosticQuery), items=\(queryPage.items.count), hasNextPage=\(queryPage.hasNextPage), inspected=\(queryItems.count).")
+            let containsMinty = queryItems.contains { $0.publishedFileID == "3737336234" }
+            print("LIVE STS2 Workshop query diagnostic: query=\(diagnosticQuery), sort=textsearch, items=\(queryPage.items.count), hasNextPage=\(queryPage.hasNextPage), inspected=\(queryItems.count), containsMintySpire2=\(containsMinty).")
             guard !queryIDs.isEmpty else {
                 print("LIVE STS2 Workshop query diagnostic: no items returned for targeted query.")
                 return
@@ -4521,7 +4522,8 @@ enum ManifestParserSmokeTests {
     }
 
     private static func testWorkshopBrowseSortParameters() throws {
-        precondition(SteamWorkshopBrowseSort.searchRelevance.browseSort == "relevance")
+        precondition(SteamWorkshopBrowseSort.searchRelevance.browseSort == "textsearch")
+        precondition(SteamWorkshopBrowseSort.searchRelevance.days == "7")
         precondition(SteamWorkshopBrowseSort.topRated.browseSort == "toprated")
         precondition(SteamWorkshopBrowseSort.mostPopularToday.browseSort == "trend")
         precondition(SteamWorkshopBrowseSort.mostPopularToday.days == "1")

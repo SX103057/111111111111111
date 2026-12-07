@@ -48,6 +48,99 @@ struct SteamCMAnonymousClient: Sendable {
         self.diagnosticLog = diagnosticLog
     }
 
+    func verifyAccountSession() async throws -> SteamCMAccountSession {
+        guard let accountSession else {
+            throw SteamCMProtocolError.authenticatedLogonRejected(2, "No Steam account session is available.")
+        }
+        let servers: [String]
+        do {
+            servers = try await loadCMServers()
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            diagnosticLog("Authenticated CM verification: directory unavailable; using the verified fallback endpoint.")
+            servers = Self.lastResortCMServers
+        }
+        let resolvedServers = servers.isEmpty ? Self.lastResortCMServers : servers
+        let candidates = Self.serviceConnectionCandidates(from: resolvedServers, maximumPrimary: maximumCMServers)
+        var failures: [String] = []
+
+        for (index, endpoint) in candidates.enumerated() {
+            try Task.checkCancellation()
+            do {
+                let steamID = try await performAuthenticatedLogon(
+                    endpoint: endpoint,
+                    candidateNumber: index + 1,
+                    account: accountSession
+                )
+                return SteamCMAccountSession(
+                    accountName: accountSession.accountName,
+                    refreshToken: accountSession.refreshToken,
+                    steamID64: steamID
+                )
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let error as SteamCMProtocolError {
+                if case .authenticatedLogonRejected = error {
+                    throw error
+                }
+                let detail = SteamDiagnosticLog.describe(error)
+                failures.append("candidate \(index + 1): \(detail)")
+                diagnosticLog("Authenticated CM verification candidate \(index + 1) failed: \(detail)")
+            } catch {
+                let detail = SteamDiagnosticLog.describe(error)
+                failures.append("candidate \(index + 1): \(detail)")
+                diagnosticLog("Authenticated CM verification candidate \(index + 1) failed: \(detail)")
+            }
+        }
+        if !failures.isEmpty {
+            throw SteamCMProtocolError.cmAttemptsFailed(failures)
+        }
+        throw SteamCMProtocolError.noCMServers
+    }
+
+    private func performAuthenticatedLogon(
+        endpoint: String,
+        candidateNumber: Int,
+        account: SteamCMAccountSession
+    ) async throws -> UInt64 {
+        try Task.checkCancellation()
+        guard let webSocketURL = URL(string: "wss://\(endpoint)/cmsocket/") else {
+            throw SteamCMProtocolError.noCMServers
+        }
+
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = serviceRequestTimeout
+        configuration.timeoutIntervalForResource = serviceRequestTimeout + 10
+        let connectionGate = SteamCMConnectionGate()
+        let delegate = SteamCMWebSocketDelegate(connectionGate: connectionGate)
+        let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
+        var request = URLRequest(url: webSocketURL, timeoutInterval: serviceRequestTimeout)
+        request.setValue("WorkshopDownloader-iOS/0.1", forHTTPHeaderField: "User-Agent")
+        let socket = session.webSocketTask(with: request)
+        socket.maximumMessageSize = SteamCMPacketCodec.maximumPacketBytes
+        defer {
+            socket.cancel(with: .goingAway, reason: nil)
+            session.invalidateAndCancel()
+        }
+
+        return try await withTaskCancellationHandler(operation: {
+            socket.resume()
+            try await connectionGate.wait(timeout: serviceRequestTimeout) {
+                socket.cancel(with: .goingAway, reason: nil)
+            }
+            try Task.checkCancellation()
+            try await socket.send(.data(SteamCMMessageBuilder.clientHelloPacket()))
+            try await socket.send(.data(SteamCMMessageBuilder.authenticatedLogonPacket(account: account)))
+            let context = try await receiveAuthenticatedLogon(socket)
+            diagnosticLog("Authenticated CM verification candidate \(candidateNumber): Steam logon accepted (SteamID withheld).")
+            return context.steamID
+        }, onCancel: {
+            socket.cancel(with: .goingAway, reason: nil)
+            session.invalidateAndCancel()
+        })
+    }
+
     func beginQRCodeAuthentication() async throws -> SteamCMQRCodeAuthChallenge {
         let body = SteamCMMessageBuilder.qrBeginAuthRequestBody()
         let response = try await performServiceMethod(

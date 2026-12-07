@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 private enum WorkshopDiscoverySource: String, CaseIterable, Identifiable {
     case steam
@@ -3275,51 +3276,103 @@ private struct SupplyStationPreviewImage: View {
     let urls: [URL]
     let contentMode: ContentMode
 
-    @State private var candidateIndex = 0
+    @State private var image: UIImage?
+    @State private var isLoading = false
     @State private var allCandidatesFailed = false
+
+    private static let imageSession: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.timeoutIntervalForRequest = 8
+        configuration.timeoutIntervalForResource = 12
+        configuration.httpMaximumConnectionsPerHost = 4
+        configuration.urlCache = URLCache(
+            memoryCapacity: 8 * 1024 * 1024,
+            diskCapacity: 32 * 1024 * 1024,
+            diskPath: "WorkshopDownloaderSupplyStationPreviews"
+        )
+        configuration.requestCachePolicy = .returnCacheDataElseLoad
+        return URLSession(configuration: configuration)
+    }()
 
     var body: some View {
         Group {
-            if urls.isEmpty || allCandidatesFailed {
-                placeholder
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: contentMode)
+            } else if isLoading {
+                ProgressView()
             } else {
-                AsyncImage(url: urls[candidateIndex]) { phase in
-                    let failed = phase.error != nil
-                    Group {
-                        if let image = phase.image {
-                            image.resizable().aspectRatio(contentMode: contentMode)
-                        } else if failed {
-                            placeholder
-                        } else {
-                            ProgressView()
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .onChange(of: failed) { didFail in
-                        guard didFail else { return }
-                        let failedURL = urls[safeCandidateIndex]
-                        let errorCode = (phase.error as? URLError).map { String($0.code.rawValue) } ?? "other"
-                        SteamDiagnosticLog.shared.append(
-                            "Supply Station preview failed: host=\(failedURL.host ?? "unknown"), candidate=\(safeCandidateIndex + 1)/\(urls.count), urlErrorCode=\(errorCode)."
-                        )
-                        if safeCandidateIndex + 1 < urls.count {
-                            candidateIndex = safeCandidateIndex + 1
-                        } else {
-                            allCandidatesFailed = true
-                        }
-                    }
-                }
-                .id(urls[safeCandidateIndex].absoluteString)
+                placeholder
             }
         }
-        .onChange(of: urls.map { $0.absoluteString }) { _ in
-            candidateIndex = 0
-            allCandidatesFailed = false
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task(id: urls.map { $0.absoluteString }) {
+            await loadCandidates()
         }
     }
 
-    private var safeCandidateIndex: Int {
-        min(candidateIndex, max(0, urls.count - 1))
+    @MainActor
+    private func loadCandidates() async {
+        image = nil
+        allCandidatesFailed = false
+        guard !urls.isEmpty else {
+            isLoading = false
+            return
+        }
+
+        isLoading = true
+        defer { isLoading = false }
+
+        for (index, url) in urls.enumerated() {
+            guard !Task.isCancelled else { return }
+            guard let scheme = url.scheme?.lowercased(),
+                  scheme == "https" || scheme == "http",
+                  let host = url.host, !host.isEmpty else {
+                continue
+            }
+
+            var request = URLRequest(
+                url: url,
+                cachePolicy: .returnCacheDataElseLoad,
+                timeoutInterval: 8
+            )
+            request.setValue("image/avif,image/webp,image/*,*/*", forHTTPHeaderField: "Accept")
+
+            do {
+                let (data, response) = try await Self.imageSession.data(for: request)
+                try Task.checkCancellation()
+                guard let http = response as? HTTPURLResponse,
+                      (200..<300).contains(http.statusCode),
+                      !data.isEmpty,
+                      data.count <= 12 * 1024 * 1024,
+                      let decodedImage = UIImage(data: data) else {
+                    let status = (response as? HTTPURLResponse).map { String($0.statusCode) } ?? "non_http"
+                    SteamDiagnosticLog.shared.append(
+                        "Supply Station preview failed: host=\(host), candidate=\(index + 1)/\(urls.count), httpStatus=\(status), reason=invalid_image_response."
+                    )
+                    continue
+                }
+
+                image = decodedImage
+                SteamDiagnosticLog.shared.append(
+                    "Supply Station preview loaded: host=\(host), candidate=\(index + 1)/\(urls.count), bytes=\(data.count)."
+                )
+                return
+            } catch is CancellationError {
+                return
+            } catch let error as URLError {
+                SteamDiagnosticLog.shared.append(
+                    "Supply Station preview failed: host=\(host), candidate=\(index + 1)/\(urls.count), urlErrorCode=\(error.code.rawValue)."
+                )
+            } catch {
+                SteamDiagnosticLog.shared.append(
+                    "Supply Station preview failed: host=\(host), candidate=\(index + 1)/\(urls.count), errorType=\(String(describing: type(of: error)))."
+                )
+            }
+        }
+
+        allCandidatesFailed = true
     }
 
     private var placeholder: some View {

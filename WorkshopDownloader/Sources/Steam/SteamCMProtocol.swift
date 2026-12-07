@@ -11,6 +11,7 @@ enum SteamCMProtocolError: LocalizedError {
     case noCMServers
     case directoryResponseTooLarge(Int)
     case anonymousLogonRejected(Int32, String?)
+    case authenticatedLogonRejected(Int32, String?)
     case serviceMethodRejected(String, Int32, String?)
     case requestTimedOut
     case webSocketOpenTimedOut
@@ -43,6 +44,8 @@ enum SteamCMProtocolError: LocalizedError {
             return "Steam CM directory response exceeded the 512 KiB safety limit (observed at least \(size) bytes)."
         case .anonymousLogonRejected(let result, let message):
             return Self.failureMessage("Steam anonymous CM logon was rejected", result, message)
+        case .authenticatedLogonRejected(let result, let message):
+            return Self.failureMessage("Steam account CM logon was rejected; sign in again with the Steam QR flow", result, message)
         case .serviceMethodRejected(let method, let result, let message):
             if method == "ContentServerDirectory.GetManifestRequestCode#1", result == 15 {
                 return "Steam 明确拒绝了该工坊内容的匿名 Manifest 授权请求（AccessDenied）。这是访问授权限制，不是网络或解析错误；下载器不会尝试未授权的 CDN 回退。该条目暂不可通过匿名 SteamPipe 下载。"
@@ -86,7 +89,8 @@ enum SteamCMProtocolError: LocalizedError {
     /// Explicit CM authorization responses must not fall through to an unauthenticated CDN URL.
     var blocksUnauthenticatedManifestFallback: Bool {
         switch self {
-        case .anonymousLogonRejected, .serviceMethodRejected(_, _, _), .manifestRequestCodeUnavailable:
+        case .anonymousLogonRejected, .authenticatedLogonRejected,
+             .serviceMethodRejected(_, _, _), .manifestRequestCodeUnavailable:
             return true
         default:
             return false
@@ -796,6 +800,11 @@ enum SteamPICSPayloadParser {
     }
 }
 
+struct SteamCMAccountSession: Codable, Equatable, Sendable {
+    let accountName: String
+    let refreshToken: String
+}
+
 struct SteamCMQRCodeAuthChallenge: Equatable, Sendable {
     let clientID: UInt64
     let requestID: Data
@@ -1171,6 +1180,38 @@ enum SteamCMMessageBuilder {
     private static func appendNullTerminated(_ value: String, to data: inout Data) {
         data.append(contentsOf: value.utf8)
         data.append(0)
+    }
+
+    static func authenticatedLogonPacket(account: SteamCMAccountSession) throws -> Data {
+        guard !account.accountName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !account.refreshToken.isEmpty else {
+            throw SteamCMProtocolError.malformedProtobuf
+        }
+
+        var body = Data()
+        body.append(SteamProtobufMessage.fieldVarint(1, protocolVersion))
+        body.append(SteamProtobufMessage.fieldVarint(2, UInt64(obfuscatedLoopbackIPv4)))
+        body.append(SteamProtobufMessage.fieldVarint(3, 0))
+        body.append(SteamProtobufMessage.fieldVarint(5, clientPackageVersion))
+        body.append(SteamProtobufMessage.fieldString(6, "english"))
+        body.append(SteamProtobufMessage.fieldVarint(7, UInt64(UInt32(bitPattern: iosUnknownOSType))))
+        body.append(SteamProtobufMessage.fieldBytes(11, SteamProtobufMessage.fieldVarint(1, UInt64(obfuscatedLoopbackIPv4))))
+        body.append(SteamProtobufMessage.fieldBytes(30, anonymousMachineID()))
+        body.append(SteamProtobufMessage.fieldString(50, account.accountName))
+        body.append(SteamProtobufMessage.fieldString(96, "WorkshopDownloader-iOS"))
+        body.append(SteamProtobufMessage.fieldVarint(102, 1))
+        // SteamKit sends the QR flow's Refresh Token in CMsgClientLogon.access_token.
+        // Never include this value in diagnostics or metadata.
+        body.append(SteamProtobufMessage.fieldString(108, account.refreshToken))
+
+        // SteamKit constructs a zero-account Individual SteamID for the initial
+        // token-based logon; Steam returns the actual SteamID in LogOnResponse.
+        let initialSteamID: UInt64 = (UInt64(1) << 56) | (UInt64(1) << 52) | (UInt64(1) << 32)
+        return try SteamCMPacketCodec.encode(
+            messageID: messageClientLogon,
+            header: SteamCMMessageHeader(steamID: initialSteamID, clientSessionID: 0),
+            body: body
+        )
     }
 
     static func publishedFileDetailsRequestBody(

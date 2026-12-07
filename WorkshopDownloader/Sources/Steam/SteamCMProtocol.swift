@@ -831,7 +831,7 @@ enum SteamCMMessageBuilder {
             body.append(SteamProtobufMessage.fieldFixed64(1, publishedFileID))
         }
         body.append(SteamProtobufMessage.fieldVarint(2, 0)) // includetags
-        body.append(SteamProtobufMessage.fieldVarint(3, 0)) // includeadditionalpreviews
+        body.append(SteamProtobufMessage.fieldVarint(3, includeAdditionalPreviews ? 1 : 0)) // includeadditionalpreviews
         body.append(SteamProtobufMessage.fieldVarint(4, includeChildren ? 1 : 0))
         body.append(SteamProtobufMessage.fieldVarint(5, 0)) // includekvtags
         body.append(SteamProtobufMessage.fieldVarint(6, 0)) // includevotes

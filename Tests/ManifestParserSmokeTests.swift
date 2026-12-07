@@ -4397,12 +4397,19 @@ enum ManifestParserSmokeTests {
                 print("LIVE STS2 CM: \(message)")
             }
             var depotByAppID: [UInt32: UInt32] = [:]
+            var depotMetadataByAppID: [UInt32: SteamAppInfoMetadata] = [:]
             // Compare the paid positive-control app with STS2 using the same
             // anonymous PICS/AppInfo path. This only reads public metadata.
             for diagnosticAppID in [UInt32(646570), appID] {
                 do {
-                    let resolved = try await cmClient.requestWorkshopDepotID(appID: diagnosticAppID)
-                    depotByAppID[diagnosticAppID] = resolved ?? diagnosticAppID
+                    let metadata = try await cmClient.requestWorkshopDepotMetadata(appID: diagnosticAppID)
+                    depotMetadataByAppID[diagnosticAppID] = metadata
+                    depotByAppID[diagnosticAppID] = metadata.workshopDepotID ?? diagnosticAppID
+                    print(
+                        "LIVE PICS Workshop branch map: appID=\(diagnosticAppID), " +
+                            "workshopDepotID=\(metadata.workshopDepotID.map(String.init) ?? "fallback"), " +
+                            "branchManifestCount=\(metadata.workshopDepotManifests.count)."
+                    )
                 } catch {
                     print("LIVE AppInfo access-metadata comparison unavailable: appID=\(diagnosticAppID), error=\(error.localizedDescription)")
                 }
@@ -4410,6 +4417,7 @@ enum ManifestParserSmokeTests {
             var eligibleCount = 0
             var grantedCount = 0
             var deniedCount = 0
+            var versionProbeCount = 0
 
             for publishedFileID in publishedFileIDs {
                 guard let item = detailsByID[publishedFileID] else {
@@ -4434,9 +4442,54 @@ enum ManifestParserSmokeTests {
                 if let cachedDepot = depotByAppID[consumerAppID] {
                     depotID = cachedDepot
                 } else {
-                    let resolvedDepot = try await cmClient.requestWorkshopDepotID(appID: consumerAppID)
-                    depotID = resolvedDepot ?? consumerAppID
+                    let metadata = try await cmClient.requestWorkshopDepotMetadata(appID: consumerAppID)
+                    depotMetadataByAppID[consumerAppID] = metadata
+                    depotID = metadata.workshopDepotID ?? consumerAppID
                     depotByAppID[consumerAppID] = depotID
+                    print(
+                        "LIVE PICS Workshop branch map: appID=\(consumerAppID), " +
+                            "workshopDepotID=\(metadata.workshopDepotID.map(String.init) ?? "fallback"), " +
+                            "branchManifestCount=\(metadata.workshopDepotManifests.count)."
+                    )
+                }
+
+                if versionProbeCount < 2 {
+                    versionProbeCount += 1
+                    do {
+                        let itemInfo = try await cmClient.requestWorkshopAuthorSnapshots(
+                            appID: consumerAppID,
+                            publishedFileID: UInt64(publishedFileID) ?? 0
+                        )
+                        var changeHistory: [SteamCMPublishedFileChangeSnapshot] = []
+                        if itemInfo?.authorSnapshots.isEmpty != false {
+                            changeHistory = try await cmClient.requestWorkshopChangeHistory(
+                                publishedFileID: UInt64(publishedFileID) ?? 0
+                            )
+                        }
+                        let depotMetadata = depotMetadataByAppID[consumerAppID]
+                        let resolution = SteamWorkshopManifestResolver.resolve(
+                            itemInfo: itemInfo,
+                            changeHistory: changeHistory,
+                            depotManifests: depotMetadata?.workshopDepotManifests ?? [],
+                            currentManifestID: manifestID
+                        )
+                        let candidateSummary = resolution.candidates.map {
+                            "\($0.branch):\($0.manifestID):\($0.source.rawValue)"
+                        }.joined(separator: ",")
+                        print(
+                            "LIVE STS2 Workshop version resolution: PublishedFileID=\(publishedFileID), " +
+                                "authorSnapshots=\(itemInfo?.authorSnapshots.count ?? 0), " +
+                                "savedHistory=\(changeHistory.filter(\.savedSnapshot).count), " +
+                                "depotBranchManifests=\(depotMetadata?.workshopDepotManifests.count ?? 0), " +
+                                "unmatchedSnapshots=\(resolution.unmatchedSnapshotCount), " +
+                                "candidates=[\(candidateSummary)]."
+                        )
+                    } catch {
+                        print(
+                            "LIVE STS2 Workshop version probe unavailable: PublishedFileID=\(publishedFileID), " +
+                                "error=\(error.localizedDescription)"
+                        )
+                    }
                 }
 
                 print("LIVE STS2 item=\(publishedFileID): appID=\(consumerAppID), depotID=\(depotID), manifestID=\(manifestID), branch=public")

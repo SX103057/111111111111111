@@ -768,12 +768,16 @@ struct SteamCMAnonymousClient: Sendable {
             )
             servers = Self.lastResortCMServers
         }
-        guard !servers.isEmpty else {
+        let resolvedServers = servers.isEmpty ? Self.lastResortCMServers : servers
+        if servers.isEmpty {
+            diagnosticLog("CM directory returned no usable endpoints; trying one previously verified public fallback endpoint.")
+        }
+        guard !resolvedServers.isEmpty else {
             throw SteamCMProtocolError.noCMServers
         }
 
-        let candidates = Self.serviceConnectionCandidates(from: servers, maximumPrimary: maximumCMServers)
-        diagnosticLog("CM directory returned \(servers.count) WebSocket endpoints; probing \(candidates.count) candidates.")
+        let candidates = Self.serviceConnectionCandidates(from: resolvedServers, maximumPrimary: maximumCMServers)
+        diagnosticLog("CM endpoint source resolved \(resolvedServers.count) WebSocket endpoints; probing \(candidates.count) candidates.")
         var attemptFailures: [String] = []
         for (index, endpoint) in candidates.enumerated() {
             try Task.checkCancellation()

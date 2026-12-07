@@ -811,7 +811,9 @@ enum SteamWorkshopBrowseParser {
                   url.scheme?.lowercased() == "https",
                   let host = url.host?.lowercased(),
                   host == "steamcommunity.com" || host == "www.steamcommunity.com",
-                  url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) == "sharedfiles/filedetails",
+                  ["sharedfiles/filedetails", "workshop/filedetails"].contains(
+                    url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                  ),
                   let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
                   let rawID = components.queryItems?.first(where: { $0.name == "id" })?.value,
                   let numericID = UInt64(rawID),

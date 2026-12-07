@@ -1516,11 +1516,11 @@ final class SteamAccountSessionVault: @unchecked Sendable {
         lock.unlock()
     }
 
-    func clear() {
+    func clear() throws {
+        try deleteFromKeychain()
         lock.lock()
         cachedSession = nil
         lock.unlock()
-        try? deleteFromKeychain()
     }
 
     private func keychainQuery() -> [String: Any] {

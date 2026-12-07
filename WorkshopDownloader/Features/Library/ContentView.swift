@@ -2147,6 +2147,10 @@ struct ContentView: View {
         }
 
         do {
+            let prerequisiteClient = steamClient
+            let useFastPrerequisiteTimeout = parent.source == .supplyStation
+            let prerequisiteTimeout: TimeInterval = useFastPrerequisiteTimeout ? 8 : 25
+            let prerequisiteRetryDelays: [UInt64] = useFastPrerequisiteTimeout ? [] : [2]
             let graph = try await WorkshopPrerequisiteGraphExpander.expand(
                 rootPublishedFileID: parent.publishedFileID,
                 initialItems: requiredItems,
@@ -2154,11 +2158,10 @@ struct ContentView: View {
                 maximumItems: 100,
                 maximumConcurrentRequests: 4
             ) { dependencyID in
-                let isSupplyStation = parent.source == .supplyStation
-                return await steamClient.fetchRequiredItems(
+                await prerequisiteClient.fetchRequiredItems(
                     publishedFileID: dependencyID,
-                    timeoutInterval: isSupplyStation ? 8 : 25,
-                    retryDelays: isSupplyStation ? [] : [2]
+                    timeoutInterval: prerequisiteTimeout,
+                    retryDelays: prerequisiteRetryDelays
                 )
             }
             let resolution = DownloadPrerequisiteResolver.resolve(

@@ -48,6 +48,7 @@ struct ContentView: View {
 
     @State private var itemDetails: SteamWorkshopItemDetails?
     @State private var prerequisitePrompt: WorkshopPrerequisitePrompt?
+    @State private var prerequisiteDownloadPlans: [WorkshopPrerequisiteDownloadPlan] = []
     @State private var prerequisiteCheckingKey: String?
     @State private var prerequisitePreparationKey: String?
     @State private var statusMessage: String?
@@ -167,8 +168,7 @@ struct ContentView: View {
                         queueMissingPrerequisitesAndCurrent(prompt)
                     },
                     onCurrentOnly: {
-                        prerequisitePrompt = nil
-                        enqueuePreparedDownload(prompt.parent)
+                        continueWithCurrentDownload(prompt)
                     },
                     onCancel: {
                         prerequisitePrompt = nil
@@ -744,6 +744,21 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
             }
+
+            ForEach(prerequisiteDownloadPlans.filter {
+                $0.parent.source == .supplyStation
+                    && $0.parent.appID == appIDString
+                    && $0.parent.publishedFileID == item.publishedFileID
+            }) { plan in
+                WorkshopPrerequisiteDownloadPlanView(
+                    plan: plan,
+                    tasks: downloadTasks,
+                    downloadProgress: downloadProgress,
+                    isDownloading: isDownloading,
+                    onCancelCurrent: { activeTransferTask?.cancel() },
+                    onDismiss: { dismissPrerequisiteDownloadPlan(plan.id) }
+                )
+            }
         }
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -919,6 +934,20 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
             }
+            ForEach(prerequisiteDownloadPlans.filter {
+                $0.parent.appID == item.appID
+                    && $0.parent.publishedFileID == item.publishedFileID
+            }) { plan in
+                WorkshopPrerequisiteDownloadPlanView(
+                    plan: plan,
+                    tasks: downloadTasks,
+                    downloadProgress: downloadProgress,
+                    isDownloading: isDownloading,
+                    onCancelCurrent: { activeTransferTask?.cancel() },
+                    onDismiss: { dismissPrerequisiteDownloadPlan(plan.id) }
+                )
+            }
+
             if UInt32(item.appID) == 2868840 {
                 Divider()
                 Button {
@@ -1006,6 +1035,21 @@ struct ContentView: View {
 
     private var downloadsContent: some View {
         List {
+            if !prerequisiteDownloadPlans.isEmpty {
+                Section("前置下载流程") {
+                    ForEach(prerequisiteDownloadPlans.reversed()) { plan in
+                        WorkshopPrerequisiteDownloadPlanView(
+                            plan: plan,
+                            tasks: downloadTasks,
+                            downloadProgress: downloadProgress,
+                            isDownloading: isDownloading,
+                            onCancelCurrent: { activeTransferTask?.cancel() },
+                            onDismiss: { dismissPrerequisiteDownloadPlan(plan.id) }
+                        )
+                    }
+                }
+            }
+
             if isDownloading {
                 Section("当前下载") {
                     VStack(alignment: .leading, spacing: 9) {
@@ -1450,10 +1494,18 @@ struct ContentView: View {
             // so the Downloads tab reflects the result without a manual refresh.
             loadDownloadHistory()
             statusMessage = result.statusMessage
-            presentTaskResult(
-                title: "下载完成",
-                message: "\(record.title)\n\(result.statusMessage)"
-            )
+            if let plan = prerequisitePlanParent(for: record) {
+                let summary = prerequisitePlanResultMessage(plan, parentOutcome: "已下载完成")
+                statusMessage = summary
+                presentTaskResult(title: "下载流程结束", message: summary)
+            } else if isTrackedPrerequisiteTask(record) {
+                statusMessage = "前置 Mod“\(record.title)”已下载完成；队列将继续处理其余前置和当前 Mod。"
+            } else {
+                presentTaskResult(
+                    title: "下载完成",
+                    message: "\(record.title)\n\(result.statusMessage)"
+                )
+            }            )
         } catch {
             let wasCancelled = Task.isCancelled
                 || error is CancellationError
@@ -1461,10 +1513,18 @@ struct ContentView: View {
             if wasCancelled {
                 updateDownloadTask(record.id, status: .cancelled)
                 statusMessage = "当前任务已取消；后续排队任务将继续。"
-                presentTaskResult(
-                    title: "下载已取消",
-                    message: "\(record.title)\n后续排队任务将继续。"
-                )
+                if let plan = prerequisitePlanParent(for: record) {
+                    let summary = prerequisitePlanResultMessage(plan, parentOutcome: "已取消")
+                    statusMessage = summary
+                    presentTaskResult(title: "下载流程结束", message: summary)
+                } else if isTrackedPrerequisiteTask(record) {
+                    statusMessage = "前置 Mod“\(record.title)”已取消；队列仍会继续尝试其余前置和当前 Mod。"
+                } else {
+                    presentTaskResult(
+                        title: "下载已取消",
+                        message: "\(record.title)\n后续排队任务将继续。"
+                    )
+                }                )
             } else {
                 SteamDiagnosticLog.shared.append(
                     "Download task failed: source=\(record.source.rawValue), method=\(record.method.rawValue), error=\(SteamDiagnosticLog.describe(error))."
@@ -1482,10 +1542,23 @@ struct ContentView: View {
                 statusMessage = record.source == .steamAnonymous && record.method == .steamPipe
                     ? "SteamPipe 下载失败：\(error.localizedDescription)"
                     : "任务失败：\(error.localizedDescription)"
-                presentTaskResult(
-                    title: "下载失败",
-                    message: "\(record.title)\n\(error.localizedDescription)"
-                )
+                if let plan = prerequisitePlanParent(for: record) {
+                    let summary = prerequisitePlanResultMessage(
+                        plan,
+                        parentOutcome: "下载失败：\(error.localizedDescription)"
+                    )
+                    statusMessage = summary
+                    presentTaskResult(title: "下载流程结束", message: summary)
+                } else if isTrackedPrerequisiteTask(record) {
+                    statusMessage = "前置 Mod“\(record.title)”下载失败；队列仍会继续尝试其余前置和当前 Mod。错误：\(error.localizedDescription)"
+                } else {
+                    presentTaskResult(
+                        title: "下载失败",
+                        message: "\(record.title)\n\(error.localizedDescription)"
+                    )
+                }
+            }
+            downloadProgress = nil                )
             }
             downloadProgress = nil
         }
@@ -2008,8 +2081,18 @@ struct ContentView: View {
             return
         }
         guard !requiredItems.isEmpty else {
-            statusMessage = "Steam 页面未列出明确的必需 Workshop 项目。"
-            enqueuePreparedDownload(parent)
+            prerequisitePrompt = WorkshopPrerequisitePrompt(
+                parent: parent,
+                requiredItems: [],
+                missingItems: [],
+                queuedItems: [],
+                unresolvedItems: [],
+                localAvailabilityVerified: true,
+                unavailableReason: nil
+            )
+            SteamDiagnosticLog.shared.append(
+                "Workshop prerequisite check: verified empty RequiredItems list, appID=\(parent.appID), PublishedFileID=\(parent.publishedFileID), source=\(parent.source.rawValue)."
+            )
             return
         }
         guard let documentsDirectory = try? FileManager.default.url(
@@ -2051,14 +2134,6 @@ struct ContentView: View {
                 "Workshop prerequisite graph: appID=\(parent.appID), PublishedFileID=\(parent.publishedFileID), discovered=\(graph.orderedItems.count), unresolved=\(graph.unresolvedItems.count), missing=\(resolution.missingItems.count), queued=\(resolution.queuedItems.count), source=\(parent.source.rawValue)."
             )
 
-            if resolution.missingItems.isEmpty && graph.unresolvedItems.isEmpty {
-                statusMessage = resolution.queuedItems.isEmpty
-                    ? "已核实全部前置 Mod 均有完整的本地下载文件。"
-                    : "未下载的前置 Mod 已在当前来源的队列中；当前 Mod 将排在现有任务之后。"
-                enqueuePreparedDownload(parent)
-                return
-            }
-
             prerequisitePrompt = WorkshopPrerequisitePrompt(
                 parent: parent,
                 requiredItems: graph.orderedItems,
@@ -2082,6 +2157,144 @@ struct ContentView: View {
             )
         }
     }
+    @MainActor
+    private func continueWithCurrentDownload(_ prompt: WorkshopPrerequisitePrompt) {
+        prerequisitePrompt = nil
+
+        let missingIDs = Set(prompt.missingItems.map(\.publishedFileID))
+        let queuedIDs = Set(prompt.queuedItems.map(\.publishedFileID))
+        let locallyAvailableIDs = prompt.localAvailabilityVerified
+            ? Set(prompt.requiredItems.map(\.publishedFileID).filter {
+                !missingIDs.contains($0) && !queuedIDs.contains($0)
+            })
+            : Set<String>()
+
+        let plan = WorkshopPrerequisiteDownloadPlan(
+            parent: prompt.parent,
+            requiredItems: prompt.requiredItems,
+            locallyAvailableIDs: locallyAvailableIDs,
+            skippedIDs: missingIDs,
+            unresolvedIDs: Set(prompt.unresolvedItems.map(\.publishedFileID)),
+            localAvailabilityVerified: prompt.localAvailabilityVerified,
+            unavailableReason: prompt.unavailableReason
+        )
+        recordPrerequisiteDownloadPlan(plan)
+
+        guard enqueuePreparedDownload(prompt.parent) else {
+            dismissPrerequisiteDownloadPlan(plan.id)
+            statusMessage = "当前 Mod 未能加入下载队列，请检查任务状态保存错误。"
+            return
+        }
+
+        if !missingIDs.isEmpty {
+            statusMessage = "你选择只下载当前 Mod；\(missingIDs.count) 个缺失前置本次会跳过。"
+        } else if prompt.requiredItems.isEmpty && prompt.localAvailabilityVerified {
+            statusMessage = "前置检查已完成：Steam 页面未声明必需前置。当前 Mod 已加入下载队列。"
+        } else {
+            statusMessage = "前置检查结果已确认；当前 Mod 已加入下载队列。"
+        }
+    }
+
+    private func recordPrerequisiteDownloadPlan(_ plan: WorkshopPrerequisiteDownloadPlan) {
+        prerequisiteDownloadPlans.removeAll {
+            $0.parent.source == plan.parent.source
+                && $0.parent.appID == plan.parent.appID
+                && $0.parent.publishedFileID == plan.parent.publishedFileID
+        }
+        prerequisiteDownloadPlans.append(plan)
+        if prerequisiteDownloadPlans.count > 10 {
+            prerequisiteDownloadPlans.removeFirst(prerequisiteDownloadPlans.count - 10)
+        }
+    }
+
+    private func dismissPrerequisiteDownloadPlan(_ id: UUID) {
+        prerequisiteDownloadPlans.removeAll { $0.id == id }
+    }
+
+    private func latestTaskRecord(
+        source: WorkshopSourceKind,
+        appID: String,
+        publishedFileID: String
+    ) -> DownloadTaskRecord? {
+        downloadTasks
+            .filter {
+                $0.source == source
+                    && $0.appID == appID
+                    && $0.publishedFileID == publishedFileID
+            }
+            .max { $0.updatedAt < $1.updatedAt }
+    }
+
+    private func prerequisitePlanParent(
+        for record: DownloadTaskRecord
+    ) -> WorkshopPrerequisiteDownloadPlan? {
+        prerequisiteDownloadPlans.last {
+            $0.parent.source == record.source
+                && $0.parent.appID == record.appID
+                && $0.parent.publishedFileID == record.publishedFileID
+        }
+    }
+
+    private func isTrackedPrerequisiteTask(_ record: DownloadTaskRecord) -> Bool {
+        guard let publishedFileID = record.publishedFileID else { return false }
+        return prerequisiteDownloadPlans.contains { plan in
+            plan.parent.source == record.source
+                && plan.parent.appID == record.appID
+                && publishedFileID != plan.parent.publishedFileID
+                && plan.requiredItems.contains { $0.publishedFileID == publishedFileID }
+        }
+    }
+
+    private func prerequisitePlanResultMessage(
+        _ plan: WorkshopPrerequisiteDownloadPlan,
+        parentOutcome: String
+    ) -> String {
+        var lines = [
+            plan.parent.title,
+            "当前 Mod：\(parentOutcome)"
+        ]
+
+        if plan.requiredItems.isEmpty {
+            lines.append(
+                plan.localAvailabilityVerified
+                    ? "前置检查：Steam 页面未声明必需前置。"
+                    : "前置检查：未能核实。"
+            )
+        } else {
+            lines.append("前置结果：")
+            for item in plan.requiredItems {
+                let status: String
+                if plan.locallyAvailableIDs.contains(item.publishedFileID) {
+                    status = "此前已在本地，文件存在"
+                } else if plan.skippedIDs.contains(item.publishedFileID) {
+                    status = "本次选择跳过"
+                } else if let task = latestTaskRecord(
+                    source: plan.parent.source,
+                    appID: plan.parent.appID,
+                    publishedFileID: item.publishedFileID
+                ) {
+                    switch task.status {
+                    case .queued: status = "等待下载"
+                    case .running: status = "正在下载"
+                    case .completed: status = "本次下载完成"
+                    case .failed: status = "下载失败"
+                    case .cancelled: status = "已取消"
+                    case .interrupted: status = "已中断"
+                    }
+                } else {
+                    status = plan.localAvailabilityVerified ? "未加入队列" : "状态未核实"
+                }
+                lines.append("• \(item.title)：\(status)")
+            }
+        }
+
+        if let warning = plan.unavailableReason, !warning.isEmpty {
+            lines.append("提示：\(warning)")
+        }
+        lines.append("完整流程状态可在“下载”页的“前置下载流程”中查看。")
+        return lines.joined(separator: "\n")
+    }
+
     private func enqueuePreparedDownload(_ request: PreparedWorkshopDownload) -> Bool {
         let alreadyQueued = downloadTasks.contains { task in
             task.source == request.source
@@ -2146,6 +2359,22 @@ struct ContentView: View {
                     taskRecords: downloadTasks,
                     documentsDirectory: documentsDirectory
                 )
+                let missingIDs = Set(latestResolution.missingItems.map(\.publishedFileID))
+                let queuedIDs = Set(latestResolution.queuedItems.map(\.publishedFileID))
+                let locallyAvailableIDs = Set(prompt.requiredItems.map(\.publishedFileID).filter {
+                    !missingIDs.contains($0) && !queuedIDs.contains($0)
+                })
+                let plan = WorkshopPrerequisiteDownloadPlan(
+                    parent: prompt.parent,
+                    requiredItems: prompt.requiredItems,
+                    locallyAvailableIDs: locallyAvailableIDs,
+                    skippedIDs: [],
+                    unresolvedIDs: Set(prompt.unresolvedItems.map(\.publishedFileID)),
+                    localAvailabilityVerified: prompt.localAvailabilityVerified,
+                    unavailableReason: prompt.unavailableReason
+                )
+                recordPrerequisiteDownloadPlan(plan)
+
                 for required in latestResolution.missingItems {
                     let prepared: PreparedWorkshopDownload
                     if let cached = preparedByID[required.publishedFileID] {
@@ -2163,8 +2392,8 @@ struct ContentView: View {
                     throw WorkshopPrerequisitePreparationError.queueWriteFailed
                 }
                 statusMessage = latestResolution.missingItems.isEmpty
-                    ? "前置 Mod 已在本地或队列中；当前 Mod 已加入下载队列。"
-                    : "已按顺序加入 \(latestResolution.missingItems.count) 个缺失前置 Mod，随后下载当前 Mod。"
+                    ? "前置检查结果已确认；当前 Mod 已加入下载队列。"
+                    : "下载流程已加入队列：先处理 \(latestResolution.missingItems.count) 个缺失前置，再下载当前 Mod。"
             } catch {
                 let reason = "「\(prompt.parent.source.displayName)」来源无法准备其中一个前置 Mod。当前 Mod 尚未加入队列。\n\(error.localizedDescription)"
                 prerequisitePrompt = WorkshopPrerequisitePrompt(
@@ -2336,7 +2565,8 @@ private struct WorkshopPrerequisitePrompt: Identifiable {
     let unavailableReason: String?
 
     var title: String {
-        unavailableReason == nil ? "发现尚未下载的前置 Mod" : "无法核实前置 Mod"
+        if unavailableReason != nil { return "前置信息未完全核实" }
+        return missingItems.isEmpty ? "前置检查结果" : "发现尚未下载的前置 Mod"
     }
 
     var message: String {
@@ -2405,8 +2635,14 @@ private struct WorkshopPrerequisiteReviewSheet: View {
 
     private var primaryActionTitle: String {
         prompt.unresolvedItems.isEmpty
-            ? "下载缺失前置并继续"
-            : "下载已确认缺失前置并继续"
+            ? "下载缺失前置并继续下载当前 Mod"
+            : "下载已确认缺失前置并继续下载当前 Mod"
+    }
+
+    private var currentOnlyActionTitle: String {
+        prompt.missingItems.isEmpty
+            ? "下载当前 Mod"
+            : "只下载当前 Mod（跳过缺失前置）"
     }
 
     var body: some View {
@@ -2415,7 +2651,7 @@ private struct WorkshopPrerequisiteReviewSheet: View {
                 VStack(alignment: .leading, spacing: 16) {
                     VStack(alignment: .leading, spacing: 6) {
                         Label(
-                            prompt.unavailableReason == nil ? "前置检查结果" : "前置信息未完全核实",
+                            prompt.title,
                             systemImage: prompt.unavailableReason == nil
                                 ? "checkmark.shield"
                                 : "exclamationmark.triangle"
@@ -2439,6 +2675,19 @@ private struct WorkshopPrerequisiteReviewSheet: View {
                                 .fontWeight(.medium)
                         }
                         .font(.footnote)
+                    }
+
+                    if prompt.requiredItems.isEmpty {
+                        Label(
+                            prompt.localAvailabilityVerified
+                                ? "Steam 页面未声明必需的 Workshop 前置 Mod。"
+                                : "前置清单不可用，无法确认是否存在依赖。",
+                            systemImage: prompt.localAvailabilityVerified
+                                ? "checkmark.circle"
+                                : "questionmark.circle"
+                        )
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                     }
 
                     if !prompt.missingItems.isEmpty {
@@ -2485,7 +2734,7 @@ private struct WorkshopPrerequisiteReviewSheet: View {
                         .background(Color.orange.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
                     }
 
-                    Text("本检查只核对当前下载来源中的本地文件和任务队列，不会替你在 Steam 订阅 Mod。选择继续时，会先加入已确认缺失的前置，再加入当前 Mod。")
+                    Text("每次下载都会重新显示这份检查结果。选择“下载缺失前置并继续下载当前 Mod”时，缺失前置会按依赖顺序排在当前 Mod 之前；本地已有或已在队列中的前置不会重复加入。若某个前置下载失败，队列仍会继续尝试后续项目，失败项会单独显示。选择“只下载当前 Mod”则跳过缺失前置。此检查不会替你在 Steam 订阅 Mod。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -2504,9 +2753,15 @@ private struct WorkshopPrerequisiteReviewSheet: View {
                     .buttonStyle(.borderedProminent)
                 }
 
-                Button("只下载当前 Mod", action: onCurrentOnly)
-                    .frame(maxWidth: .infinity)
-                    .buttonStyle(.bordered)
+                if prompt.missingItems.isEmpty {
+                    Button("下载当前 Mod", action: onCurrentOnly)
+                        .frame(maxWidth: .infinity)
+                        .buttonStyle(.borderedProminent)
+                } else {
+                    Button(currentOnlyActionTitle, action: onCurrentOnly)
+                        .frame(maxWidth: .infinity)
+                        .buttonStyle(.bordered)
+                }
             }
             .padding(16)
             .background(.bar)
@@ -2567,6 +2822,294 @@ private struct WorkshopPrerequisiteReviewSheet: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+private struct WorkshopPrerequisiteDownloadPlan: Identifiable {
+    let id = UUID()
+    let parent: PreparedWorkshopDownload
+    let requiredItems: [SteamWorkshopRequiredItem]
+    let locallyAvailableIDs: Set<String>
+    let skippedIDs: Set<String>
+    let unresolvedIDs: Set<String>
+    let localAvailabilityVerified: Bool
+    let unavailableReason: String?
+}
+
+private struct WorkshopPrerequisiteDownloadPlanView: View {
+    let plan: WorkshopPrerequisiteDownloadPlan
+    let tasks: [DownloadTaskRecord]
+    let downloadProgress: WorkshopDownloadProgress?
+    let isDownloading: Bool
+    let onCancelCurrent: () -> Void
+    let onDismiss: () -> Void
+
+    private func latestTask(for publishedFileID: String) -> DownloadTaskRecord? {
+        tasks
+            .filter {
+                $0.source == plan.parent.source
+                    && $0.appID == plan.parent.appID
+                    && $0.publishedFileID == publishedFileID
+            }
+            .max { $0.updatedAt < $1.updatedAt }
+    }
+
+    private var parentTask: DownloadTaskRecord? {
+        latestTask(for: plan.parent.publishedFileID)
+    }
+
+    private func belongsToPlan(_ task: DownloadTaskRecord) -> Bool {
+        guard task.source == plan.parent.source,
+              task.appID == plan.parent.appID,
+              let id = task.publishedFileID else {
+            return false
+        }
+        return id == plan.parent.publishedFileID
+            || plan.requiredItems.contains { $0.publishedFileID == id }
+    }
+
+    private var activePlanTask: DownloadTaskRecord? {
+        tasks.first { $0.status == .running && belongsToPlan($0) }
+    }
+
+    private var hasFailedPrerequisite: Bool {
+        plan.requiredItems.contains { item in
+            guard let task = latestTask(for: item.publishedFileID) else { return false }
+            return task.status == .failed || task.status == .cancelled || task.status == .interrupted
+        }
+    }
+
+    private var overallStatus: String {
+        guard let parentTask else {
+            return activePlanTask == nil ? "等待加入当前 Mod 任务" : "正在处理前置 Mod"
+        }
+        switch parentTask.status {
+        case .queued: return "已排队"
+        case .running: return "正在下载当前 Mod"
+        case .completed:
+            return hasFailedPrerequisite ? "当前 Mod 已完成，但有前置未完成" : "当前 Mod 已完成"
+        case .failed: return "当前 Mod 下载失败"
+        case .cancelled: return "当前 Mod 已取消"
+        case .interrupted: return "当前 Mod 已中断"
+        }
+    }
+
+    private var isFinished: Bool {
+        parentTask?.status.isTerminal == true
+    }
+
+    private func rowStatus(
+        for publishedFileID: String,
+        isParent: Bool
+    ) -> (title: String, symbol: String, color: Color, task: DownloadTaskRecord?) {
+        let task = latestTask(for: publishedFileID)
+        if !isParent && plan.locallyAvailableIDs.contains(publishedFileID) {
+            return ("此前已下载，文件存在", "checkmark.circle.fill", .green, task)
+        }
+        guard let task else {
+            if !isParent && plan.skippedIDs.contains(publishedFileID) {
+                return ("本次选择跳过", "minus.circle", .secondary, nil)
+            }
+            if !isParent && plan.unresolvedIDs.contains(publishedFileID) {
+                return ("状态未核实", "questionmark.circle", .orange, nil)
+            }
+            return (
+                isParent ? "尚未加入队列" : (plan.localAvailabilityVerified ? "尚未加入队列" : "状态未核实"),
+                "clock",
+                .secondary,
+                nil
+            )
+        }
+
+        switch task.status {
+        case .queued: return ("等待下载", "clock", .secondary, task)
+        case .running: return ("正在下载", "arrow.down.circle.fill", .green, task)
+        case .completed: return ("本次下载完成", "checkmark.circle.fill", .green, task)
+        case .failed: return ("下载失败", "exclamationmark.circle.fill", .red, task)
+        case .cancelled: return ("已取消", "xmark.circle", .secondary, task)
+        case .interrupted: return ("已中断", "pause.circle", .secondary, task)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Label("本次下载流程", systemImage: "arrow.down.to.line")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Text(overallStatus)
+                    .font(.caption.weight(.medium))
+                    .foregroundColor(
+                        parentTask?.status == .failed || (hasFailedPrerequisite && parentTask?.status == .completed)
+                            ? .red
+                            : .secondary
+                    )
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Text("执行顺序：先处理缺失前置，再尝试下载当前 Mod。已在本地的前置不会重复下载。")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if plan.requiredItems.isEmpty {
+                Label(
+                    plan.localAvailabilityVerified
+                        ? "本次检查未发现明确声明的必需前置。"
+                        : "前置信息未能核实；本次只依据你的选择处理当前 Mod。",
+                    systemImage: plan.localAvailabilityVerified ? "checkmark.circle" : "questionmark.circle"
+                )
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            } else {
+                VStack(alignment: .leading, spacing: 9) {
+                    Text("前置 Mod（\(plan.requiredItems.count) 项）")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+
+                    ForEach(plan.requiredItems) { item in
+                        let state = rowStatus(for: item.publishedFileID, isParent: false)
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(alignment: .top, spacing: 8) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.title)
+                                        .font(.footnote.weight(.medium))
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    Text("ID \(item.publishedFileID)")
+                                        .font(.caption2)
+                                        .foregroundStyle(.tertiary)
+                                }
+                                Spacer(minLength: 6)
+                                Label(state.title, systemImage: state.symbol)
+                                    .font(.caption)
+                                    .foregroundStyle(state.color)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+
+                            if let task = state.task,
+                               task.status == .failed,
+                               let errorMessage = task.errorMessage {
+                                Text(errorMessage)
+                                    .font(.caption)
+                                    .foregroundStyle(.red)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+
+                            if plan.unresolvedIDs.contains(item.publishedFileID) {
+                                Label("该项下一层依赖未核实", systemImage: "questionmark.circle")
+                                    .font(.caption2)
+                                    .foregroundStyle(.orange)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+
+            Divider()
+
+            let parentState = rowStatus(for: plan.parent.publishedFileID, isParent: true)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .top, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("当前 Mod（最后执行）")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Text(plan.parent.title)
+                            .font(.footnote.weight(.semibold))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("ID \(plan.parent.publishedFileID)")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+                    Spacer(minLength: 6)
+                    Label(parentState.title, systemImage: parentState.symbol)
+                        .font(.caption)
+                        .foregroundStyle(parentState.color)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if let task = parentState.task,
+                   task.status == .failed,
+                   let errorMessage = task.errorMessage {
+                    Text(errorMessage)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if let activePlanTask, isDownloading {
+                VStack(alignment: .leading, spacing: 7) {
+                    Label(
+                        activePlanTask.publishedFileID == plan.parent.publishedFileID
+                            ? "正在下载当前 Mod"
+                            : "正在下载前置：\(activePlanTask.title)",
+                        systemImage: "arrow.down.circle.fill"
+                    )
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.green)
+
+                    Text(downloadProgress?.phase.title ?? "正在准备下载")
+                        .font(.footnote.weight(.medium))
+
+                    if let fraction = downloadProgress?.fractionCompleted {
+                        HStack(spacing: 8) {
+                            ProgressView(value: fraction)
+                            Text("\(Int((fraction * 100).rounded()))%")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    } else {
+                        ProgressView()
+                    }
+
+                    Text(downloadProgress?.detail ?? "正在连接下载来源并准备文件…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    Button("取消当前任务", role: .destructive, action: onCancelCurrent)
+                        .font(.caption)
+                        .buttonStyle(.borderless)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+            } else if parentTask?.status == .queued {
+                Label(
+                    "已进入全局下载队列。队列会先处理尚缺失的前置，再执行当前 Mod。",
+                    systemImage: "clock"
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if let warning = plan.unavailableReason, !warning.isEmpty {
+                Text(warning)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Text("单个前置失败或取消时，队列仍会继续尝试后续项目；失败项会单独标红，不会计为成功。")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if isFinished {
+                HStack {
+                    Spacer()
+                    Button("收起本次流程", action: onDismiss)
+                        .font(.caption)
+                        .buttonStyle(.borderless)
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
     }
 }
 

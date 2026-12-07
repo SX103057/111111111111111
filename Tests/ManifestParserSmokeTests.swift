@@ -1012,8 +1012,8 @@ enum ManifestParserSmokeTests {
             documentsDirectory: documents
         )
         precondition(
-            resolved.missingItems.map(\.publishedFileID) == ["300"],
-            "only items without existing local files or active queued work should be missing"
+            resolved.missingItems.map(\.publishedFileID) == ["300", "400"],
+            "a missing file or a history entry from another AppID must remain missing"
         )
         precondition(
             resolved.queuedItems.map(\.publishedFileID) == ["200"],

@@ -107,15 +107,17 @@ struct SteamAnonymousDownloadTaskHandler: DownloadTaskSourceHandler {
             completionMessage = "下载完成，文件已保存到 Documents/Downloads/\(outputDirectoryName)/。"
 
         case .steamPipe:
+            let selectedManifestID = record.steamManifestID ?? item.manifestID
+            let selectedBranch = record.steamBranch ?? "public"
             guard let consumerAppID = item.consumerAppID,
-                  let manifestID = item.manifestID else {
+                  let manifestID = selectedManifestID else {
                 throw DownloadTaskExecutionError.steamPipeUnavailable
             }
 
             let requestedAppID = UInt32(item.appID)
             let appIDMatchesConsumer = requestedAppID != nil && requestedAppID == consumerAppID
             SteamDiagnosticLog.shared.append(
-                "SteamPipe task: starting PublishedFileID=\(item.publishedFileID), requestedAppID=\(item.appID), consumerAppID=\(consumerAppID), appIDMatchesConsumer=\(appIDMatchesConsumer), manifestID=\(manifestID)."
+                "SteamPipe task: starting PublishedFileID=\(item.publishedFileID), requestedAppID=\(item.appID), consumerAppID=\(consumerAppID), appIDMatchesConsumer=\(appIDMatchesConsumer), manifestID=\(manifestID), branch=\(selectedBranch)."
             )
             progress(.init(phase: .resolvingWorkshopDepot))
             SteamDiagnosticLog.shared.append("SteamPipe task: resolving Workshop depot through public AppInfo.")
@@ -124,7 +126,7 @@ struct SteamAnonymousDownloadTaskHandler: DownloadTaskSourceHandler {
             try Task.checkCancellation()
             let workshopDepotID = resolvedWorkshopDepotID ?? consumerAppID
             SteamDiagnosticLog.shared.append(
-                "SteamPipe UGC request mapping: requestedAppID=\(item.appID), consumerAppID=\(consumerAppID), resolvedWorkshopDepotID=\(resolvedWorkshopDepotID.map(String.init) ?? "fallback"), effectiveDepotID=\(workshopDepotID), manifestID=\(manifestID), appIDMatchesConsumer=\(appIDMatchesConsumer), depotMatchesConsumer=\(workshopDepotID == consumerAppID)."
+                "SteamPipe UGC request mapping: requestedAppID=\(item.appID), consumerAppID=\(consumerAppID), resolvedWorkshopDepotID=\(resolvedWorkshopDepotID.map(String.init) ?? "fallback"), effectiveDepotID=\(workshopDepotID), manifestID=\(manifestID), branch=\(selectedBranch), appIDMatchesConsumer=\(appIDMatchesConsumer), depotMatchesConsumer=\(workshopDepotID == consumerAppID)."
             )
 
             let documentsDirectory = try fileManager.url(
@@ -162,6 +164,7 @@ struct SteamAnonymousDownloadTaskHandler: DownloadTaskSourceHandler {
                 depotID: workshopDepotID,
                 manifestID: manifestID,
                 to: itemDirectory,
+                branch: selectedBranch,
                 progress: progress
             )
             completionMessage = "SteamPipe 下载完成，已保存 \(fileURLs.count) 个文件。目录：Downloads/\(itemDirectory.lastPathComponent)"
@@ -170,7 +173,15 @@ struct SteamAnonymousDownloadTaskHandler: DownloadTaskSourceHandler {
             throw DownloadTaskExecutionError.unsupportedMethod
         }
 
-        let historyWarning = recordCompletedDownload(for: item, method: record.method, fileURLs: fileURLs)
+        let historyManifestID = record.method == .steamPipe
+            ? (record.steamManifestID ?? item.manifestID)
+            : item.manifestID
+        let historyWarning = recordCompletedDownload(
+            for: item,
+            method: record.method,
+            manifestID: historyManifestID,
+            fileURLs: fileURLs
+        )
         let statusMessage: String
         if let historyWarning {
             let prefix = record.method == .steamPipe ? "SteamPipe 下载完成" : "下载完成"
@@ -189,6 +200,7 @@ struct SteamAnonymousDownloadTaskHandler: DownloadTaskSourceHandler {
     private func recordCompletedDownload(
         for item: SteamWorkshopItemDetails,
         method: DownloadHistoryMethod,
+        manifestID: UInt64?,
         fileURLs: [URL]
     ) -> String? {
         do {
@@ -203,7 +215,7 @@ struct SteamAnonymousDownloadTaskHandler: DownloadTaskSourceHandler {
                 sourceItemID: item.publishedFileID,
                 title: item.title,
                 version: DownloadHistoryRevisionToken.steam(
-                    manifestID: item.manifestID,
+                    manifestID: manifestID,
                     updatedAtEpochSeconds: item.timeUpdated
                 ),
                 appID: item.appID,

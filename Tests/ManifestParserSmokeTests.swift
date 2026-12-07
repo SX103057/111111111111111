@@ -1827,7 +1827,8 @@ enum ManifestParserSmokeTests {
         defer { try? fileManager.removeItem(at: root) }
 
         let store = PrerequisiteDownloadPlanStore(fileManager: fileManager, directoryURL: root)
-        precondition(try store.load().isEmpty, "new prerequisite plan store was not empty")
+        let initiallyLoadedPlans = try store.load()
+        precondition(initiallyLoadedPlans.isEmpty, "new prerequisite plan store was not empty")
 
         let planID = UUID()
         let plan = PersistedPrerequisiteDownloadPlan(
@@ -1859,7 +1860,8 @@ enum ManifestParserSmokeTests {
         } catch PrerequisiteDownloadPlanStoreError.invalidRecord {
             // Expected; the previous valid file must remain intact.
         }
-        precondition(try store.load() == [plan], "rejected write overwrote the previous valid plans")
+        let plansAfterBoundRejection = try store.load()
+        precondition(plansAfterBoundRejection == [plan], "rejected write overwrote the previous valid plans")
 
         let invalidPlan = PersistedPrerequisiteDownloadPlan(
             id: UUID(),
@@ -1882,7 +1884,8 @@ enum ManifestParserSmokeTests {
         } catch PrerequisiteDownloadPlanStoreError.invalidRecord {
             // Expected.
         }
-        precondition(try store.load() == [plan], "invalid parent source damaged existing workflow data")
+        let plansAfterSourceRejection = try store.load()
+        precondition(plansAfterSourceRejection == [plan], "invalid parent source damaged existing workflow data")
 
         let storeURL = root.appendingPathComponent("prerequisite-download-plans.json")
         try Data("{invalid-json".utf8).write(to: storeURL, options: .atomic)

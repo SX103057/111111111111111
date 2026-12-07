@@ -47,6 +47,9 @@ struct ContentView: View {
     @State private var isLookingUpSupplyStation = false
 
     @State private var itemDetails: SteamWorkshopItemDetails?
+    @State private var prerequisitePrompt: WorkshopPrerequisitePrompt?
+    @State private var prerequisiteCheckingKey: String?
+    @State private var prerequisitePreparationKey: String?
     @State private var statusMessage: String?
     @State private var downloadedURL: URL?
     @State private var downloadedDepotURLs: [URL] = []
@@ -142,6 +145,33 @@ struct ContentView: View {
             .tabItem {
                 Label("设置", systemImage: "gearshape")
             }
+        }
+        .confirmationDialog(
+            Text(prerequisitePrompt?.title ?? "前置 Mod 检查"),
+            isPresented: Binding(
+                get: { prerequisitePrompt != nil },
+                set: { isPresented in
+                    if !isPresented { prerequisitePrompt = nil }
+                }
+            ),
+            titleVisibility: .visible
+        ) {
+            if let prompt = prerequisitePrompt {
+                if !prompt.missingItems.isEmpty {
+                    Button("下载缺失前置并排队当前 Mod") {
+                        queueMissingPrerequisitesAndCurrent(prompt)
+                    }
+                }
+                Button("只下载当前 Mod") {
+                    prerequisitePrompt = nil
+                    enqueuePreparedDownload(prompt.parent)
+                }
+                Button("取消", role: .cancel) {
+                    prerequisitePrompt = nil
+                }
+            }
+        } message: {
+            Text(prerequisitePrompt?.message ?? "")
         }
         .onAppear(perform: loadApplicationState)
         .alert(Text(taskResultAlertTitle), isPresented: $isTaskResultAlertPresented) {
@@ -555,6 +585,9 @@ struct ContentView: View {
                 && $0.publishedFileID == item.publishedFileID
         }
         let hasActiveTask = matchingTask?.status == .queued || matchingTask?.status == .running
+        let itemPrerequisiteKey = item.appID.map { prerequisiteKey(appID: String($0), publishedFileID: item.publishedFileID) } ?? ""
+        let isCheckingPrerequisites = !itemPrerequisiteKey.isEmpty && prerequisiteCheckingKey == itemPrerequisiteKey
+        let isPreparingPrerequisites = !itemPrerequisiteKey.isEmpty && prerequisitePreparationKey == itemPrerequisiteKey
         return LazyVStack(alignment: .leading, spacing: 12) {
             Text(item.title)
                 .font(.title3.weight(.semibold))
@@ -629,21 +662,31 @@ struct ContentView: View {
                 }
             }
 
+            if isCheckingPrerequisites {
+                ProgressView("正在检查 Steam 前置 Mod…")
+                    .font(.footnote)
+            } else if isPreparingPrerequisites {
+                ProgressView("正在准备前置下载任务…")
+                    .font(.footnote)
+            }
+
             Button {
                 startSupplyStationDownload(item)
             } label: {
                 Label(
-                    hasActiveTask
-                        ? (matchingTask?.status == .running ? "补给站正在下载" : "补给站已加入队列")
-                        : (matchingTask?.status == .failed || matchingTask?.status == .cancelled || matchingTask?.status == .interrupted
-                            ? "再次使用补给站下载"
-                            : "使用补给站下载"),
+                    isCheckingPrerequisites ? "正在检查前置 Mod…" :
+                        (isPreparingPrerequisites ? "正在准备前置任务…" :
+                            (hasActiveTask
+                                ? (matchingTask?.status == .running ? "补给站正在下载" : "补给站已加入队列")
+                                : (matchingTask?.status == .failed || matchingTask?.status == .cancelled || matchingTask?.status == .interrupted
+                                    ? "再次使用补给站下载"
+                                    : "使用补给站下载"))),
                     systemImage: hasActiveTask ? "arrow.down.circle.fill" : "arrow.down.circle"
                 )
                 .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(hasActiveTask || item.appID == nil)
+            .disabled(hasActiveTask || item.appID == nil || isCheckingPrerequisites || isPreparingPrerequisites)
 
             if let matchingTask {
                 taskFeedback(for: matchingTask)
@@ -696,6 +739,9 @@ struct ContentView: View {
         let hasActiveTask = taskStatus == .queued || taskStatus == .running
         let supplyStationTaskStatus = matchingSupplyStationTask?.status
         let hasActiveSupplyStationTask = supplyStationTaskStatus == .queued || supplyStationTaskStatus == .running
+        let itemPrerequisiteKey = prerequisiteKey(appID: item.appID, publishedFileID: item.publishedFileID)
+        let isCheckingPrerequisites = prerequisiteCheckingKey == itemPrerequisiteKey
+        let isPreparingPrerequisites = prerequisitePreparationKey == itemPrerequisiteKey
         return LazyVStack(alignment: .leading, spacing: 12) {
             Text(item.title)
                 .font(.title3.weight(.semibold))
@@ -756,6 +802,14 @@ struct ContentView: View {
                 }
             }
 
+            if isCheckingPrerequisites {
+                ProgressView("正在检查前置 Mod…")
+                    .font(.footnote)
+            } else if isPreparingPrerequisites {
+                ProgressView("正在准备前置下载任务…")
+                    .font(.footnote)
+            }
+
             if let fileSize = item.fileSize, fileSize > 0 {
                 LabeledContent("文件大小", value: ByteCountFormatter.string(fromByteCount: fileSize, countStyle: .file))
             }
@@ -765,27 +819,31 @@ struct ContentView: View {
                     startDirectDownload(item)
                 } label: {
                     Label(
-                        hasActiveTask ? (taskStatus == .running ? "正在下载" : "已加入队列")
-                            : (taskStatus == .failed || taskStatus == .cancelled || taskStatus == .interrupted ? "再次下载" : "开始下载"),
+                        isCheckingPrerequisites ? "正在检查前置 Mod…" :
+                            (isPreparingPrerequisites ? "正在准备前置任务…" :
+                                (hasActiveTask ? (taskStatus == .running ? "正在下载" : "已加入队列")
+                                    : (taskStatus == .failed || taskStatus == .cancelled || taskStatus == .interrupted ? "再次下载" : "开始下载"))),
                         systemImage: taskStatus == .running ? "arrow.down.circle.fill" : "arrow.down.circle"
                     )
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(isLookingUp || hasActiveTask)
+                .disabled(isLookingUp || hasActiveTask || isCheckingPrerequisites || isPreparingPrerequisites)
             } else if item.manifestID != nil, item.consumerAppID != nil {
                 Button {
                     startWorkshopDepotDownload(item)
                 } label: {
                     Label(
-                        hasActiveTask ? (taskStatus == .running ? "正在下载" : "已加入队列")
-                            : (taskStatus == .failed || taskStatus == .cancelled || taskStatus == .interrupted ? "再次下载工坊内容" : "开始下载工坊内容"),
+                        isCheckingPrerequisites ? "正在检查前置 Mod…" :
+                            (isPreparingPrerequisites ? "正在准备前置任务…" :
+                                (hasActiveTask ? (taskStatus == .running ? "正在下载" : "已加入队列")
+                                    : (taskStatus == .failed || taskStatus == .cancelled || taskStatus == .interrupted ? "再次下载工坊内容" : "开始下载工坊内容"))),
                         systemImage: taskStatus == .running ? "arrow.down.circle.fill" : "arrow.down.circle"
                     )
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(isLookingUp || hasActiveTask)
+                .disabled(isLookingUp || hasActiveTask || isCheckingPrerequisites || isPreparingPrerequisites)
                 Text("通过 Steam 官方匿名内容服务获取公开内容；如果 Steam 不授予访问权限，下载会停止。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -836,11 +894,13 @@ struct ContentView: View {
                     startSupplyStationDownload(item)
                 } label: {
                     Label(
-                        hasActiveSupplyStationTask
-                            ? (supplyStationTaskStatus == .running ? "补给站正在下载" : "补给站已加入队列")
-                            : (supplyStationTaskStatus == .failed || supplyStationTaskStatus == .cancelled || supplyStationTaskStatus == .interrupted
-                                ? "再次使用补给站下载"
-                                : "使用尖塔补给站下载"),
+                        isCheckingPrerequisites ? "正在检查前置 Mod…" :
+                            (isPreparingPrerequisites ? "正在准备前置任务…" :
+                                (hasActiveSupplyStationTask
+                                    ? (supplyStationTaskStatus == .running ? "补给站正在下载" : "补给站已加入队列")
+                                    : (supplyStationTaskStatus == .failed || supplyStationTaskStatus == .cancelled || supplyStationTaskStatus == .interrupted
+                                        ? "再次使用补给站下载"
+                                        : "使用尖塔补给站下载"))),
                         systemImage: supplyStationTaskStatus == .running
                             ? "arrow.down.circle.fill"
                             : "arrow.down.circle"
@@ -848,7 +908,7 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
-                .disabled(isLookingUp || hasActiveSupplyStationTask)
+                .disabled(isLookingUp || hasActiveSupplyStationTask || isCheckingPrerequisites || isPreparingPrerequisites)
 
                 Text("由补给站描述符选择 UGC 或直链模式；Steam 匿名下载仍保持独立。")
                     .font(.footnote)
@@ -1424,6 +1484,7 @@ struct ContentView: View {
 
     /// Shared queue entry point for Steam, third-party sources, and imported files.
     /// Source-specific identifiers stay opaque and no temporary download URLs are persisted.
+    @discardableResult
     private func enqueueDownloadTask(
         source: WorkshopSourceKind,
         sourceItemID: String,
@@ -1431,7 +1492,7 @@ struct ContentView: View {
         appID: String? = nil,
         publishedFileID: String? = nil,
         method: DownloadHistoryMethod
-    ) {
+    ) -> Bool {
         do {
             _ = try taskStore.enqueue(
                 source: source,
@@ -1447,8 +1508,10 @@ struct ContentView: View {
                 ? "已加入下载队列，当前任务完成后开始。"
                 : "已加入下载队列，准备开始。"
             startQueueWorker()
+            return true
         } catch {
             taskStoreError = error.localizedDescription
+            return false
         }
     }
 
@@ -1833,6 +1896,221 @@ struct ContentView: View {
         }
     }
 
+    private func prerequisiteKey(appID: String, publishedFileID: String) -> String {
+        "\(appID):\(publishedFileID)"
+    }
+
+    private func requestWorkshopDownload(
+        _ parent: PreparedWorkshopDownload,
+        requiredItems: [SteamWorkshopRequiredItem]?
+    ) {
+        guard prerequisiteCheckingKey == nil, prerequisitePreparationKey == nil else {
+            statusMessage = "正在检查或准备另一项 Mod 的前置下载任务。"
+            return
+        }
+        prerequisiteCheckingKey = parent.key
+        evaluatePrerequisites(requiredItems, for: parent)
+    }
+
+    private func evaluatePrerequisites(
+        _ requiredItems: [SteamWorkshopRequiredItem]?,
+        for parent: PreparedWorkshopDownload
+    ) {
+        prerequisiteCheckingKey = nil
+        guard let requiredItems else {
+            prerequisitePrompt = WorkshopPrerequisitePrompt(
+                parent: parent,
+                requiredItems: [],
+                missingItems: [],
+                queuedItems: [],
+                unavailableReason: "没有从 Steam 页面取得可验证的 RequiredItems 清单。无法据此判断该 Mod 是否没有前置项目。"
+            )
+            SteamDiagnosticLog.shared.append(
+                "Workshop prerequisite check: unavailable, appID=\(parent.appID), PublishedFileID=\(parent.publishedFileID), source=\(parent.source.rawValue)."
+            )
+            return
+        }
+        guard !requiredItems.isEmpty else {
+            statusMessage = "Steam 页面未列出明确的必需 Workshop 项目。"
+            enqueuePreparedDownload(parent)
+            return
+        }
+        guard let documentsDirectory = try? FileManager.default.url(
+            for: .documentDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: false
+        ) else {
+            prerequisitePrompt = WorkshopPrerequisitePrompt(
+                parent: parent,
+                requiredItems: requiredItems,
+                missingItems: [],
+                queuedItems: [],
+                unavailableReason: "无法访问本地下载目录，因此不能核实哪些前置 Mod 已经下载。"
+            )
+            return
+        }
+
+        let resolution = DownloadPrerequisiteResolver.resolve(
+            requiredItems: requiredItems,
+            appID: parent.appID,
+            historyEntries: downloadHistory,
+            taskRecords: downloadTasks,
+            documentsDirectory: documentsDirectory
+        )
+        SteamDiagnosticLog.shared.append(
+            "Workshop prerequisite check: appID=\(parent.appID), PublishedFileID=\(parent.publishedFileID), declared=\(requiredItems.count), missing=\(resolution.missingItems.count), queued=\(resolution.queuedItems.count), source=\(parent.source.rawValue)."
+        )
+        guard !resolution.missingItems.isEmpty else {
+            statusMessage = resolution.queuedItems.isEmpty
+                ? "已核实前置 Mod 均有可用的本地下载文件。"
+                : "未下载的前置 Mod 已在队列中；当前 Mod 将排在现有任务之后。"
+            enqueuePreparedDownload(parent)
+            return
+        }
+
+        prerequisitePrompt = WorkshopPrerequisitePrompt(
+            parent: parent,
+            requiredItems: requiredItems,
+            missingItems: resolution.missingItems,
+            queuedItems: resolution.queuedItems,
+            unavailableReason: nil
+        )
+    }
+
+    private func enqueuePreparedDownload(_ request: PreparedWorkshopDownload) -> Bool {
+        let alreadyQueued = downloadTasks.contains { task in
+            task.source == request.source
+                && task.appID == request.appID
+                && task.publishedFileID == request.publishedFileID
+                && (task.status == .queued || task.status == .running)
+        }
+        if alreadyQueued {
+            return true
+        }
+        return enqueueDownloadTask(
+            source: request.source,
+            sourceItemID: request.sourceItemID,
+            title: request.title,
+            appID: request.appID,
+            publishedFileID: request.publishedFileID,
+            method: request.method
+        )
+    }
+
+    @MainActor
+    private func queueMissingPrerequisitesAndCurrent(_ prompt: WorkshopPrerequisitePrompt) {
+        prerequisitePrompt = nil
+        guard prerequisitePreparationKey == nil else { return }
+        prerequisitePreparationKey = prompt.parent.key
+        taskStoreError = nil
+
+        Task { @MainActor in
+            do {
+                var preparedByID: [String: PreparedWorkshopDownload] = [:]
+
+                // Prepare every dependency that is currently neither downloaded nor queued.
+                guard let documentsDirectory = try? FileManager.default.url(
+                    for: .documentDirectory,
+                    in: .userDomainMask,
+                    appropriateFor: nil,
+                    create: false
+                ) else {
+                    throw WorkshopPrerequisitePreparationError.localStorageUnavailable
+                }
+                let initialResolution = DownloadPrerequisiteResolver.resolve(
+                    requiredItems: prompt.requiredItems,
+                    appID: prompt.parent.appID,
+                    historyEntries: downloadHistory,
+                    taskRecords: downloadTasks,
+                    documentsDirectory: documentsDirectory
+                )
+                for required in initialResolution.missingItems {
+                    preparedByID[required.publishedFileID] = try await preparePrerequisiteDownload(
+                        required,
+                        for: prompt.parent
+                    )
+                }
+
+                // Re-check after network lookups: an item may have completed while details were fetched.
+                let latestResolution = DownloadPrerequisiteResolver.resolve(
+                    requiredItems: prompt.requiredItems,
+                    appID: prompt.parent.appID,
+                    historyEntries: downloadHistory,
+                    taskRecords: downloadTasks,
+                    documentsDirectory: documentsDirectory
+                )
+                for required in latestResolution.missingItems {
+                    let prepared: PreparedWorkshopDownload
+                    if let cached = preparedByID[required.publishedFileID] {
+                        prepared = cached
+                    } else {
+                        // A previously queued prerequisite may have failed during preflight.
+                        prepared = try await preparePrerequisiteDownload(required, for: prompt.parent)
+                    }
+                    guard enqueuePreparedDownload(prepared) else {
+                        throw WorkshopPrerequisitePreparationError.queueWriteFailed
+                    }
+                }
+
+                guard enqueuePreparedDownload(prompt.parent) else {
+                    throw WorkshopPrerequisitePreparationError.queueWriteFailed
+                }
+                statusMessage = latestResolution.missingItems.isEmpty
+                    ? "前置 Mod 已在本地或队列中；当前 Mod 已加入下载队列。"
+                    : "已按顺序加入 \(latestResolution.missingItems.count) 个缺失前置 Mod，随后下载当前 Mod。"
+            } catch {
+                statusMessage = "前置 Mod 下载任务准备失败；当前 Mod 尚未加入队列：\(error.localizedDescription)"
+                SteamDiagnosticLog.shared.append(
+                    "Workshop prerequisite queue preparation failed: appID=\(prompt.parent.appID), PublishedFileID=\(prompt.parent.publishedFileID), error=\(SteamDiagnosticLog.describe(error))."
+                )
+            }
+            prerequisitePreparationKey = nil
+        }
+    }
+
+    private func preparePrerequisiteDownload(
+        _ required: SteamWorkshopRequiredItem,
+        for parent: PreparedWorkshopDownload
+    ) async throws -> PreparedWorkshopDownload {
+        switch parent.source {
+        case .supplyStation:
+            return PreparedWorkshopDownload(
+                source: .supplyStation,
+                sourceItemID: required.publishedFileID,
+                title: required.title,
+                appID: parent.appID,
+                publishedFileID: required.publishedFileID,
+                method: .other
+            )
+
+        case .steamAnonymous:
+            let details = try await steamClient.fetchDetails(
+                appID: parent.appID,
+                publishedFileID: required.publishedFileID
+            )
+            let method: DownloadHistoryMethod
+            if details.fileURL != nil {
+                method = .directFile
+            } else if details.manifestID != nil, details.consumerAppID != nil {
+                method = .steamPipe
+            } else {
+                throw WorkshopPrerequisitePreparationError.downloadMethodUnavailable(required.title)
+            }
+            return PreparedWorkshopDownload(
+                source: .steamAnonymous,
+                sourceItemID: details.publishedFileID,
+                title: details.title,
+                appID: details.appID,
+                publishedFileID: details.publishedFileID,
+                method: method
+            )
+
+        case .importedFile:
+            throw WorkshopPrerequisitePreparationError.unsupportedSource
+        }
+    }
+
     @MainActor
     private func startSupplyStationDownload(_ item: SupplyStationCatalogItem) {
         guard let appID = item.appID, appID > 0,
@@ -1840,7 +2118,7 @@ struct ContentView: View {
             statusMessage = "补给站条目标识无效，未创建下载任务。"
             return
         }
-        enqueueDownloadTask(
+        let parent = PreparedWorkshopDownload(
             source: .supplyStation,
             sourceItemID: item.publishedFileID,
             title: item.title,
@@ -1848,30 +2126,130 @@ struct ContentView: View {
             publishedFileID: item.publishedFileID,
             method: .other
         )
+        guard prerequisiteCheckingKey == nil, prerequisitePreparationKey == nil else {
+            statusMessage = "正在检查或准备另一项 Mod 的前置下载任务。"
+            return
+        }
+        prerequisiteCheckingKey = parent.key
+        Task { @MainActor in
+            let requiredItems = await steamClient.fetchRequiredItems(
+                publishedFileID: item.publishedFileID
+            )
+            guard prerequisiteCheckingKey == parent.key else { return }
+            evaluatePrerequisites(requiredItems, for: parent)
+        }
     }
 
     @MainActor
     private func startSupplyStationDownload(_ item: SteamWorkshopItemDetails) {
-        enqueueDownloadTask(
-            source: .supplyStation,
-            sourceItemID: item.publishedFileID,
-            title: item.title,
-            appID: item.appID,
-            publishedFileID: item.publishedFileID,
-            method: .other
+        requestWorkshopDownload(
+            PreparedWorkshopDownload(
+                source: .supplyStation,
+                sourceItemID: item.publishedFileID,
+                title: item.title,
+                appID: item.appID,
+                publishedFileID: item.publishedFileID,
+                method: .other
+            ),
+            requiredItems: item.requiredItems
         )
     }
 
     @MainActor
     private func startWorkshopDepotDownload(_ item: SteamWorkshopItemDetails) {
-        enqueueDownloadTask(for: item, method: .steamPipe)
+        requestWorkshopDownload(
+            PreparedWorkshopDownload(
+                source: .steamAnonymous,
+                sourceItemID: item.publishedFileID,
+                title: item.title,
+                appID: item.appID,
+                publishedFileID: item.publishedFileID,
+                method: .steamPipe
+            ),
+            requiredItems: item.requiredItems
+        )
     }
 
     @MainActor
     private func startDirectDownload(_ item: SteamWorkshopItemDetails) {
-        enqueueDownloadTask(for: item, method: .directFile)
+        requestWorkshopDownload(
+            PreparedWorkshopDownload(
+                source: .steamAnonymous,
+                sourceItemID: item.publishedFileID,
+                title: item.title,
+                appID: item.appID,
+                publishedFileID: item.publishedFileID,
+                method: .directFile
+            ),
+            requiredItems: item.requiredItems
+        )
     }
 
+}
+
+private struct PreparedWorkshopDownload {
+    let source: WorkshopSourceKind
+    let sourceItemID: String
+    let title: String
+    let appID: String
+    let publishedFileID: String
+    let method: DownloadHistoryMethod
+
+    var key: String {
+        "\(appID):\(publishedFileID)"
+    }
+}
+
+private struct WorkshopPrerequisitePrompt: Identifiable {
+    let id = UUID()
+    let parent: PreparedWorkshopDownload
+    let requiredItems: [SteamWorkshopRequiredItem]
+    let missingItems: [SteamWorkshopRequiredItem]
+    let queuedItems: [SteamWorkshopRequiredItem]
+    let unavailableReason: String?
+
+    var title: String {
+        unavailableReason == nil ? "发现尚未下载的前置 Mod" : "无法核实前置 Mod"
+    }
+
+    var message: String {
+        if let unavailableReason {
+            return "\(parent.title)\n\n\(unavailableReason)\n\n为避免误判，下载器不会把清单缺失当作“没有依赖”。你可以取消，或明确选择只下载当前 Mod。"
+        }
+
+        let missing = missingItems.map {
+            "• \($0.title)（PublishedFileID \($0.publishedFileID)）"
+        }.joined(separator: "\n")
+        let queued = queuedItems.map {
+            "• \($0.title)（PublishedFileID \($0.publishedFileID)）"
+        }.joined(separator: "\n")
+        var result = "\(parent.title)\n\n以下前置 Mod 尚无完整的本地下载文件：\n\(missing)"
+        if !queuedItems.isEmpty {
+            result += "\n\n以下前置已经在下载队列中：\n\(queued)"
+        }
+        result += "\n\n可以先将缺失前置加入队列，再下载当前 Mod；也可以只下载当前 Mod。"
+        return result
+    }
+}
+
+private enum WorkshopPrerequisitePreparationError: LocalizedError {
+    case localStorageUnavailable
+    case downloadMethodUnavailable(String)
+    case unsupportedSource
+    case queueWriteFailed
+
+    var errorDescription: String? {
+        switch self {
+        case .localStorageUnavailable:
+            return "无法访问应用下载目录，不能重新核实前置状态。"
+        case .downloadMethodUnavailable(let title):
+            return "无法确定前置 Mod“\(title)”可用的 Steam 下载方式。"
+        case .unsupportedSource:
+            return "当前下载来源不支持为前置 Mod 创建任务。"
+        case .queueWriteFailed:
+            return "下载队列保存失败，未继续加入当前 Mod。"
+        }
+    }
 }
 
 private struct ContentPlaceholder: View {

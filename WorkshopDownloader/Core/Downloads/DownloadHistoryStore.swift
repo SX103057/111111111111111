@@ -232,6 +232,71 @@ struct DownloadHistoryEntry: Identifiable, Codable, Equatable {
     var fileCount: Int { relativePaths.count }
 }
 
+struct DownloadPrerequisiteResolution {
+    let missingItems: [SteamWorkshopRequiredItem]
+    let queuedItems: [SteamWorkshopRequiredItem]
+}
+
+/// A prerequisite is locally available only when a completed history entry still
+/// resolves every file recorded for that Workshop item. Queued/running work is
+/// reported separately so the caller can append the parent after that work.
+enum DownloadPrerequisiteResolver {
+    static func resolve(
+        requiredItems: [SteamWorkshopRequiredItem],
+        appID: String,
+        historyEntries: [DownloadHistoryEntry],
+        taskRecords: [DownloadTaskRecord],
+        documentsDirectory: URL,
+        fileManager: FileManager = .default
+    ) -> DownloadPrerequisiteResolution {
+        var seen = Set<String>()
+        var missing: [SteamWorkshopRequiredItem] = []
+        var queued: [SteamWorkshopRequiredItem] = []
+
+        for item in requiredItems {
+            guard let numericID = UInt64(item.publishedFileID), numericID > 0,
+                  seen.insert(item.publishedFileID).inserted else {
+                continue
+            }
+
+            let isAvailable = historyEntries.contains { entry in
+                guard entry.appID == appID,
+                      entry.publishedFileID == item.publishedFileID,
+                      !entry.relativePaths.isEmpty else {
+                    return false
+                }
+                return entry.relativePaths.allSatisfy {
+                    DownloadHistoryStore.existingFileURL(
+                        for: $0,
+                        documentsDirectory: documentsDirectory,
+                        fileManager: fileManager
+                    ) != nil
+                }
+            }
+            if isAvailable {
+                continue
+            }
+
+            let isQueued = taskRecords.contains { task in
+                task.appID == appID
+                    && task.publishedFileID == item.publishedFileID
+                    && (task.status == .queued || task.status == .running)
+                    && (task.source == .steamAnonymous || task.source == .supplyStation)
+            }
+            if isQueued {
+                queued.append(item)
+            } else {
+                missing.append(item)
+            }
+        }
+
+        return DownloadPrerequisiteResolution(
+            missingItems: missing,
+            queuedItems: queued
+        )
+    }
+}
+
 enum DownloadHistoryStoreError: LocalizedError {
     case storageUnavailable
     case fileOutsideDocuments

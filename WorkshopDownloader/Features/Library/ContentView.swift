@@ -93,7 +93,9 @@ struct ContentView: View {
                     .navigationTitle("工坊下载")
                     .sheet(item: $itemDetails) { item in
                         NavigationStack {
-                            ScrollView { itemCard(item).padding() }
+                            prerequisiteConfirmationDialog(
+                                for: ScrollView { itemCard(item).padding() }
+                            )
                                 .navigationTitle("Steam 工坊条目")
                                 .navigationBarTitleDisplayMode(.inline)
                                 .toolbar {
@@ -110,7 +112,9 @@ struct ContentView: View {
                     }
                     .sheet(item: $supplyStationDetails) { item in
                         NavigationStack {
-                            ScrollView { supplyStationItemCard(item).padding() }
+                            prerequisiteConfirmationDialog(
+                                for: ScrollView { supplyStationItemCard(item).padding() }
+                            )
                                 .navigationTitle("补给站条目")
                                 .navigationBarTitleDisplayMode(.inline)
                                 .toolbar {
@@ -146,7 +150,16 @@ struct ContentView: View {
                 Label("设置", systemImage: "gearshape")
             }
         }
-        .confirmationDialog(
+        .onAppear(perform: loadApplicationState)
+        .alert(Text(taskResultAlertTitle), isPresented: $isTaskResultAlertPresented) {
+            Button("知道了", role: .cancel) {}
+        } message: {
+            Text(taskResultAlertMessage)
+        }
+    }
+
+    private func prerequisiteConfirmationDialog<Content: View>(for content: Content) -> some View {
+        content.confirmationDialog(
             Text(prerequisitePrompt?.title ?? "前置 Mod 检查"),
             isPresented: Binding(
                 get: { prerequisitePrompt != nil },
@@ -172,12 +185,6 @@ struct ContentView: View {
             }
         } message: {
             Text(prerequisitePrompt?.message ?? "")
-        }
-        .onAppear(perform: loadApplicationState)
-        .alert(Text(taskResultAlertTitle), isPresented: $isTaskResultAlertPresented) {
-            Button("知道了", role: .cancel) {}
-        } message: {
-            Text(taskResultAlertMessage)
         }
     }
 
@@ -791,7 +798,7 @@ struct ContentView: View {
                                 }
                             }
                         }
-                        Text("以上是 Steam 页面明确列出的前置 Mod。下载器不会自动下载这些项目。")
+                        Text("以上是 Steam 页面明确列出的前置 Mod。只有你在下载提示中确认后，才会把缺失前置加入队列。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

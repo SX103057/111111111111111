@@ -192,6 +192,104 @@ enum SteamCMPublishedFileDetailsParser {
     }
 }
 
+struct SteamCMPublishedFileAuthorSnapshot: Equatable, Sendable {
+    let timestampEpochSeconds: UInt64
+    let gameBranchMinimum: String
+    let gameBranchMaximum: String
+    let manifestID: UInt64
+}
+
+struct SteamCMPublishedFileItemInfo: Equatable, Sendable {
+    let publishedFileID: UInt64
+    let timeUpdatedEpochSeconds: UInt64
+    let manifestID: UInt64
+    let revision: UInt64
+    let authorSnapshots: [SteamCMPublishedFileAuthorSnapshot]
+}
+
+struct SteamCMPublishedFileChangeSnapshot: Equatable, Sendable {
+    let timestampEpochSeconds: UInt64
+    let savedSnapshot: Bool
+    let gameBranchMinimum: String
+    let gameBranchMaximum: String
+    let manifestID: UInt64
+}
+
+enum SteamCMPublishedFileVersionParser {
+    static func parseItemInfo(_ data: Data) throws -> [SteamCMPublishedFileItemInfo] {
+        let responseFields = try SteamProtobufMessage.decode(data)
+        var items: [SteamCMPublishedFileItemInfo] = []
+
+        for field in responseFields where field.number == 2 {
+            guard case .bytes(let itemData) = field.value else {
+                throw SteamCMProtocolError.malformedProtobuf
+            }
+            let itemFields = try SteamProtobufMessage.decode(itemData)
+            guard let publishedFileID = SteamProtobufMessage.firstFixed64(1, in: itemFields),
+                  publishedFileID > 0 else {
+                throw SteamCMProtocolError.malformedProtobuf
+            }
+
+            var snapshots: [SteamCMPublishedFileAuthorSnapshot] = []
+            for snapshotField in itemFields where snapshotField.number == 6 {
+                guard case .bytes(let snapshotData) = snapshotField.value else {
+                    throw SteamCMProtocolError.malformedProtobuf
+                }
+                let snapshotFields = try SteamProtobufMessage.decode(snapshotData)
+                guard let manifestID = SteamProtobufMessage.firstFixed64(4, in: snapshotFields),
+                      manifestID > 0 else {
+                    continue
+                }
+                snapshots.append(
+                    SteamCMPublishedFileAuthorSnapshot(
+                        timestampEpochSeconds: SteamProtobufMessage.firstVarint(1, in: snapshotFields) ?? 0,
+                        gameBranchMinimum: SteamProtobufMessage.firstString(2, in: snapshotFields) ?? "",
+                        gameBranchMaximum: SteamProtobufMessage.firstString(3, in: snapshotFields) ?? "",
+                        manifestID: manifestID
+                    )
+                )
+            }
+
+            items.append(
+                SteamCMPublishedFileItemInfo(
+                    publishedFileID: publishedFileID,
+                    timeUpdatedEpochSeconds: SteamProtobufMessage.firstVarint(2, in: itemFields) ?? 0,
+                    manifestID: SteamProtobufMessage.firstFixed64(3, in: itemFields) ?? 0,
+                    revision: SteamProtobufMessage.firstVarint(5, in: itemFields) ?? 0,
+                    authorSnapshots: snapshots
+                )
+            )
+        }
+        return items
+    }
+
+    static func parseChangeHistory(_ data: Data) throws -> [SteamCMPublishedFileChangeSnapshot] {
+        let responseFields = try SteamProtobufMessage.decode(data)
+        var snapshots: [SteamCMPublishedFileChangeSnapshot] = []
+
+        for field in responseFields where field.number == 1 {
+            guard case .bytes(let changeData) = field.value else {
+                throw SteamCMProtocolError.malformedProtobuf
+            }
+            let changeFields = try SteamProtobufMessage.decode(changeData)
+            guard let manifestID = SteamProtobufMessage.firstFixed64(7, in: changeFields),
+                  manifestID > 0 else {
+                continue
+            }
+            snapshots.append(
+                SteamCMPublishedFileChangeSnapshot(
+                    timestampEpochSeconds: SteamProtobufMessage.firstVarint(1, in: changeFields) ?? 0,
+                    savedSnapshot: SteamProtobufMessage.firstVarint(4, in: changeFields) == 1,
+                    gameBranchMinimum: SteamProtobufMessage.firstString(5, in: changeFields) ?? "",
+                    gameBranchMaximum: SteamProtobufMessage.firstString(6, in: changeFields) ?? "",
+                    manifestID: manifestID
+                )
+            )
+        }
+        return snapshots
+    }
+}
+
 struct SteamProtobufMessage {
     static let maximumMessageBytes = 16 * 1024 * 1024
 
@@ -837,6 +935,30 @@ enum SteamCMMessageBuilder {
         body.append(SteamProtobufMessage.fieldVarint(6, 0)) // includevotes
         body.append(SteamProtobufMessage.fieldVarint(8, 1)) // short_description
         return body
+    }
+
+    /// Requests the current Workshop author-snapshot revision for one public item.
+    /// EPublishedFileRevision_AuthorSnapshot is value 6 in Steam's published-file protocol.
+    static func publishedFileItemInfoRequestBody(
+        appID: UInt32,
+        publishedFileID: UInt64
+    ) -> Data {
+        let authorSnapshot = SteamProtobufMessage.fieldFixed64(1, publishedFileID)
+            + SteamProtobufMessage.fieldVarint(3, 6)
+        return SteamProtobufMessage.fieldVarint(1, UInt64(appID))
+            + SteamProtobufMessage.fieldBytes(3, authorSnapshot)
+            + SteamProtobufMessage.fieldVarint(4, 6)
+    }
+
+    static func publishedFileChangeHistoryRequestBody(
+        publishedFileID: UInt64,
+        count: UInt32 = 50,
+        language: Int32 = 6
+    ) -> Data {
+        SteamProtobufMessage.fieldFixed64(1, publishedFileID)
+            + SteamProtobufMessage.fieldVarint(3, 0)
+            + SteamProtobufMessage.fieldVarint(4, UInt64(count.clamped(to: 1...100)))
+            + SteamProtobufMessage.fieldInt32(5, language)
     }
 
     static func clientRequestPacket(

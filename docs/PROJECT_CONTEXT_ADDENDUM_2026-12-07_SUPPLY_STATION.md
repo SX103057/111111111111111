@@ -257,3 +257,36 @@ This is a test/diagnostic change, not a change to the app's request behavior. It
 
 - PR #2 remains Draft/Open/Unmerged.
 - `main` remains unchanged.
+
+
+### Cat Station 1.0.6 APK reverse engineering and Workshop version selection — 2026-12-07
+
+User supplied “猫站本地版 1.0.6内测.zip” (an APK package, not source). Findings from APK inspection and comparison with the public Sts2MobileLauncher source:
+
+- The Android Web UI delegates download actions to the native Android layer; the web JavaScript is not itself the Workshop file downloader.
+- The mod download engine has two paths: Steam file_url direct download, or Steam UGC Manifest/Chunk download through Steam CM/SteamPipe. The app also packages a separate whole-game SteamDepot downloader; that is not the Workshop mod downloader.
+- The APK's native Supply Station descriptor client contains the base domain spire-api-v1.maokk.top; the web catalogue script has multiple API-domain fallbacks. The public upstream source inspected at commit 18d7db6fd766c8ae744e8cadcc095f917b1e76ac uses workshop.apricityx.top, which is also our iOS app's current Supply Station service. Treat these as different build/service configurations, not interchangeable endpoints.
+- Identified catalogue/detail supplemental API routes include /item, /bundle, /gallery, /stats, /comments, /profiles, and translation. The inspected web layer delegates actual downloads to native code. No evidence found that Cat Station's metadata API itself is a new Workshop content-delivery source.
+- Decision: do not switch our download path to Cat Station's API. A future optional read-only metadata adapter may be considered for supplementary images, creator profiles, comments, and statistics, subject to service terms/stability and clear provenance. Steam remains authoritative for PublishedFileID, file metadata, branch/Manifest identity, and download authorization. Cat API metadata must not silently overwrite Steam metadata or be presented as the file source.
+- User requested that the previously observed Supply Station 502 be treated as temporary provider instability. No new app architecture or fallback was added solely because of that incident.
+
+### Steam Workshop branch/Manifest resolution — implementation in progress
+
+The first implementation is on feat/pics-workshop-depot-integrated only; PR #2 remains Draft/Open/Unmerged and main remains unchanged.
+
+- Added PICS AppInfo parsing for the Workshop depot's real branch-to-current-Manifest map: depots/<workshopDepotID>/manifests/<branch>/gid.
+- Added anonymous Steam CM PublishedFile.GetItemInfo#1 AuthorSnapshot retrieval and PublishedFile.GetChangeHistory#1 saved-snapshot retrieval, with response parsing based on the public upstream protobuf schema.
+- Added a resolver that matches snapshot Manifest IDs against the PICS Workshop depot branch map. Steam game_branch_min / game_branch_max values are retained as the Mod's declared game-compatibility range for display only; they are never assumed to be actual Steam depot branch names.
+- If no verified author/history candidate maps to a current Steam branch, the existing WebAPI hcontent_file Manifest remains available as an explicitly labelled public current-default fallback. It is not labelled as a verified author snapshot.
+- Added a version-selection sheet showing branch, Manifest ID, source, compatibility range, and snapshot date. The selected steamBranch and steamManifestID are stored in the download task ledger; old task records decode with nil values and retain the legacy public behavior. The Steam manifest authorization request now receives the selected branch, the executor uses the selected Manifest on retries, and completion history records that selected Manifest.
+- Task de-duplication is version-aware for SteamPipe tasks, so an active task for another branch/Manifest is not silently treated as the selected task.
+- Relevant implementation commits: bd5eab32b92bcd07c1bf930fb6f0012134f609b5, b954e87a91905fac23bbac44966ccc3d79c91283, de0f1bdbe60335b921124420255d94ae429df896, 3ec42fef27d6f0bf1d107c69edd2c45a6f57933b, 22043845e5eb52947d47ccfd981fe62b91376963, 338e37b71053b156b159e5bf097188309ca8afb5, ae930e482b21050ef97fa544f25383db1d1307c8, 8c595b37687a82c101d39bcd6344cfe762818503, eaf73602140ebaf8cd59cfac908e01a4226129aa, e3e05f5c74f217ace0a68b04eba8e22a621aec06, and 9d2274f133acb1086bdd3045af5c8de4b4cd9028.
+- Regression coverage includes PICS AppInfo branch mapping, GetItemInfo/GetChangeHistory request and response parsing, author-snapshot precedence, saved-history fallback, compatibility-range separation, unmatched snapshots, current-default fallback, and task persistence of a selected branch/Manifest.
+- CI run #532 is currently building the feature branch head 9d2274f133acb1086bdd3045af5c8de4b4cd9028: https://github.com/SX103057/111111111111111/actions/runs/47855874367. Do not claim build/test success or distribute an IPA until this run completes successfully. CI is not physical iPad acceptance.
+- No physical iPad test has yet verified the version picker, branch-authorized Manifest retrieval, or retry behavior.
+
+### Steam account authentication decision
+
+- The Cat Station Android implementation uses an in-app Steam username/password flow with Steam Guard and stores a Refresh Token. It is a useful protocol reference but does not meet our privacy preference; do not copy its credential-entry UI or collect passwords, Guard codes, browser cookies, or Steam session tokens.
+- Steam OpenID can establish the user's Steam identity but does not itself prove STS2 ownership or authorize SteamPipe UGC content. The ownership-check publisher API requires a publisher-authorized Steamworks key; our app does not own STS2 and must not assume it can obtain one.
+- Keep anonymous Steam CM/SteamPipe as the current path. Revisit account sign-in only after a supported official browser-based authorization path and a real end-to-end proof that it grants the required Workshop download entitlement. No Steam login UI or credential storage has been added.

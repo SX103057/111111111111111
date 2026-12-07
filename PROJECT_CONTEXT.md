@@ -1831,3 +1831,34 @@ This addendum supersedes earlier statements above that described prerequisite ha
 - After the ancestry-only sync, GitHub compare reports feature branch ahead by 512 commits and behind by 0; merge base equals current `main` SHA `f01900b5d8be74e34fc3ac2f611a430ef0d77e97`. GitHub reports PR mergeable. `main` was not changed. Do not merge the PR or alter `main` without the user's explicit authorization.
 - PR #2 remains Draft/Open/unmerged: <https://github.com/SX103057/111111111111111/pull/2>. The PR description had stale Run #453 validation details and was refreshed separately to reflect Run #468 and the explicit remaining transfer gate.
 - Next minimum step: run the manual bounded Supply Station file-transfer probe on the current feature branch using PublishedFileID `3851749171`; verify the transfer step's own conclusion and SHA-1 success in logs, not just the overall workflow conclusion (the step is configured `continue-on-error: true`). The available GitHub connector has no workflow_dispatch trigger action, so the user must start this run in the Actions UI. Then perform the final PR diff review. Keep the PR Draft and do not merge until the user explicitly authorizes it.
+
+
+## 2026-12-07 — Large Workshop Mod file-size limit diagnosis and fix pending CI
+
+### User reproduction
+
+- The user tested STS2 Steam Workshop item AppID 2868840, PublishedFileID 3829924471.
+- Steam details returned HTTP 200; the public Workshop page parsed successfully and exposed one prerequisite. The selected Supply Station descriptor validated as UGC with 8 supplied endpoints (5 usable HTTPS, 3 rejected).
+- Supply Station manifest was fetched and parsed successfully: 11 files, 1,406 unique chunks, encrypted filenames successfully prepared.
+- The task then failed before chunk download with SteamDepotManifestError.invalidFile: "file exceeds assembly size limit: YukiMakoto.pck".
+- Root cause confirmed in SteamContentDirectoryClient.persistDepotPayload: a hard-coded per-file limit of 256 MiB was applied by SteamDepotFileWriter.validateOutputBudget. The disk-backed writer itself already writes one decoded chunk at a time and hashes incrementally; the rejection was an arbitrary guard before transfer, not a chunk format, CDN or authorization error.
+
+### Fix committed on feature branch; CI pending
+
+- Changed SteamPipe/Supply Station aggregate decoded-chunk cache limit and aggregate final output limit from 512 MiB to 2 GiB each.
+- Removed the independent 256 MiB per-file ceiling from the download pipeline: each file is now bounded by the aggregate output limit, which remains overflow-checked.
+- Added a disk-capacity preflight before any chunk retrieval. It requires capacity for the decoded chunk cache + final files + a 512 MiB safety reserve, and fails early with a clear storage-space error.
+- The file writer remains disk-backed; it does not allocate a full Data buffer for the large PCK. Chunk decoding remains separately bounded at 64 MiB per chunk. No access restrictions or source-selection behavior changed.
+- Improved size-limit diagnostics to report actual file size and configured limit.
+- Added regression coverage that accepts a 300 MiB file under the 2 GiB aggregate limit, confirms the old 256 MiB bound rejects it, and tests storage-budget arithmetic, insufficient capacity and overflow handling.
+- Latest application code SHA: 857506d904a1e3ed3e06f339e6e86364bee0984b.
+- Latest CI Run #475: https://github.com/SX103057/111111111111111/actions/runs/47800459733, workflow run ID 47800459733, currently in progress at the time of this note. Do not mark the large-file fix validated until iOS build and all smoke tests pass. Earlier runs #470–#474 correspond to intermediate commits and were canceled by concurrency after newer commits arrived; they are not failures.
+- This commit is not yet physically tested on iPad. After CI success, user should install/sign the new IPA and retry the same item 3829924471. Verify the storage preflight report, chunk progress, file assembly, per-file SHA-1 and complete output.
+
+### Manual real transfer baseline
+
+- User manually triggered workflow_dispatch Run #469 on branch head 35063e9381b114a5547beb36a1092493e90cc666: https://github.com/SX103057/111111111111111/actions/runs/47797810452.
+- The run succeeded, and its actual Supply Station transfer step succeeded for item 3851749171: AppID 2868840, manifest 2699260170733534171, 2 files, 3 chunks, 1,706,730 output bytes, per-file SHA-1 verified, temporary output cleanup verified.
+- This validates the preceding code's bounded live file-transfer path; it does not test the new large-file limits, which are still pending CI and iPad retest.
+
+- PR #2 remains Draft/Open/Unmerged. main remains unchanged. Do not merge before the large-file fix passes CI and the same large item is retried successfully on the device.

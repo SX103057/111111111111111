@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import CoreImage.CIFilterBuiltins
 
 private enum WorkshopDiscoverySource: String, CaseIterable, Identifiable {
     case steam
@@ -81,6 +82,8 @@ struct ContentView: View {
     @State private var taskResultAlertMessage = ""
     @State private var latestTaskResultTitle: String?
     @State private var latestTaskResultMessage: String?
+    @State private var signedInSteamAccount: SteamCMAccountSession? = SteamAccountSessionVault.shared.current()
+    @State private var isSteamQRLoginPresented = false
 
     private let steamClient = SteamWorkshopClient()
     private let steamCMClient = SteamCMAnonymousClient()
@@ -1413,6 +1416,34 @@ struct ContentView: View {
                 LabeledContent("补给站", value: "已接入（目录/详情/UGC/DIRECT，实机待验）")
             }
 
+            Section("Steam 账号") {
+                if let signedInSteamAccount {
+                    Label("Steam CM 会话已验证", systemImage: "checkmark.seal.fill")
+                        .foregroundStyle(.green)
+                    LabeledContent("账号", value: signedInSteamAccount.accountName)
+                    if let steamID64 = signedInSteamAccount.steamID64 {
+                        LabeledContent("SteamID64", value: String(steamID64))
+                    }
+                    Text("下载时会使用此账号向 Steam 请求 Manifest 和 CDN 授权；Steam 仍会单独判断该账号是否有权访问具体内容。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Button("清除本应用的 Steam 登录信息", role: .destructive) {
+                        SteamAccountSessionVault.shared.clear()
+                        signedInSteamAccount = nil
+                        statusMessage = "已清除本应用保存的 Steam 登录信息。"
+                    }
+                } else {
+                    Button {
+                        isSteamQRLoginPresented = true
+                    } label: {
+                        Label("使用 Steam 官方二维码登录", systemImage: "qrcode")
+                    }
+                    Text("不会要求输入 Steam 密码或 Guard 验证码。默认只在应用运行期间保留令牌；可在扫码页选择是否保存到本机 Keychain。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             Section("诊断") {
                 Text("自动记录 Steam 连接、PICS、WebSocket 和错误阶段。日志保存在本机，最多约 1 MB；导出前会过滤常见令牌和密钥字段。")
                     .font(.footnote)
@@ -1435,6 +1466,14 @@ struct ContentView: View {
                 LabeledContent("版本", value: "0.1.0")
                 LabeledContent("最低系统", value: "iOS 16.0")
                 LabeledContent("登录", value: "无需 Steam 登录（公开条目）")
+            }
+        }
+        .sheet(isPresented: $isSteamQRLoginPresented, onDismiss: {
+            signedInSteamAccount = SteamAccountSessionVault.shared.current()
+        }) {
+            SteamQRLoginSheet { session in
+                signedInSteamAccount = session
+                statusMessage = "Steam 账号会话已验证；实际下载仍以 Steam 对目标 Mod 的授权结果为准。"
             }
         }
     }
@@ -2872,6 +2911,155 @@ private struct PreparedWorkshopDownload {
 
     var key: String {
         "\(appID):\(publishedFileID)"
+    }
+}
+
+private struct SteamQRLoginSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var challenge: SteamCMQRCodeAuthChallenge?
+    @State private var qrImage: UIImage?
+    @State private var isStarting = true
+    @State private var statusText = "正在连接 Steam 认证服务…"
+    @State private var errorMessage: String?
+    @State private var rememberOnThisDevice = false
+
+    let onAuthenticated: (SteamCMAccountSession) -> Void
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 18) {
+                if let qrImage {
+                    Image(uiImage: qrImage)
+                        .interpolation(.none)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxWidth: 250, maxHeight: 250)
+                        .padding(12)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 16))
+                        .accessibilityLabel("Steam 登录二维码")
+                } else if isStarting {
+                    ProgressView()
+                        .controlSize(.large)
+                        .frame(height: 250)
+                }
+
+                Text(statusText)
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+
+                Text("请打开 Steam 手机 App，进入 Steam Guard，使用扫码功能确认登录。只扫描本页实时显示的二维码，不要将二维码截图发送给他人。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+
+                Toggle("在此设备记住 Steam 登录", isOn: $rememberOnThisDevice)
+                Text(rememberOnThisDevice
+                     ? "登录令牌将保存在系统 Keychain，并限制为本设备且设备解锁时可访问。"
+                     : "默认设置：令牌只保存在当前应用进程内，关闭应用后需要重新扫码。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                if let errorMessage {
+                    Text(errorMessage)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                        .textSelection(.enabled)
+                    Button("重新获取二维码") {
+                        Task { await beginAndPoll() }
+                    }
+                    .buttonStyle(.bordered)
+                }
+
+                Spacer(minLength: 0)
+            }
+            .padding()
+            .navigationTitle("Steam 二维码登录")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("取消") { dismiss() }
+                }
+            }
+            .task {
+                await beginAndPoll()
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    @MainActor
+    private func beginAndPoll() async {
+        isStarting = true
+        errorMessage = nil
+        qrImage = nil
+        challenge = nil
+        statusText = "正在连接 Steam 认证服务…"
+
+        let client = SteamCMAnonymousClient()
+        do {
+            var current = try await client.beginQRCodeAuthentication()
+            challenge = current
+            qrImage = makeQRCode(for: current.challengeURL)
+            guard qrImage != nil else {
+                throw SteamCMProtocolError.malformedProtobuf
+            }
+            isStarting = false
+            statusText = "请使用 Steam 手机 App 扫描二维码并确认。"
+
+            while !Task.isCancelled {
+                let delay = UInt64(current.pollingInterval * 1_000_000_000)
+                try await Task.sleep(nanoseconds: delay)
+                let update = try await client.pollQRCodeAuthentication(challenge: current)
+                current = update.challenge
+                if challenge?.challengeURL != current.challengeURL {
+                    challenge = current
+                    qrImage = makeQRCode(for: current.challengeURL)
+                    statusText = "Steam 已更新二维码，请扫描最新显示的二维码。"
+                } else {
+                    challenge = current
+                }
+
+                guard let tokens = update.tokens else { continue }
+                statusText = "Steam 已确认登录，正在验证账号会话…"
+                let unverified = SteamCMAccountSession(
+                    accountName: tokens.accountName,
+                    refreshToken: tokens.refreshToken
+                )
+                let verified = try await SteamCMAnonymousClient(accountSession: unverified)
+                    .verifyAccountSession()
+                try SteamAccountSessionVault.shared.store(
+                    verified,
+                    rememberOnThisDevice: rememberOnThisDevice
+                )
+                statusText = "登录成功。"
+                onAuthenticated(verified)
+                dismiss()
+                return
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            isStarting = false
+            errorMessage = error.localizedDescription
+            statusText = "无法完成 Steam 登录。"
+        }
+    }
+
+    private func makeQRCode(for url: URL) -> UIImage? {
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(url.absoluteString.utf8)
+        filter.correctionLevel = "M"
+        guard let output = filter.outputImage?.transformed(
+            by: CGAffineTransform(scaleX: 9, y: 9)
+        ) else {
+            return nil
+        }
+        let context = CIContext()
+        guard let cgImage = context.createCGImage(output, from: output.extent) else {
+            return nil
+        }
+        return UIImage(cgImage: cgImage)
     }
 }
 

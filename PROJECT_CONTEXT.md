@@ -1673,3 +1673,45 @@
 - Run #453 IPA artifact ID 16039255580, 1,171,116 bytes, expires 2026-12-14T07:25:56Z. It is unsigned and has not been installed on a physical iPad; no SHA-256 was provided by the artifact metadata endpoint.
 - Still required: signed iPad acceptance of the exact Minty flow. Verify the download action shows BaseLib, displays its ID, checks local state, queues BaseLib before Minty when missing, does not prompt when BaseLib files are already present, and preserves the selected download source. Also test one multi-level dependency chain, one unknown nested dependency, cycle/duplicate protection, search relevance against the same term in Steam, all nine web sorts, pagination scroll-to-top, and opening the original Steam page. CI does not replace device acceptance.
 - PR #2 remains Draft/Open and unmerged. Do not merge until signed iPad acceptance and review are complete.
+
+
+## 2026-12-07 — Steam-native search, pagination, original-page links, and recursive RequiredItems fix (Run #453)
+
+This addendum supersedes earlier statements above that described prerequisite handling as direct-only or stated that live Minty RequiredItems parsing remained unverified.
+
+### Verified Minty Spire 2 dependency chain
+- Exact Steam item IDs:
+  - Minty Spire 2: PublishedFileID `3737336234`
+  - BaseLib: PublishedFileID `3737335127`
+- The public Steam page for Minty Spire 2 declares BaseLib as a required item. The live parser now accepts both public Workshop item URL paths, `/sharedfiles/filedetails` and `/workshop/filedetails`, and both `#RequiredItems` and `.requiredItemsContainer` page containers.
+- The actual failure was not a Steam network failure: an earlier live probe fetched HTTP 200 and recognized the page but returned zero prerequisites. The root cause was that the link used `/workshop/filedetails`, whereas the parser only accepted `/sharedfiles/filedetails`. Commit `f8cbe534f484cc907d6863259fe4d8df98e9f344` added the second official Workshop path. Commit `966eb2b3949c47908cee991cd00582f79a0ef51a` added a regression fixture matching Minty's actual markup.
+- Final live probe in Run #453 logged:
+  - `LIVE STS2 Minty RequiredItems: parent=3737336234, state=parsed, count=1, ids=3737335127.`
+  - `LIVE STS2 Minty prerequisite verified: BaseLib PublishedFileID=3737335127.`
+  - `LIVE STS2 BaseLib RequiredItems: state=parsed, count=0.`
+  - `LIVE STS2 BaseLib has no declared RequiredItems.`
+- A successful, recognized Steam item page with no RequiredItems container is an explicit empty prerequisite list; a failed or unrecognized page stays unknown. A malformed/oversized present RequiredItems block stays unknown rather than being silently treated as no dependencies.
+- The Steam RequiredItems parser accepts only HTTPS links to Steam Community's `sharedfiles/filedetails` or `workshop/filedetails` pages with a positive numeric `id`, inside the explicit RequiredItems / requiredItemsContainer region. Duplicate IDs are removed. Links outside that region are not treated as dependencies.
+
+### Recursive dependency and queue behavior
+- `WorkshopPrerequisiteGraphExpander` walks RequiredItems recursively, in dependency-first post-order; deduplicates IDs and protects against cycles. Safety bounds are depth 8 and 100 unique dependencies.
+- If a child page cannot be verified, that child remains in an explicit unresolved list; its unknown nested dependencies are not assumed empty.
+- The download preflight checks local completion against the selected provider + AppID + PublishedFileID and verifies all recorded files still exist; matching queued/running tasks are listed separately to prevent duplicate enqueue.
+- User confirmation is required before adding missing prerequisites. If the user chooses the prerequisite option, dependencies are queued before the parent. The other actions are only the current item or cancel. There is no silent Steam/Supply Station source switching and no automatic Steam subscription.
+- Supply Station selections must validate every prerequisite via the selected provider's own descriptor before queue insertion. If the provider does not host a required item or a descriptor cannot be verified, preflight does not enqueue the parent; the user can choose only-current or cancel.
+
+### Steam Workshop search and browse behavior
+- The Steam search relevance value used by the public Community browse endpoint is `browsesort=textsearch` with the 7-day query window. It is not the guessed `relevance` value. Empty searches automatically fall back to 7-day trend.
+- Public page sort options currently implemented: search relevance, top rated all-time, popular today, trending 7 days, trending 30 days, popular year, unique subscribers total, newest, recently updated.
+- Run #453 live STS2 browse probe returned 30 entries for each of the 9 supported values, all with a next page. The top-10 fingerprints had 8 distinct orders, so the supported server sorts are reaching Steam rather than being locally relabeled.
+- Live query probe for `Minty Spire 2` returned 30 items and logged `containsMintySpire2=true`.
+- Steam playtime/session-duration sorts shown by the Steam client are not exposed as equivalent public anonymous Community browse sort values. They are not presented as fake options; implementing those would require a different Steamworks client query/authentication path.
+- Pagination/search/sort changes now scroll the Steam results section back to the top. Steam result rows and item detail sheets have a link to the original Steam Workshop page.
+
+### Final CI evidence
+- Run #453 (Actions ID `47771325053`) on exact head `966eb2b3949c47908cee991cd00582f79a0ef51a`: completed `success`.
+- Validated: generic iOS arm64 Release build; all 75 smoke tests; local HTTP download progress/cancellation integration; Steam content-directory/PICS/anonymous-CM probes; STS2 Manifest authorization probe; live public Steam Workshop browse/sort and search probes; the dedicated Minty→BaseLib RequiredItems probe; Supply Station catalog/detail/descriptor probes; unsigned IPA package and upload.
+- The Minty live dependency probe is a non-blocking workflow step, but its explicit stderr output confirms BaseLib was parsed; it did not fail in Run #453.
+- Manual workflow_dispatch-only real UGC transfer was skipped on this ordinary push. Run #453 is not a new live CDN file-transfer result.
+- Run #453 unsigned IPA artifact ID `16039255580`, size 1,171,116 bytes, expires `2026-12-14T07:25:56Z`. IPA is unsigned and has not been installed on a physical iPad.
+- PR #2 remains Draft/Open and unmerged. Signed iPad acceptance is still required for the actual UI prompt/queue order, one and multiple prerequisite chains, already-downloaded BaseLib, stale local files, queued dependencies, unavailable metadata, source-specific Supply Station validation, pagination scroll behavior, and original-page links. CI and online parsing do not replace device acceptance.

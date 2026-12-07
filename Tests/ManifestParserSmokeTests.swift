@@ -4456,15 +4456,27 @@ enum ManifestParserSmokeTests {
                 if versionProbeCount < 2 {
                     versionProbeCount += 1
                     do {
-                        let itemInfo = try await cmClient.requestWorkshopAuthorSnapshots(
-                            appID: consumerAppID,
-                            publishedFileID: UInt64(publishedFileID) ?? 0
-                        )
-                        var changeHistory: [SteamCMPublishedFileChangeSnapshot] = []
-                        if itemInfo?.authorSnapshots.isEmpty != false {
-                            changeHistory = try await cmClient.requestWorkshopChangeHistory(
-                                publishedFileID: UInt64(publishedFileID) ?? 0
+                        let numericPublishedFileID = UInt64(publishedFileID) ?? 0
+                        var itemInfo: SteamCMPublishedFileItemInfo?
+                        var authorSnapshotError: String?
+                        do {
+                            itemInfo = try await cmClient.requestWorkshopAuthorSnapshots(
+                                appID: consumerAppID,
+                                publishedFileID: numericPublishedFileID
                             )
+                        } catch {
+                            authorSnapshotError = error.localizedDescription
+                        }
+                        var changeHistory: [SteamCMPublishedFileChangeSnapshot] = []
+                        var changeHistoryError: String?
+                        if itemInfo?.authorSnapshots.isEmpty != false {
+                            do {
+                                changeHistory = try await cmClient.requestWorkshopChangeHistory(
+                                    publishedFileID: numericPublishedFileID
+                                )
+                            } catch {
+                                changeHistoryError = error.localizedDescription
+                            }
                         }
                         let depotMetadata = depotMetadataByAppID[consumerAppID]
                         let resolution = SteamWorkshopManifestResolver.resolve(
@@ -4482,6 +4494,8 @@ enum ManifestParserSmokeTests {
                                 "savedHistory=\(changeHistory.filter(\.savedSnapshot).count), " +
                                 "depotBranchManifests=\(depotMetadata?.workshopDepotManifests.count ?? 0), " +
                                 "unmatchedSnapshots=\(resolution.unmatchedSnapshotCount), " +
+                                "authorSnapshotError=\(authorSnapshotError == nil ? "none" : "present"), " +
+                                "changeHistoryError=\(changeHistoryError == nil ? "none" : "present"), " +
                                 "candidates=[\(candidateSummary)]."
                         )
                     } catch {

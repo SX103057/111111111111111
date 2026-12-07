@@ -111,6 +111,54 @@ struct SteamProtobufField {
     let value: SteamProtobufValue
 }
 
+struct SteamCMPublishedFileDetails: Equatable {
+    let publishedFileID: UInt64
+    let result: UInt64
+    let title: String?
+    let declaredChildCount: UInt64?
+    let childPublishedFileIDs: [UInt64]
+}
+
+enum SteamCMPublishedFileDetailsParser {
+    static func parse(_ data: Data) throws -> [SteamCMPublishedFileDetails] {
+        let responseFields = try SteamProtobufMessage.decode(data)
+        var result: [SteamCMPublishedFileDetails] = []
+
+        for field in responseFields where field.number == 1 {
+            guard case .bytes(let detailData) = field.value else {
+                throw SteamCMProtocolError.malformedProtobuf
+            }
+            let detailFields = try SteamProtobufMessage.decode(detailData)
+            guard let publishedFileID = SteamProtobufMessage.firstVarint(2, in: detailFields) else {
+                throw SteamCMProtocolError.malformedProtobuf
+            }
+
+            var childIDs: [UInt64] = []
+            for childField in detailFields where childField.number == 53 {
+                guard case .bytes(let childData) = childField.value else {
+                    throw SteamCMProtocolError.malformedProtobuf
+                }
+                let childFields = try SteamProtobufMessage.decode(childData)
+                guard let childID = SteamProtobufMessage.firstVarint(1, in: childFields) else {
+                    throw SteamCMProtocolError.malformedProtobuf
+                }
+                childIDs.append(childID)
+            }
+
+            result.append(
+                SteamCMPublishedFileDetails(
+                    publishedFileID: publishedFileID,
+                    result: SteamProtobufMessage.firstVarint(1, in: detailFields) ?? 0,
+                    title: SteamProtobufMessage.firstString(16, in: detailFields),
+                    declaredChildCount: SteamProtobufMessage.firstVarint(49, in: detailFields),
+                    childPublishedFileIDs: childIDs
+                )
+            )
+        }
+        return result
+    }
+}
+
 struct SteamProtobufMessage {
     static let maximumMessageBytes = 16 * 1024 * 1024
 
@@ -738,6 +786,23 @@ enum SteamCMMessageBuilder {
     private static func appendNullTerminated(_ value: String, to data: inout Data) {
         data.append(contentsOf: value.utf8)
         data.append(0)
+    }
+
+    static func publishedFileDetailsRequestBody(
+        publishedFileIDs: [UInt64],
+        includeChildren: Bool
+    ) -> Data {
+        var body = Data()
+        for publishedFileID in publishedFileIDs where publishedFileID > 0 {
+            body.append(SteamProtobufMessage.fieldFixed64(1, publishedFileID))
+        }
+        body.append(SteamProtobufMessage.fieldVarint(2, 0)) // includetags
+        body.append(SteamProtobufMessage.fieldVarint(3, 0)) // includeadditionalpreviews
+        body.append(SteamProtobufMessage.fieldVarint(4, includeChildren ? 1 : 0))
+        body.append(SteamProtobufMessage.fieldVarint(5, 0)) // includekvtags
+        body.append(SteamProtobufMessage.fieldVarint(6, 0)) // includevotes
+        body.append(SteamProtobufMessage.fieldVarint(8, 1)) // short_description
+        return body
     }
 
     static func clientRequestPacket(

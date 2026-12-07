@@ -2098,7 +2098,18 @@ struct ContentView: View {
         defer {
             if prerequisiteCheckingKey == parent.key { prerequisiteCheckingKey = nil }
         }
-        guard let requiredItems else {
+        let resolvedRequiredItems: [SteamWorkshopRequiredItem]?
+        if let requiredItems {
+            resolvedRequiredItems = requiredItems
+        } else {
+            let timeout: TimeInterval = parent.source == .supplyStation ? 8 : 25
+            resolvedRequiredItems = await steamClient.fetchRequiredItems(
+                publishedFileID: parent.publishedFileID,
+                timeoutInterval: timeout,
+                retryDelays: [2]
+            )
+        }
+        guard let requiredItems = resolvedRequiredItems else {
             prerequisitePrompt = WorkshopPrerequisitePrompt(
                 parent: parent,
                 requiredItems: [],
@@ -2106,10 +2117,10 @@ struct ContentView: View {
                 queuedItems: [],
                 unresolvedItems: [],
                 localAvailabilityVerified: false,
-                unavailableReason: "Steam 页面没有返回可验证的 RequiredItems 区块。无法据此断定该 Mod 没有前置项目。"
+                unavailableReason: "Steam CM 与 Steam Community 页面均未能提供可验证的前置清单。无法据此断定该 Mod 没有前置项目。"
             )
             SteamDiagnosticLog.shared.append(
-                "Workshop prerequisite check: unavailable, appID=\(parent.appID), PublishedFileID=\(parent.publishedFileID), source=\(parent.source.rawValue)."
+                "Workshop prerequisite check: unavailable from all sources, appID=\(parent.appID), PublishedFileID=\(parent.publishedFileID), source=\(parent.source.rawValue)."
             )
             return
         }
@@ -2588,16 +2599,7 @@ struct ContentView: View {
             statusMessage = "正在检查或准备另一项 Mod 的前置下载任务。"
             return
         }
-        prerequisiteCheckingKey = parent.key
-        Task { @MainActor in
-            let requiredItems = await steamClient.fetchRequiredItems(
-                publishedFileID: item.publishedFileID,
-                timeoutInterval: 8,
-                retryDelays: [2]
-            )
-            guard prerequisiteCheckingKey == parent.key else { return }
-            await evaluatePrerequisites(requiredItems, for: parent)
-        }
+        requestWorkshopDownload(parent, requiredItems: nil)
     }
 
     @MainActor

@@ -942,18 +942,22 @@ enum ManifestParserSmokeTests {
         let documents = root.appendingPathComponent("Documents", isDirectory: true)
         let installedDirectory = documents.appendingPathComponent("Downloads/InstalledPrerequisite", isDirectory: true)
         let otherAppDirectory = documents.appendingPathComponent("Downloads/OtherAppPrerequisite", isDirectory: true)
+        let otherSourceDirectory = documents.appendingPathComponent("Downloads/OtherSourcePrerequisite", isDirectory: true)
         defer { try? fileManager.removeItem(at: root) }
 
         try fileManager.createDirectory(at: installedDirectory, withIntermediateDirectories: true)
         try fileManager.createDirectory(at: otherAppDirectory, withIntermediateDirectories: true)
+        try fileManager.createDirectory(at: otherSourceDirectory, withIntermediateDirectories: true)
         let installedFile = installedDirectory.appendingPathComponent("mod.json")
         let otherAppFile = otherAppDirectory.appendingPathComponent("mod.json")
+        let otherSourceFile = otherSourceDirectory.appendingPathComponent("mod.json")
         try Data("installed".utf8).write(to: installedFile)
         try Data("other app".utf8).write(to: otherAppFile)
+        try Data("other source".utf8).write(to: otherSourceFile)
 
         let installedHistory = DownloadHistoryEntry(
             id: UUID(),
-            source: .supplyStation,
+            source: .steamAnonymous,
             sourceItemID: "100",
             title: "Installed prerequisite",
             gameName: nil,
@@ -981,6 +985,36 @@ enum ManifestParserSmokeTests {
             totalBytes: Int64("other app".utf8.count),
             completedAt: Date()
         )
+        let otherSourceHistory = DownloadHistoryEntry(
+            id: UUID(),
+            source: .supplyStation,
+            sourceItemID: "500",
+            title: "Same Workshop identity, different source",
+            gameName: nil,
+            authorName: nil,
+            version: nil,
+            appID: "2868840",
+            publishedFileID: "500",
+            method: .other,
+            relativePaths: ["Downloads/OtherSourcePrerequisite/mod.json"],
+            totalBytes: Int64("other source".utf8.count),
+            completedAt: Date()
+        )
+        let otherSourceQueuedTask = DownloadTaskRecord(
+            id: UUID(),
+            queueOrder: 2,
+            source: .supplyStation,
+            sourceItemID: "600",
+            title: "Same queued identity, different source",
+            appID: "2868840",
+            publishedFileID: "600",
+            method: .other,
+            createdAt: Date(),
+            updatedAt: Date(),
+            status: .queued,
+            attempt: 1,
+            errorMessage: nil
+        )
         let queuedTask = DownloadTaskRecord(
             id: UUID(),
             queueOrder: 1,
@@ -1002,18 +1036,21 @@ enum ManifestParserSmokeTests {
             SteamWorkshopRequiredItem(publishedFileID: "300", title: "Missing"),
             SteamWorkshopRequiredItem(publishedFileID: "300", title: "Duplicate"),
             SteamWorkshopRequiredItem(publishedFileID: "400", title: "Other app"),
+            SteamWorkshopRequiredItem(publishedFileID: "500", title: "Other source"),
+            SteamWorkshopRequiredItem(publishedFileID: "600", title: "Queued from other source"),
         ]
 
         let resolved = DownloadPrerequisiteResolver.resolve(
             requiredItems: required,
             appID: "2868840",
-            historyEntries: [installedHistory, otherAppHistory],
-            taskRecords: [queuedTask],
+            source: .steamAnonymous,
+            historyEntries: [installedHistory, otherAppHistory, otherSourceHistory],
+            taskRecords: [queuedTask, otherSourceQueuedTask],
             documentsDirectory: documents
         )
         precondition(
-            resolved.missingItems.map(\.publishedFileID) == ["300", "400"],
-            "a missing file or a history entry from another AppID must remain missing"
+            resolved.missingItems.map(\.publishedFileID) == ["300", "400", "500", "600"],
+            "missing files, other AppIDs, and other sources must remain missing"
         )
         precondition(
             resolved.queuedItems.map(\.publishedFileID) == ["200"],
@@ -1023,6 +1060,7 @@ enum ManifestParserSmokeTests {
         let missingFile = DownloadPrerequisiteResolver.resolve(
             requiredItems: [required[0]],
             appID: "2868840",
+            source: .steamAnonymous,
             historyEntries: [installedHistory],
             taskRecords: [],
             documentsDirectory: documents
@@ -1033,6 +1071,7 @@ enum ManifestParserSmokeTests {
         let staleHistory = DownloadPrerequisiteResolver.resolve(
             requiredItems: [required[0]],
             appID: "2868840",
+            source: .steamAnonymous,
             historyEntries: [installedHistory],
             taskRecords: [],
             documentsDirectory: documents

@@ -395,7 +395,9 @@ struct SteamWorkshopClient: Sendable {
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.httpBody = body
-        request.timeoutInterval = 25
+        // Preview metadata is nonessential. Fail fast so the independent Steam CM
+        // fallback can run instead of leaving every row blank behind a long API retry.
+        request.timeoutInterval = 8
         request.setValue(
             "application/x-www-form-urlencoded; charset=utf-8",
             forHTTPHeaderField: "Content-Type"
@@ -403,7 +405,7 @@ struct SteamWorkshopClient: Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("WorkshopDownloader-iOS/0.1", forHTTPHeaderField: "User-Agent")
 
-        let (data, response) = try await responseWithRetry(request)
+        let (data, response) = try await responseWithRetry(request, retryDelays: [])
         guard let http = response as? HTTPURLResponse else {
             throw SteamWorkshopClientError.invalidResponse
         }

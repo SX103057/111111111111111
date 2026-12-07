@@ -457,14 +457,17 @@ struct SteamWorkshopClient: Sendable {
 
     /// Reads the public Steam page's explicit RequiredItems block without requiring
     /// the Steam details API to return a downloadable file descriptor.
-    func fetchRequiredItems(publishedFileID: String) async -> [SteamWorkshopRequiredItem]? {
+    func fetchRequiredItems(
+        publishedFileID: String,
+        timeoutInterval: TimeInterval = 25,
+        retryDelays: [UInt64] = [2]
+    ) async -> [SteamWorkshopRequiredItem]? {
         guard UInt64(publishedFileID).map({ $0 > 0 }) == true else { return nil }
-        // Dependency checks must fail promptly on networks that cannot reach Steam Community.
         // A failed/timeout response remains "unavailable"; it is never interpreted as no prerequisites.
         return await fetchWorkshopPageMetadata(
             publishedFileID: publishedFileID,
-            timeoutInterval: 8,
-            retryDelays: []
+            timeoutInterval: timeoutInterval,
+            retryDelays: retryDelays
         )?.requiredItems
     }
 

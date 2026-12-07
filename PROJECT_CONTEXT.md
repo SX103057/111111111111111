@@ -1800,3 +1800,34 @@ This addendum supersedes earlier statements above that described prerequisite ha
 - Follow-up commits: `d8a4332d9cc1e05712bd01881a170c6da4994b8f` (store validation), `cb88602ba9c7bcf2b8c4d2d0d100481e5ef7cd4a` (tests), `feab43c10f141a73996e5236c368f07a0c895802` (move throwing loads outside precondition autoclosures).
 - These post-Run-#465 changes are awaiting a new CI run; do not treat them as validated until that run succeeds.
 - PR #2 remains Draft/Open/unmerged; `main` remains unchanged. No physical iPad acceptance is claimed.
+
+## 2026-12-07 — Prerequisite workflow acceptance and live UGC regression status
+
+### Prerequisite workflow acceptance
+
+- The user confirmed acceptance of the prerequisite review/progress/persistence workflow on 2026-12-07. Treat this iteration as accepted; do not reopen UI styling or workflow behavior without a concrete reproduced defect.
+- Latest application-code commit validated by CI: `feab43c10f141a73996e5236c368f07a0c895802` (`Fix throwing calls in workflow validation tests`).
+- Actions Run #468: <https://github.com/SX103057/111111111111111/actions/runs/47794273282>, workflow run ID `47794273282`, completed successfully on 2026-12-07T09:54:07Z.
+- Run #468 confirms generic iOS Release build success, all 75 smoke tests passed (including `testPrerequisiteDownloadPlanStore`), local HTTP direct-download progress/cancellation/status/response-bound checks passed, live Steam PICS/CM/STS2 Workshop/RequiredItems probes completed, and Supply Station catalog/detail/descriptor probes completed.
+- Supply Station descriptor probe on Run #468 logged: AppID 2868840, item identity matched, mode UGC, file size present, manifest present, depot present, 8 endpoints. This is descriptor readiness only, not a file-transfer result.
+- The manual opt-in Supply Station UGC transfer step in Run #468 was `skipped`; do not claim a new live file transfer from Run #468.
+- Run #468 unsigned IPA artifact: ID `16047119645`, size 1,274,861 bytes, uploaded artifact ZIP SHA-256 `2bd0ad7da667fbd5f1d1c24f15b12116f0af9b387c870f353d5cb5749855aefc`, expires `2026-12-14T09:54:01Z`. Unsigned; not proof of installation. Artifact URL: <https://github.com/SX103057/111111111111111/actions/runs/47794273282/artifacts/16047119645>.
+- The feature branch received a later documentation-only commit `231ff3053fd4313d53825f76ed24639cd60bfcec` after the code tested by Run #468. This context update will add another documentation-only commit; the app code remains the tested `feab43c...` code.
+
+### Real Supply Station UGC transfer evidence
+
+- Previous manual workflow_dispatch Run #410: <https://github.com/SX103057/111111111111111/actions/runs/47655813482>, run ID `47655813482`, code SHA `77f319a5781e1c285a2dc07ccff61653ae3c3c75`, completed successfully on 2026-12-06.
+- Run #410 requested the default sample `3847749746`; its advertised output was 1,181,276,194 bytes, exceeding the probe's 32 MiB cap. The probe correctly rejected it and selected bounded public catalog item `3851749171` (advertised 1,706,730 bytes).
+- Actual transfer log confirms AppID `2868840`, PublishedFileID `3851749171`, manifest `2699260170733534171`; manifest parsed as 2 files / 3 unique chunks, 1,706,730 output bytes; per-file SHA-1 checks passed; temporary output was scheduled for cleanup.
+- This is a genuine historical end-to-end file-transfer result, not merely a manifest/descriptor probe.
+- Comparison from Run #410 code SHA to current tested code SHA shows 83 later commits. The Supply Station download session implementation file `SupplyStationDownloadSession.swift` was unchanged. The post-Run-#410 Supply Station handler/model changes add optional descriptor `versionId` decoding and include that identity in the persisted revision token; they do not change the chunk transfer session itself. However, the latest code has not yet repeated the live file-transfer probe, so the evidence must remain labeled historical.
+- Current feature workflow has a manual `workflow_dispatch` input `supply_station_published_file_id`, a 32 MiB output cap, and a manually gated transfer step. For the next repeat, explicitly use `3851749171` rather than the 1.18 GiB default catalog sample so the same bounded item is tested without fallback.
+- The available GitHub connector in this session supports reading runs/logs and repository writes, but does not expose the Actions `workflow_dispatch` trigger operation. Do not silently change the workflow to run real downloads on ordinary pushes; preserve its explicit manual opt-in. The user can trigger the run from GitHub Actions UI on `feat/pics-workshop-depot-integrated` with input `3851749171`, then share/confirm the run result for verification.
+
+### Branch and PR state (rechecked 2026-12-07)
+
+- Current feature branch head before this context update: `231ff3053fd4313d53825f76ed24639cd60bfcec`.
+- Current `main` head: `f01900b5d8be74e34fc3ac2f611a430ef0d77e97`, commit message `Expose live UGC probe input on default-branch workflow` (2026-12-05). This commit only changes `.github/workflows/ios-build.yml` by adding the manual live-probe input. The feature branch already contains the equivalent `workflow_dispatch` input block (default `3847749746`), but its commit ancestry is still one commit behind main.
+- GitHub compare currently reports feature branch ahead by 510 commits and behind by 1; GitHub reports PR mergeable. Do not claim main is unchanged. Do not merge or alter `main` without the user's explicit authorization.
+- PR #2 remains Draft/Open/unmerged: <https://github.com/SX103057/111111111111111/pull/2>. The PR description had stale Run #453 validation details and was refreshed separately to reflect Run #468 and the explicit remaining transfer gate.
+- Next minimum step: run the manual bounded Supply Station file-transfer probe on the current feature branch using PublishedFileID `3851749171`; verify the transfer step's own conclusion and SHA-1 success in logs, not just the overall workflow conclusion (the step is configured `continue-on-error: true`). Then perform the final PR diff review. Keep the PR Draft and do not merge until the user explicitly authorizes it.

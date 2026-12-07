@@ -4758,6 +4758,23 @@ enum ManifestParserSmokeTests {
         )
         precondition(expanded.unresolvedItems.isEmpty)
 
+        let concurrentExpanded = try await WorkshopPrerequisiteGraphExpander.expand(
+            rootPublishedFileID: "800",
+            initialItems: [
+                SteamWorkshopRequiredItem(publishedFileID: "801", title: "Slow sibling"),
+                SteamWorkshopRequiredItem(publishedFileID: "802", title: "Fast sibling"),
+                SteamWorkshopRequiredItem(publishedFileID: "803", title: "Last sibling"),
+            ],
+            maximumConcurrentRequests: 2
+        ) { id in
+            try? await Task.sleep(nanoseconds: id == "801" ? 20_000_000 : 1_000_000)
+            return []
+        }
+        precondition(
+            concurrentExpanded.orderedItems.map(\\.publishedFileID) == ["801", "802", "803"],
+            "bounded concurrent metadata fetches must retain deterministic prerequisite order"
+        )
+
         let unresolved = try await WorkshopPrerequisiteGraphExpander.expand(
             rootPublishedFileID: "500",
             initialItems: [SteamWorkshopRequiredItem(publishedFileID: "600", title: "Unknown branch")]
@@ -6487,6 +6504,11 @@ enum ManifestParserSmokeTests {
         precondition(item.creatorSteamID == "76561198000000000")
         precondition(item.previewURL?.scheme == "https")
         precondition(item.imageURLs.count == 2)
+        precondition(item.previewURLs.count == 2, "preview candidate order must include the primary preview and valid HTTPS alternatives")
+        precondition(item.displayPreviewURL == item.previewURLs[0])
+        var itemWithSteamFallback = item
+        itemWithSteamFallback.steamPreviewURL = URL(string: "https://steam.example.invalid/fallback.jpg")
+        precondition(itemWithSteamFallback.previewURLs.count == 3, "Steam preview fallback must be tried after provider candidates")
         precondition(item.workshopURL?.host == "steamcommunity.com")
         precondition(item.updatedAt == "2026-12-04T09:00:00Z")
         precondition(item.lifetimeSubscriptions == 84)

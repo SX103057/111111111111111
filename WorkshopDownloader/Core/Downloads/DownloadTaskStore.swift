@@ -425,3 +425,145 @@ struct DownloadTaskStore {
         return cleaned
     }
 }
+
+
+struct PersistedPrerequisiteDownloadItem: Codable, Equatable {
+    let publishedFileID: String
+    let title: String
+}
+
+/// A compact, source-qualified snapshot used to restore the grouped prerequisite UI.
+/// It stores identifiers and display metadata only; never URLs, tokens, or credentials.
+struct PersistedPrerequisiteDownloadPlan: Codable, Equatable, Identifiable {
+    let id: UUID
+    let parentSource: WorkshopSourceKind
+    let parentSourceItemID: String
+    let parentTitle: String
+    let parentAppID: String
+    let parentPublishedFileID: String
+    let parentMethod: DownloadHistoryMethod
+    let requiredItems: [PersistedPrerequisiteDownloadItem]
+    let locallyAvailableIDs: Set<String>
+    let skippedIDs: Set<String>
+    let unresolvedIDs: Set<String>
+    let localAvailabilityVerified: Bool
+    let unavailableReason: String?
+}
+
+enum PrerequisiteDownloadPlanStoreError: LocalizedError {
+    case invalidRecord
+    case storeTooLarge
+    case storageUnavailable
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidRecord: return "前置下载流程记录格式无效。"
+        case .storeTooLarge: return "前置下载流程记录超过允许大小，未覆盖原记录。"
+        case .storageUnavailable: return "无法访问前置下载流程保存目录。"
+        }
+    }
+}
+
+/// Persists only the bounded workflow snapshot; task execution remains owned by DownloadTaskStore.
+struct PrerequisiteDownloadPlanStore {
+    private let fileManager: FileManager
+    private let directoryURL: URL?
+    private let maximumEntries = 10
+    private let maximumStoreBytes = 262_144
+
+    init(fileManager: FileManager = .default, directoryURL: URL? = nil) {
+        self.fileManager = fileManager
+        self.directoryURL = directoryURL
+    }
+
+    func load() throws -> [PersistedPrerequisiteDownloadPlan] {
+        let url = try storeFileURL()
+        guard fileManager.fileExists(atPath: url.path) else { return [] }
+        let attributes = try fileManager.attributesOfItem(atPath: url.path)
+        guard let size = attributes[.size] as? NSNumber,
+              size.intValue >= 0, size.intValue <= maximumStoreBytes else {
+            throw PrerequisiteDownloadPlanStoreError.storeTooLarge
+        }
+        let data = try Data(contentsOf: url, options: .mappedIfSafe)
+        guard data.count <= maximumStoreBytes else {
+            throw PrerequisiteDownloadPlanStoreError.storeTooLarge
+        }
+        let records: [PersistedPrerequisiteDownloadPlan]
+        do {
+            records = try JSONDecoder().decode([PersistedPrerequisiteDownloadPlan].self, from: data)
+        } catch {
+            throw PrerequisiteDownloadPlanStoreError.invalidRecord
+        }
+        guard records.count <= maximumEntries, records.allSatisfy(Self.isValid) else {
+            throw PrerequisiteDownloadPlanStoreError.invalidRecord
+        }
+        return records
+    }
+
+    func save(_ records: [PersistedPrerequisiteDownloadPlan]) throws {
+        guard records.count <= maximumEntries, records.allSatisfy(Self.isValid) else {
+            throw PrerequisiteDownloadPlanStoreError.invalidRecord
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let data = try encoder.encode(records)
+        guard data.count <= maximumStoreBytes else {
+            throw PrerequisiteDownloadPlanStoreError.storeTooLarge
+        }
+        do {
+            try data.write(to: storeFileURL(), options: .atomic)
+        } catch let error as PrerequisiteDownloadPlanStoreError {
+            throw error
+        } catch {
+            throw PrerequisiteDownloadPlanStoreError.storageUnavailable
+        }
+    }
+
+    private func storeFileURL() throws -> URL {
+        let directory: URL
+        if let directoryURL {
+            directory = directoryURL
+        } else if let support = fileManager.urls(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask
+        ).first {
+            directory = support.appendingPathComponent("WorkshopDownloader", isDirectory: true)
+        } else {
+            throw PrerequisiteDownloadPlanStoreError.storageUnavailable
+        }
+        do {
+            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        } catch {
+            throw PrerequisiteDownloadPlanStoreError.storageUnavailable
+        }
+        return directory.appendingPathComponent("prerequisite-download-plans.json")
+    }
+
+    private static func isValid(_ plan: PersistedPrerequisiteDownloadPlan) -> Bool {
+        guard plan.parentSource != .importedFile,
+              UInt32(plan.parentAppID).map({ $0 > 0 }) == true,
+              UInt64(plan.parentPublishedFileID).map({ $0 > 0 }) == true,
+              isSafeText(plan.parentSourceItemID, maximumBytes: 256),
+              isSafeText(plan.parentTitle, maximumBytes: 512),
+              plan.requiredItems.count <= 100,
+              Set(plan.requiredItems.map(\.publishedFileID)).count == plan.requiredItems.count,
+              plan.requiredItems.allSatisfy({
+                  UInt64($0.publishedFileID).map({ $0 > 0 }) == true
+                      && isSafeText($0.title, maximumBytes: 512)
+              }),
+              plan.locallyAvailableIDs.isSubset(of: Set(plan.requiredItems.map(\.publishedFileID))),
+              plan.skippedIDs.isSubset(of: Set(plan.requiredItems.map(\.publishedFileID))),
+              plan.unresolvedIDs.isSubset(of: Set(plan.requiredItems.map(\.publishedFileID))) else {
+            return false
+        }
+        return plan.unavailableReason.map { $0.utf8.count <= 2_048 } ?? true
+    }
+
+    private static func isSafeText(_ value: String, maximumBytes: Int) -> Bool {
+        !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && value.utf8.count <= maximumBytes
+            && !value.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+            && !value.lowercased().contains("https://")
+            && !value.lowercased().contains("http://")
+    }
+}

@@ -154,3 +154,23 @@ CI for application commit `92d0c344a75f52cc20e3bbc115a2713f85324e14` is running 
 https://github.com/SX103057/111111111111111/actions/runs/47820188296
 
 The retry adjustment is not yet CI-verified or physically re-tested. Do not claim it fixes the Steam Community connectivity issue until CI succeeds and a physical-device test confirms either a successful retry or a correctly reported second failure.
+
+
+## Persistent blank preview follow-up — 2026-12-07
+
+The user clarified that Supply Station preview images remain entirely blank. Inspection of the current feature-branch implementation established:
+
+- Catalog parsing currently recognizes the string fields `previewUrl` and `imageUrls` (HTTPS only). The model orders candidates as primary preview, additional provider image URLs, then the optional Steam display-only fallback.
+- The SwiftUI preview component starts its own asynchronous URLSession load from that candidate list. It does not await the Steam fallback metadata lookup before trying provider image URLs. Therefore, Steam API timeouts alone do not explain why provider images remain blank.
+- Existing preview logs only recorded per-candidate request failures and successful loads. They did not record the initial candidate count or explicitly record an empty candidate list. An empty/mismatched image-field parse could therefore leave a blank/placeholder view without a diagnostic that identifies the cause.
+- The supplied 12:32–12:33 excerpt records Steam API/Community timeouts and the Steam preview fallback lookup failure, but contains no actual image-CDN request success/failure records. It cannot establish whether provider image hosts are unreachable or image URLs are absent/filtered during parsing.
+
+Feature-branch diagnostic change:
+- Commit `7778f271d04ff3f397a068232ebab5deaf62da91` adds explicit preview-load-start candidate count, a `no_image_candidates` result, and an `all candidates exhausted` result. It does not yet claim to fix image delivery.
+- CI Run #500 was triggered for this commit and was still in progress at the time of this note: https://github.com/SX103057/111111111111111/actions/runs/47822733657
+- Next physical iPad run should export diagnostics after opening the Supply Station catalog. Interpret the new logs as follows:
+  - `candidateCount=0` / `no_image_candidates`: inspect the live API JSON schema and parser field mapping.
+  - candidate count above zero followed by per-host `urlErrorCode` or HTTP errors: investigate CDN reachability, redirects, TLS, and response content.
+  - `preview loaded` but still visually blank: investigate SwiftUI sizing/clipping/state rendering rather than network access.
+
+CI Run #499 for the preceding RequiredItems retry adjustment succeeded: https://github.com/SX103057/111111111111111/actions/runs/47820188296. It does not validate the new preview diagnostics or prove the image issue fixed.

@@ -93,6 +93,9 @@ enum SteamContentDirectoryError: LocalizedError {
     case responseTooLarge(Int)
     case chunkResponseTooLarge(Int)
     case requestFailed(String)
+    case storageCapacityUnavailable
+    case insufficientStorage(requiredBytes: UInt64, availableBytes: UInt64)
+    case storageBudgetOverflow
 
     var errorDescription: String? {
         switch self {
@@ -116,7 +119,65 @@ enum SteamContentDirectoryError: LocalizedError {
             return "Steam chunk 响应超过大小限制：\(size) bytes。"
         case .requestFailed(let detail):
             return "Steam 内容请求失败：\(detail)"
+        case .storageCapacityUnavailable:
+            return "无法读取下载目录所在磁盘的可用空间，已在下载 chunk 前停止。"
+        case .insufficientStorage(let requiredBytes, let availableBytes):
+            return "可用存储空间不足：下载临时数据、最终文件及安全余量至少需要 \(requiredBytes) bytes，当前可用 \(availableBytes) bytes。"
+        case .storageBudgetOverflow:
+            return "下载所需存储空间计算溢出，已停止下载。"
         }
+    }
+}
+
+/// Performs overflow-safe disk-space preflight for disk-backed depot downloads.
+/// The decoded chunk cache and final output coexist until file verification completes.
+enum SteamDepotStorageBudget {
+    static let safetyReserveBytes: UInt64 = 512 * 1024 * 1024
+
+    static func requiredBytes(
+        decodedChunkBytes: UInt64,
+        totalOutputBytes: UInt64,
+        safetyReserveBytes: UInt64 = safetyReserveBytes
+    ) throws -> UInt64 {
+        let (dataBytes, dataOverflow) = decodedChunkBytes.addingReportingOverflow(totalOutputBytes)
+        let (required, reserveOverflow) = dataBytes.addingReportingOverflow(safetyReserveBytes)
+        guard !dataOverflow, !reserveOverflow else {
+            throw SteamContentDirectoryError.storageBudgetOverflow
+        }
+        return required
+    }
+
+    @discardableResult
+    static func validate(
+        decodedChunkBytes: UInt64,
+        totalOutputBytes: UInt64,
+        availableBytes: UInt64,
+        safetyReserveBytes: UInt64 = safetyReserveBytes
+    ) throws -> UInt64 {
+        let required = try requiredBytes(
+            decodedChunkBytes: decodedChunkBytes,
+            totalOutputBytes: totalOutputBytes,
+            safetyReserveBytes: safetyReserveBytes
+        )
+        guard required <= availableBytes else {
+            throw SteamContentDirectoryError.insufficientStorage(
+                requiredBytes: required,
+                availableBytes: availableBytes
+            )
+        }
+        return required
+    }
+
+    static func availableCapacity(
+        at directoryURL: URL,
+        fileManager: FileManager = .default
+    ) throws -> UInt64 {
+        let attributes = try fileManager.attributesOfFileSystem(forPath: directoryURL.path)
+        guard let freeBytes = attributes[.systemFreeSize] as? NSNumber,
+              freeBytes.int64Value >= 0 else {
+            throw SteamContentDirectoryError.storageCapacityUnavailable
+        }
+        return UInt64(freeBytes.int64Value)
     }
 }
 
@@ -694,8 +755,8 @@ extension SteamContentDirectoryClient {
         manifestID: UInt64,
         to outputDirectory: URL,
         cmClient: SteamCMAnonymousClient = SteamCMAnonymousClient(),
-        maximumTotalDecodedBytes: UInt64 = 512 * 1024 * 1024,
-        maximumTotalOutputBytes: UInt64 = 512 * 1024 * 1024,
+        maximumTotalDecodedBytes: UInt64 = 2 * 1024 * 1024 * 1024,
+        maximumTotalOutputBytes: UInt64 = 2 * 1024 * 1024 * 1024,
         maximumChunkBytes: Int = 64 * 1024 * 1024,
         progress: (@MainActor @Sendable (WorkshopDownloadProgress) -> Void)? = nil
     ) async throws -> [URL] {
@@ -817,8 +878,8 @@ extension SteamContentDirectoryClient {
         manifestID: UInt64,
         to outputDirectory: URL,
         resourceSource: SteamDepotResourceSource,
-        maximumTotalDecodedBytes: UInt64 = 512 * 1024 * 1024,
-        maximumTotalOutputBytes: UInt64 = 512 * 1024 * 1024,
+        maximumTotalDecodedBytes: UInt64 = 2 * 1024 * 1024 * 1024,
+        maximumTotalOutputBytes: UInt64 = 2 * 1024 * 1024 * 1024,
         maximumChunkBytes: Int = 64 * 1024 * 1024,
         progress: (@MainActor @Sendable (WorkshopDownloadProgress) -> Void)? = nil
     ) async throws -> [URL] {
@@ -922,25 +983,15 @@ extension SteamContentDirectoryClient {
             throw error
         }
 
-        // A file may legitimately span many SteamPipe chunks. The per-chunk
-        // response limit must not impose an arbitrary four-chunk file-size cap;
-        // the aggregate output budget above remains the authoritative disk bound.
-        let maximumFileBytes = 256 * 1024 * 1024
-        do {
-            _ = try SteamDepotFileWriter.validateOutputBudget(
-                files: manifest.files,
-                maximumTotalOutputBytes: maximumTotalOutputBytes,
-                maximumFileBytes: maximumFileBytes
-            )
-            if sourceName == "Supply Station" {
-                print("LIVE SUPPLY STATION UGC stage: output_budget_validation_succeeded.")
-            }
-        } catch let error as SteamDepotManifestError {
-            if sourceName == "Supply Station" {
-                print("LIVE SUPPLY STATION UGC stage_failed: stage=output_budget_validation, category=\(Self.manifestDiagnosticCategory(error)).")
-            }
-            throw error
-        }
+        // A file may legitimately span hundreds or thousands of SteamPipe chunks.
+        // Bound each file by the configured aggregate output budget instead of an
+        // unrelated 256 MiB cap; the download itself uses the disk-backed writer.
+        let maximumFileBytes = Int(exactly: maximumTotalOutputBytes) ?? Int.max
+        let totalOutputBytes = try SteamDepotFileWriter.validateOutputBudget(
+            files: manifest.files,
+            maximumTotalOutputBytes: maximumTotalOutputBytes,
+            maximumFileBytes: maximumFileBytes
+        )
 
         var totalDecodedBytes: UInt64 = 0
         for chunk in manifest.uniqueChunks {
@@ -952,6 +1003,30 @@ extension SteamContentDirectoryClient {
                 )
             }
             totalDecodedBytes = next
+        }
+
+        let availableBytes: UInt64
+        do {
+            availableBytes = try SteamDepotStorageBudget.availableCapacity(at: outputDirectory)
+        } catch {
+            throw SteamContentDirectoryError.storageCapacityUnavailable
+        }
+        let requiredBytes = try SteamDepotStorageBudget.validate(
+            decodedChunkBytes: totalDecodedBytes,
+            totalOutputBytes: totalOutputBytes,
+            availableBytes: availableBytes
+        )
+        let largestFileBytes = manifest.files
+            .filter(\.isRegularFile)
+            .map(\.size)
+            .max() ?? 0
+        SteamDiagnosticLog.shared.append(
+            "\\(sourceName): storage preflight passed; files=\\(manifest.files.filter(\\.isRegularFile).count), uniqueChunks=\\(manifest.uniqueChunks.count), largestFileBytes=\\(largestFileBytes), totalOutputBytes=\\(totalOutputBytes), decodedChunkBytes=\\(totalDecodedBytes), availableBytes=\\(availableBytes), requiredWithReserveBytes=\\(requiredBytes), perFileLimitBytes=\\(maximumFileBytes)."
+        )
+        if sourceName == "Supply Station" {
+            print(
+                "LIVE SUPPLY STATION UGC stage: storage_preflight_succeeded, largestFileBytes=\\(largestFileBytes), totalOutputBytes=\\(totalOutputBytes), decodedChunkBytes=\\(totalDecodedBytes), availableBytes=\\(availableBytes), requiredWithReserveBytes=\\(requiredBytes)."
+            )
         }
 
         let chunkStoreDirectory = FileManager.default.temporaryDirectory

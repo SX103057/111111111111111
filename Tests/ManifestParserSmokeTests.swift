@@ -143,6 +143,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testSteamWorkshopItemInputParsing") { try testSteamWorkshopItemInputParsing() }
         try runSmokeTest("testSteamAppInfoWorkshopDepotParser") { try testSteamAppInfoWorkshopDepotParser() }
         try runSmokeTest("testSteamPICSRequestAndResponseParsing") { try testSteamPICSRequestAndResponseParsing() }
+        try runSmokeTest("testSteamCMPublishedFileVersionProtocol") { try testSteamCMPublishedFileVersionProtocol() }
         try runSmokeTest("testUnsafePathsAreRejected") { try testUnsafePathsAreRejected() }
         try runSmokeTest("testTruncatedManifestIsRejected") { try testTruncatedManifestIsRejected() }
         try runSmokeTest("testCDNManifestCandidateURLs") { try testCDNManifestCandidateURLs() }
@@ -188,7 +189,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testManifestZIPRejectsCorruptCRC") { try testManifestZIPRejectsCorruptCRC() }
         try runSmokeTest("testManifestZIPRejectsMultipleEntries") { try testManifestZIPRejectsMultipleEntries() }
 
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Steam browse relevance/sort, recursive Workshop prerequisites, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, in-flight cancellation, diagnostic redaction and ZIP: 76 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Steam browse relevance/sort, recursive Workshop prerequisites, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, in-flight cancellation, diagnostic redaction and ZIP: 77 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -2002,6 +2003,29 @@ enum ManifestParserSmokeTests {
         precondition(appMetadata.workshopDepotID == 646571)
         precondition(appMetadata.freeToDownload == nil, "missing FreeToDownload must remain unknown")
 
+        let branchAppInfo = """
+        "appinfo" {
+            "depots" {
+                "workshopdepot" "646571"
+                "646571" {
+                    "manifests" {
+                        "public" { "gid" "1234567890123456789" "size" "1024" }
+                        "public-beta" { "gid" "1234567890123456790" "size" "2048" }
+                    }
+                }
+            }
+        }
+        """
+        let branchMetadata = try SteamAppInfoParser.metadata(from: Data(branchAppInfo.utf8))
+        precondition(branchMetadata.workshopDepotID == 646571)
+        precondition(
+            branchMetadata.workshopDepotManifests == [
+                SteamAppInfoDepotManifest(branch: "public", manifestID: 1_234_567_890_123_456_789),
+                SteamAppInfoDepotManifest(branch: "public-beta", manifestID: 1_234_567_890_123_456_790)
+            ],
+            "Workshop depot branch map must come from exact AppInfo manifest IDs"
+        )
+
         // Steam CM PICS AppInfo/PackageInfo buffers use binary KeyValues, whose
         // null-terminated names and strings legitimately contain NUL bytes.
         func appendBinaryKey(_ key: String, to data: inout Data) {
@@ -2370,6 +2394,108 @@ enum ManifestParserSmokeTests {
         } catch SteamAppInfoParserError.embeddedNull {
             // Expected.
         }
+    }
+
+    private static func testSteamCMPublishedFileVersionProtocol() throws {
+        let appID: UInt32 = 2868840
+        let publishedFileID: UInt64 = 3_848_453_998
+        let requestBody = SteamCMMessageBuilder.publishedFileItemInfoRequestBody(
+            appID: appID,
+            publishedFileID: publishedFileID
+        )
+        let requestFields = try SteamProtobufMessage.decode(requestBody)
+        precondition(SteamProtobufMessage.firstVarint(1, in: requestFields) == UInt64(appID))
+        precondition(SteamProtobufMessage.firstVarint(4, in: requestFields) == 6)
+        guard let itemRequestData = SteamProtobufMessage.firstBytes(3, in: requestFields) else {
+            preconditionFailure("GetItemInfo request omitted its Workshop item")
+        }
+        let itemRequestFields = try SteamProtobufMessage.decode(itemRequestData)
+        precondition(SteamProtobufMessage.firstFixed64(1, in: itemRequestFields) == publishedFileID)
+        precondition(SteamProtobufMessage.firstVarint(3, in: itemRequestFields) == 6)
+
+        let historyRequestFields = try SteamProtobufMessage.decode(
+            SteamCMMessageBuilder.publishedFileChangeHistoryRequestBody(
+                publishedFileID: publishedFileID,
+                count: 25,
+                language: 6
+            )
+        )
+        precondition(SteamProtobufMessage.firstFixed64(1, in: historyRequestFields) == publishedFileID)
+        precondition(SteamProtobufMessage.firstVarint(3, in: historyRequestFields) == 0)
+        precondition(SteamProtobufMessage.firstVarint(4, in: historyRequestFields) == 25)
+        precondition(SteamProtobufMessage.firstVarint(5, in: historyRequestFields) == 6)
+
+        let authorManifest: UInt64 = 1_234_567_890_123_456_789
+        let authorSnapshot = SteamProtobufMessage.fieldVarint(1, 1_765_000_000)
+            + SteamProtobufMessage.fieldString(2, "v0.5.0")
+            + SteamProtobufMessage.fieldString(3, "v0.8.0")
+            + SteamProtobufMessage.fieldFixed64(4, authorManifest)
+        let itemInfo = SteamProtobufMessage.fieldFixed64(1, publishedFileID)
+            + SteamProtobufMessage.fieldVarint(2, 1_765_000_100)
+            + SteamProtobufMessage.fieldFixed64(3, 1_111_111_111)
+            + SteamProtobufMessage.fieldVarint(5, 6)
+            + SteamProtobufMessage.fieldBytes(6, authorSnapshot)
+        let itemInfoResponse = SteamProtobufMessage.fieldBytes(2, itemInfo)
+        let parsedItems = try SteamCMPublishedFileVersionParser.parseItemInfo(itemInfoResponse)
+        precondition(parsedItems.count == 1)
+        precondition(parsedItems[0].publishedFileID == publishedFileID)
+        precondition(parsedItems[0].manifestID == 1_111_111_111)
+        precondition(parsedItems[0].revision == 6)
+        precondition(parsedItems[0].authorSnapshots.count == 1)
+        precondition(parsedItems[0].authorSnapshots[0].manifestID == authorManifest)
+        precondition(parsedItems[0].authorSnapshots[0].gameBranchMinimum == "v0.5.0")
+        precondition(parsedItems[0].authorSnapshots[0].gameBranchMaximum == "v0.8.0")
+
+        let savedHistoryManifest: UInt64 = 1_234_567_890_123_456_790
+        let savedHistory = SteamProtobufMessage.fieldVarint(1, 1_764_999_000)
+            + SteamProtobufMessage.fieldVarint(4, 1)
+            + SteamProtobufMessage.fieldString(5, "v0.4.0")
+            + SteamProtobufMessage.fieldString(6, "v0.7.0")
+            + SteamProtobufMessage.fieldFixed64(7, savedHistoryManifest)
+        let ordinaryHistory = SteamProtobufMessage.fieldVarint(1, 1_764_998_000)
+            + SteamProtobufMessage.fieldVarint(4, 0)
+            + SteamProtobufMessage.fieldFixed64(7, 9_999_999)
+        let historyResponse = SteamProtobufMessage.fieldBytes(1, ordinaryHistory)
+            + SteamProtobufMessage.fieldBytes(1, savedHistory)
+        let parsedHistory = try SteamCMPublishedFileVersionParser.parseChangeHistory(historyResponse)
+        precondition(parsedHistory.count == 2)
+        precondition(parsedHistory[0].savedSnapshot == false)
+        precondition(parsedHistory[1].savedSnapshot == true)
+        precondition(parsedHistory[1].manifestID == savedHistoryManifest)
+
+        let resolution = SteamWorkshopManifestResolver.resolve(
+            itemInfo: parsedItems[0],
+            changeHistory: parsedHistory,
+            depotManifests: [
+                SteamAppInfoDepotManifest(branch: "public", manifestID: authorManifest),
+                SteamAppInfoDepotManifest(branch: "public-beta", manifestID: authorManifest),
+                SteamAppInfoDepotManifest(branch: "experimental", manifestID: savedHistoryManifest)
+            ]
+        )
+        precondition(!resolution.usedChangeHistoryFallback)
+        precondition(resolution.unmatchedSnapshotCount == 0)
+        precondition(resolution.candidates.map(\.branch) == ["public", "public-beta"])
+        precondition(resolution.candidates.allSatisfy { $0.manifestID == authorManifest })
+        precondition(resolution.candidates[0].compatibilityRangeLabel == "v0.5.0 – v0.8.0")
+
+        let historyFallback = SteamWorkshopManifestResolver.resolve(
+            itemInfo: nil,
+            changeHistory: parsedHistory,
+            depotManifests: [
+                SteamAppInfoDepotManifest(branch: "experimental", manifestID: savedHistoryManifest)
+            ]
+        )
+        precondition(historyFallback.usedChangeHistoryFallback)
+        precondition(historyFallback.candidates.count == 1)
+        precondition(historyFallback.candidates[0].branch == "experimental")
+
+        let unmatched = SteamWorkshopManifestResolver.resolve(
+            itemInfo: parsedItems[0],
+            changeHistory: [],
+            depotManifests: []
+        )
+        precondition(unmatched.candidates.isEmpty)
+        precondition(unmatched.unmatchedSnapshotCount == 1)
     }
 
     private static func testSteamPICSRequestAndResponseParsing() throws {

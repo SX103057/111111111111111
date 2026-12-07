@@ -2150,6 +2150,7 @@ struct ContentView: View {
                     requiredItems: prompt.requiredItems,
                     missingItems: prompt.missingItems,
                     queuedItems: prompt.queuedItems,
+                    unresolvedItems: prompt.unresolvedItems,
                     unavailableReason: reason
                 )
                 statusMessage = "前置 Mod 下载任务准备失败；当前 Mod 尚未加入队列。"
@@ -2307,7 +2308,7 @@ private struct WorkshopPrerequisitePrompt: Identifiable {
     let requiredItems: [SteamWorkshopRequiredItem]
     let missingItems: [SteamWorkshopRequiredItem]
     let queuedItems: [SteamWorkshopRequiredItem]
-    let unresolvedItems: [SteamWorkshopRequiredItem] = []
+    let unresolvedItems: [SteamWorkshopRequiredItem]
     let unavailableReason: String?
 
     var title: String {

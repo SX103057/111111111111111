@@ -1490,12 +1490,14 @@ struct ContentView: View {
                 downloadedDepotURLs = result.fileURLs
             }
             updateDownloadTask(record.id, status: .completed)
-            // The handler writes history to disk; refresh the in-memory list immediately
-            // so the Downloads tab reflects the result without a manual refresh.
             loadDownloadHistory()
             statusMessage = result.statusMessage
+
             if let plan = prerequisitePlanParent(for: record) {
-                let summary = prerequisitePlanResultMessage(plan, parentOutcome: "已下载完成")
+                let summary = prerequisitePlanResultMessage(
+                    plan,
+                    parentOutcome: "已下载完成"
+                )
                 statusMessage = summary
                 presentTaskResult(title: "下载流程结束", message: summary)
             } else if isTrackedPrerequisiteTask(record) {
@@ -1505,16 +1507,21 @@ struct ContentView: View {
                     title: "下载完成",
                     message: "\(record.title)\n\(result.statusMessage)"
                 )
-            }            )
+            }
         } catch {
             let wasCancelled = Task.isCancelled
                 || error is CancellationError
                 || (error as? URLError)?.code == .cancelled
+
             if wasCancelled {
                 updateDownloadTask(record.id, status: .cancelled)
                 statusMessage = "当前任务已取消；后续排队任务将继续。"
+
                 if let plan = prerequisitePlanParent(for: record) {
-                    let summary = prerequisitePlanResultMessage(plan, parentOutcome: "已取消")
+                    let summary = prerequisitePlanResultMessage(
+                        plan,
+                        parentOutcome: "已取消"
+                    )
                     statusMessage = summary
                     presentTaskResult(title: "下载流程结束", message: summary)
                 } else if isTrackedPrerequisiteTask(record) {
@@ -1524,7 +1531,7 @@ struct ContentView: View {
                         title: "下载已取消",
                         message: "\(record.title)\n后续排队任务将继续。"
                     )
-                }                )
+                }
             } else {
                 SteamDiagnosticLog.shared.append(
                     "Download task failed: source=\(record.source.rawValue), method=\(record.method.rawValue), error=\(SteamDiagnosticLog.describe(error))."
@@ -1542,6 +1549,7 @@ struct ContentView: View {
                 statusMessage = record.source == .steamAnonymous && record.method == .steamPipe
                     ? "SteamPipe 下载失败：\(error.localizedDescription)"
                     : "任务失败：\(error.localizedDescription)"
+
                 if let plan = prerequisitePlanParent(for: record) {
                     let summary = prerequisitePlanResultMessage(
                         plan,
@@ -1558,10 +1566,8 @@ struct ContentView: View {
                     )
                 }
             }
-            downloadProgress = nil                )
-            }
-            downloadProgress = nil
         }
+        downloadProgress = nil
     }
 
     private func presentTaskResult(title: String, message: String) {

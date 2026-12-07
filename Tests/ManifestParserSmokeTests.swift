@@ -2811,6 +2811,75 @@ enum ManifestParserSmokeTests {
             // Expected: total output is larger than the configured disk budget.
         }
 
+        // A single file larger than the former 256 MiB ceiling is valid when it
+        // remains within the configured aggregate output budget.
+        let largeFileBytes: UInt64 = 300 * 1024 * 1024
+        let largeFile = SteamDepotManifestFile(
+            path: "YukiMakoto.pck",
+            size: largeFileBytes,
+            flags: 0,
+            contentSHA1: Data(),
+            linkTarget: nil,
+            chunks: []
+        )
+        let largeDepotLimit: UInt64 = 2 * 1024 * 1024 * 1024
+        let acceptedLargeFileBytes = try SteamDepotFileWriter.validateOutputBudget(
+            files: [largeFile],
+            maximumTotalOutputBytes: largeDepotLimit,
+            maximumFileBytes: Int(largeDepotLimit)
+        )
+        precondition(
+            acceptedLargeFileBytes == largeFileBytes,
+            "large regular file should not be rejected by the former 256 MiB per-file cap"
+        )
+        do {
+            _ = try SteamDepotFileWriter.validateOutputBudget(
+                files: [largeFile],
+                maximumTotalOutputBytes: largeDepotLimit,
+                maximumFileBytes: 256 * 1024 * 1024
+            )
+            preconditionFailure("large file unexpectedly passed the legacy 256 MiB limit")
+        } catch SteamDepotManifestError.invalidFile {
+            // Expected: the legacy per-file bound rejects this file.
+        }
+
+        // The download temporarily stores decoded chunks and final output together.
+        // The preflight also retains 512 MiB for the OS and other app activity.
+        let oneGiB: UInt64 = 1024 * 1024 * 1024
+        let requiredStorage = try SteamDepotStorageBudget.requiredBytes(
+            decodedChunkBytes: oneGiB,
+            totalOutputBytes: oneGiB
+        )
+        precondition(
+            requiredStorage == oneGiB * 2 + SteamDepotStorageBudget.safetyReserveBytes,
+            "storage preflight did not include both chunk cache, final output and reserve"
+        )
+        let exactStorage = try SteamDepotStorageBudget.validate(
+            decodedChunkBytes: oneGiB,
+            totalOutputBytes: oneGiB,
+            availableBytes: requiredStorage
+        )
+        precondition(exactStorage == requiredStorage, "exact storage budget should be accepted")
+        do {
+            _ = try SteamDepotStorageBudget.validate(
+                decodedChunkBytes: oneGiB,
+                totalOutputBytes: oneGiB,
+                availableBytes: requiredStorage - 1
+            )
+            preconditionFailure("storage preflight accepted one byte less than required")
+        } catch SteamContentDirectoryError.insufficientStorage(let required, let available) {
+            precondition(required == requiredStorage && available == requiredStorage - 1)
+        }
+        do {
+            _ = try SteamDepotStorageBudget.requiredBytes(
+                decodedChunkBytes: UInt64.max,
+                totalOutputBytes: 1
+            )
+            preconditionFailure("storage budget arithmetic overflow was accepted")
+        } catch SteamContentDirectoryError.storageBudgetOverflow {
+            // Expected: overflowing arithmetic must fail closed.
+        }
+
         // A chunk-store entry must be a regular file, not a symlink to an
         // arbitrary file outside the private temporary chunk directory.
         let symlinkStore = FileManager.default.temporaryDirectory

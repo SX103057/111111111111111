@@ -3297,16 +3297,29 @@ private struct SupplyStationPreviewImage: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .onChange(of: failed) { didFail in
                         guard didFail else { return }
-                        if candidateIndex + 1 < urls.count {
-                            candidateIndex += 1
+                        let failedURL = urls[safeCandidateIndex]
+                        let errorCode = (phase.error as? URLError).map { String($0.code.rawValue) } ?? "other"
+                        SteamDiagnosticLog.shared.append(
+                            "Supply Station preview failed: host=\(failedURL.host ?? "unknown"), candidate=\(safeCandidateIndex + 1)/\(urls.count), urlErrorCode=\(errorCode)."
+                        )
+                        if safeCandidateIndex + 1 < urls.count {
+                            candidateIndex = safeCandidateIndex + 1
                         } else {
                             allCandidatesFailed = true
                         }
                     }
                 }
-                .id(urls[candidateIndex].absoluteString)
+                .id(urls[safeCandidateIndex].absoluteString)
             }
         }
+        .onChange(of: urls.map { $0.absoluteString }) { _ in
+            candidateIndex = 0
+            allCandidatesFailed = false
+        }
+    }
+
+    private var safeCandidateIndex: Int {
+        min(candidateIndex, max(0, urls.count - 1))
     }
 
     private var placeholder: some View {

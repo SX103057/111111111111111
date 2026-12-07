@@ -1220,7 +1220,8 @@ final class SteamDiagnosticLog: @unchecked Sendable {
         do {
             let url = logURL
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let existing = (try? Data(contentsOf: url)) ?? Data()
+            let existingData = (try? Data(contentsOf: url)) ?? Data()
+            let existing = Self.removingEmptyPlaceholder(from: existingData)
             var combined = existing + data
             if combined.count > maximumBytes {
                 combined = Data(combined.suffix(maximumBytes))
@@ -1230,17 +1231,24 @@ final class SteamDiagnosticLog: @unchecked Sendable {
         } catch { }
     }
 
+    private static let emptyPlaceholder = "No diagnostic events recorded yet.\n"
+
+    /// Removes the legacy empty-file marker that older builds wrote before real events arrived.
+    static func removingEmptyPlaceholder(from data: Data) -> Data {
+        guard let text = String(data: data, encoding: .utf8),
+              text.hasPrefix(emptyPlaceholder) else {
+            return data
+        }
+        return Data(text.dropFirst(emptyPlaceholder.count).utf8)
+    }
+
     func exportURL() -> URL? {
         lock.lock()
         defer { lock.unlock() }
-        do {
-            let url = logURL
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if !FileManager.default.fileExists(atPath: url.path) {
-                try Data("No diagnostic events recorded yet.\n".utf8).write(to: url, options: .atomic)
-            }
-            return url
-        } catch { return nil }
+        let url = logURL
+        // Do not create a fake diagnostic entry simply because the user opened Settings.
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return url
     }
 
     func clear() {

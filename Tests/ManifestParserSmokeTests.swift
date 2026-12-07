@@ -432,6 +432,22 @@ enum ManifestParserSmokeTests {
 
         let harmless = SteamDiagnosticLog.redact("Workshop browse completed: items=30")
         precondition(harmless.contains("items=30"), "diagnostic redaction removed harmless context")
+
+        let placeholder = Data("No diagnostic events recorded yet.\n".utf8)
+        precondition(
+            SteamDiagnosticLog.removingEmptyPlaceholder(from: placeholder).isEmpty,
+            "legacy empty diagnostic placeholder was not removed"
+        )
+        let realLog = Data("2026-12-07T12:00:00Z  real event\n".utf8)
+        let legacyFile = placeholder + realLog
+        precondition(
+            SteamDiagnosticLog.removingEmptyPlaceholder(from: legacyFile) == realLog,
+            "legacy placeholder was not removed when real events were appended later"
+        )
+        precondition(
+            SteamDiagnosticLog.removingEmptyPlaceholder(from: realLog) == realLog,
+            "valid diagnostic entries were modified"
+        )
     }
 
     private static func testSteamWorkshopItemInputParsing() throws {

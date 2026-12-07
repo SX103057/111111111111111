@@ -1324,7 +1324,7 @@ struct ContentView: View {
                         Label("导出诊断日志", systemImage: "square.and.arrow.up")
                     }
                 } else {
-                    Label("日志文件暂不可用", systemImage: "exclamationmark.triangle")
+                    Label("暂无诊断日志", systemImage: "info.circle")
                         .foregroundStyle(.secondary)
                 }
                 Button("清除诊断日志", role: .destructive) {

@@ -463,12 +463,37 @@ struct SteamWorkshopClient: Sendable {
         retryDelays: [UInt64] = [2]
     ) async -> [SteamWorkshopRequiredItem]? {
         guard UInt64(publishedFileID).map({ $0 > 0 }) == true else { return nil }
+
+        let startedAt = Date()
+        let timeoutMilliseconds = max(0, Int((timeoutInterval * 1_000).rounded()))
+        SteamDiagnosticLog.shared.append(
+            "Workshop RequiredItems: requesting PublishedFileID=\(publishedFileID), timeoutMs=\(timeoutMilliseconds), maxRetries=\(retryDelays.count)."
+        )
+
         // A failed/timeout response remains "unavailable"; it is never interpreted as no prerequisites.
-        return await fetchWorkshopPageMetadata(
+        guard let metadata = await fetchWorkshopPageMetadata(
             publishedFileID: publishedFileID,
             timeoutInterval: timeoutInterval,
             retryDelays: retryDelays
-        )?.requiredItems
+        ) else {
+            let elapsedMilliseconds = max(0, Int(Date().timeIntervalSince(startedAt) * 1_000))
+            SteamDiagnosticLog.shared.append(
+                "Workshop RequiredItems: page unavailable PublishedFileID=\(publishedFileID), elapsedMs=\(elapsedMilliseconds)."
+            )
+            return nil
+        }
+
+        let elapsedMilliseconds = max(0, Int(Date().timeIntervalSince(startedAt) * 1_000))
+        guard let requiredItems = metadata.requiredItems else {
+            SteamDiagnosticLog.shared.append(
+                "Workshop RequiredItems: page loaded but RequiredItems block unavailable PublishedFileID=\(publishedFileID), elapsedMs=\(elapsedMilliseconds)."
+            )
+            return nil
+        }
+        SteamDiagnosticLog.shared.append(
+            "Workshop RequiredItems: verified PublishedFileID=\(publishedFileID), count=\(requiredItems.count), elapsedMs=\(elapsedMilliseconds)."
+        )
+        return requiredItems
     }
 
     private func fetchWorkshopPageMetadata(
@@ -573,7 +598,7 @@ enum SteamWorkshopClientError: LocalizedError {
         case .itemNotPublic:
             return "该条目不是已确认的公开且未封禁内容，已停止下载。"
         case .networkTimeout:
-            return "连接 Steam 工坊超时。已进行有限重试；若仍失败，可能是当前网络无法稳定访问 Steam Community。可检查网络/VPN 后重试，或使用工坊链接/ID 查询。"
+            return "连接 Steam Community 超时。请求已按当前功能配置的超时与重试策略结束；对于前置检查，这表示无法验证，不能视为没有前置。请检查网络后重试。"
         case .networkUnavailable:
             return "当前网络无法连接 Steam 工坊。请检查网络连接或系统 VPN 后重试；应用不会通过第三方凭证服务中转。"
         }

@@ -125,6 +125,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testManifestDirectoryEntries") { try testManifestDirectoryEntries() }
         try runSmokeTest("testDepotDownloadProgressValues") { try testDepotDownloadProgressValues() }
         try runSmokeTest("testDownloadHistoryStore") { try testDownloadHistoryStore() }
+        try runSmokeTest("testDownloadPrerequisiteResolver") { try testDownloadPrerequisiteResolver() }
         try runSmokeTest("testDownloadHistoryLegacyVersionCompatibility") { try testDownloadHistoryLegacyVersionCompatibility() }
         try runSmokeTest("testDownloadHistoryRevisionTokens") { try testDownloadHistoryRevisionTokens() }
         try runSmokeTest("testDownloadArchiveExportRegistry") { try testDownloadArchiveExportRegistry() }
@@ -933,6 +934,95 @@ enum ManifestParserSmokeTests {
         }
     }
 
+
+    private static func testDownloadPrerequisiteResolver() throws {
+        let fileManager = FileManager.default
+        let root = fileManager.temporaryDirectory
+            .appendingPathComponent("WorkshopDownloader-Prerequisites-\\(UUID().uuidString)", isDirectory: true)
+        let documents = root.appendingPathComponent("Documents", isDirectory: true)
+        let installedDirectory = documents.appendingPathComponent("Downloads/InstalledPrerequisite", isDirectory: true)
+        defer { try? fileManager.removeItem(at: root) }
+
+        try fileManager.createDirectory(at: installedDirectory, withIntermediateDirectories: true)
+        let installedFile = installedDirectory.appendingPathComponent("mod.json")
+        try Data("installed".utf8).write(to: installedFile)
+
+        let installedHistory = DownloadHistoryEntry(
+            id: UUID(),
+            source: .supplyStation,
+            sourceItemID: "100",
+            title: "Installed prerequisite",
+            gameName: nil,
+            authorName: nil,
+            version: nil,
+            appID: "2868840",
+            publishedFileID: "100",
+            method: .other,
+            relativePaths: ["Downloads/InstalledPrerequisite/mod.json"],
+            totalBytes: Int64("installed".utf8.count),
+            completedAt: Date()
+        )
+        let queuedTask = DownloadTaskRecord(
+            id: UUID(),
+            queueOrder: 1,
+            source: .steamAnonymous,
+            sourceItemID: "200",
+            title: "Queued prerequisite",
+            appID: "2868840",
+            publishedFileID: "200",
+            method: .steamPipe,
+            createdAt: Date(),
+            updatedAt: Date(),
+            status: .queued,
+            attempt: 1,
+            errorMessage: nil
+        )
+        let required = [
+            SteamWorkshopRequiredItem(publishedFileID: "100", title: "Installed"),
+            SteamWorkshopRequiredItem(publishedFileID: "200", title: "Queued"),
+            SteamWorkshopRequiredItem(publishedFileID: "300", title: "Missing"),
+            SteamWorkshopRequiredItem(publishedFileID: "300", title: "Duplicate"),
+            SteamWorkshopRequiredItem(publishedFileID: "400", title: "Other app"),
+        ]
+
+        let resolved = DownloadPrerequisiteResolver.resolve(
+            requiredItems: required,
+            appID: "2868840",
+            historyEntries: [installedHistory],
+            taskRecords: [queuedTask],
+            documentsDirectory: documents
+        )
+        precondition(
+            resolved.missingItems.map(\\.publishedFileID) == ["300", "400"],
+            "only items without existing local files or active queued work should be missing"
+        )
+        precondition(
+            resolved.queuedItems.map(\\.publishedFileID) == ["200"],
+            "an already queued prerequisite must not be queued twice"
+        )
+
+        let missingFile = DownloadPrerequisiteResolver.resolve(
+            requiredItems: [required[0]],
+            appID: "2868840",
+            historyEntries: [installedHistory],
+            taskRecords: [],
+            documentsDirectory: documents
+        )
+        precondition(missingFile.missingItems.isEmpty, "a history entry with all files present should satisfy a prerequisite")
+
+        try fileManager.removeItem(at: installedFile)
+        let staleHistory = DownloadPrerequisiteResolver.resolve(
+            requiredItems: [required[0]],
+            appID: "2868840",
+            historyEntries: [installedHistory],
+            taskRecords: [],
+            documentsDirectory: documents
+        )
+        precondition(
+            staleHistory.missingItems.map(\\.publishedFileID) == ["100"],
+            "a stale history entry with missing files must not satisfy a prerequisite"
+        )
+    }
 
     private static func testDownloadHistoryLegacyVersionCompatibility() throws {
         let fileManager = FileManager.default

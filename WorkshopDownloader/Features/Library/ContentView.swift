@@ -1428,9 +1428,13 @@ struct ContentView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     Button("清除本应用的 Steam 登录信息", role: .destructive) {
-                        SteamAccountSessionVault.shared.clear()
-                        signedInSteamAccount = nil
-                        statusMessage = "已清除本应用保存的 Steam 登录信息。"
+                        do {
+                            try SteamAccountSessionVault.shared.clear()
+                            signedInSteamAccount = nil
+                            statusMessage = "已清除本应用保存的 Steam 登录信息。"
+                        } catch {
+                            statusMessage = error.localizedDescription
+                        }
                     }
                 } else {
                     Button {
@@ -1465,7 +1469,7 @@ struct ContentView: View {
                 LabeledContent("普通直链下载上限", value: "256 MiB")
                 LabeledContent("版本", value: "0.1.0")
                 LabeledContent("最低系统", value: "iOS 16.0")
-                LabeledContent("登录", value: "无需 Steam 登录（公开条目）")
+                LabeledContent("访问方式", value: "未登录可浏览；下载权限由 Steam 判断")
             }
         }
         .sheet(isPresented: $isSteamQRLoginPresented, onDismiss: {

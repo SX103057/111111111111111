@@ -1893,7 +1893,8 @@ enum ManifestParserSmokeTests {
         } catch PrerequisiteDownloadPlanStoreError.invalidRecord {
             // Expected.
         }
-        precondition(try store.load() == [plan], "duplicate workflow IDs damaged existing data")
+        let plansAfterDuplicateIDRejection = try store.load()
+        precondition(plansAfterDuplicateIDRejection == [plan], "duplicate workflow IDs damaged existing data")
 
         let overlappingStatePlan = PersistedPrerequisiteDownloadPlan(
             id: UUID(),
@@ -1916,7 +1917,8 @@ enum ManifestParserSmokeTests {
         } catch PrerequisiteDownloadPlanStoreError.invalidRecord {
             // Expected.
         }
-        precondition(try store.load() == [plan], "contradictory workflow states damaged existing data")
+        let plansAfterStateRejection = try store.load()
+        precondition(plansAfterStateRejection == [plan], "contradictory workflow states damaged existing data")
 
         let unsafeReasonPlan = PersistedPrerequisiteDownloadPlan(
             id: UUID(),
@@ -1939,7 +1941,8 @@ enum ManifestParserSmokeTests {
         } catch PrerequisiteDownloadPlanStoreError.invalidRecord {
             // Expected.
         }
-        precondition(try store.load() == [plan], "unsafe workflow reason damaged existing data")
+        let plansAfterReasonRejection = try store.load()
+        precondition(plansAfterReasonRejection == [plan], "unsafe workflow reason damaged existing data")
 
         let storeURL = root.appendingPathComponent("prerequisite-download-plans.json")
         try Data("{invalid-json".utf8).write(to: storeURL, options: .atomic)

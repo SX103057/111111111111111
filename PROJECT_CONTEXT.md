@@ -1773,3 +1773,12 @@ This addendum supersedes earlier statements above that described prerequisite ha
 - Add deterministic tests for relaunch recovery with (a) one prerequisite and parent, (b) multiple recursive prerequisites, (c) one already-local prerequisite, (d) one already-queued prerequisite, (e) failed/cancelled prerequisite with later queued work, (f) parent failure, (g) deletion of a prerequisite or parent history entry, and (h) interrupted app relaunch. Do not change the existing FIFO order, selected provider, or Steam authorization behavior.
 - Previously logged completed-download cleanup (file deletion and pruning empty item-specific directories) has CI coverage; the original three deletion behaviors were device-confirmed on 2026-12-03. Do not reopen that work absent a new reproduced defect. Source-aware version-token checks have been implemented and CI-tested; any remaining device checks should be treated as acceptance tasks, not a reason to rewrite the feature.
 - Strategic constraint remains: STS2 anonymous Steam Manifest requests are still denied by Steam (5/5 eligible sample items returned AccessDenied in Run #47785360481). Do not attempt to bypass this. Keep Supply Station and Steam source identities separate; the successful bounded live Supply Station transfer from Run #410 remains the concrete end-to-end sample evidence, not proof that every item/mode is supported.
+
+
+## 2026-12-07 — Prerequisite workflow persistence implementation started
+
+- Latest branch head verified before edits: `0aaa9b8408d695ccc4e13e34f30774e7e511ddee`; PR #2 remains Draft/Open/unmerged.
+- Added a dedicated bounded JSON store for prerequisite workflow snapshots in Application Support. The snapshot stores source-qualified parent identity, AppID/PublishedFileID, method, prerequisite IDs/titles, and local/skipped/unresolved flags only; it deliberately excludes URLs, CDN tokens, and credentials.
+- Integrated restore on application-state load and atomic save when a workflow is recorded or dismissed. The UI plan ID is restored so the same grouped workflow card can be reconstructed after relaunch.
+- Store limits: at most 10 plans, 100 prerequisites per plan, 256 KiB serialized size, numeric validated AppID/PublishedFileIDs, unique prerequisite IDs, and bounded safe text.
+- This is an initial implementation pending CI. Do not treat it as validated until build and smoke tests pass. Follow-up review must verify behavior when task/history entries are deleted and add explicit store migration/corruption tests.

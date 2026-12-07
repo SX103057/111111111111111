@@ -734,7 +734,7 @@ enum SteamWorkshopBrowseParser {
     }
 
     private static func containsRequiredItemsContainer(_ html: String) -> Bool {
-        let pattern = #"(?is)<div\b(?=[^>]*(?:\bid\s*=\s*["']RequiredItems["']|\bclass\s*=\s*["'][^"']*\bRequiredItems\b[^"']*["']))[^>]*>"#
+        let pattern = #"(?is)<div\b(?=[^>]*(?:\bid\s*=\s*["']RequiredItems["']|\bclass\s*=\s*["'][^"']*(?:\bRequiredItems\b|\brequiredItemsContainer\b)[^"']*["']))[^>]*>"#
         return firstMatch(pattern, in: html) != nil
     }
 
@@ -744,7 +744,7 @@ enum SteamWorkshopBrowseParser {
     ) -> [SteamWorkshopRequiredItem]? {
         guard html.utf8.count <= 2 * 1024 * 1024 else { return nil }
 
-        let openingPattern = #"(?is)<div\b(?=[^>]*(?:\bid\s*=\s*["']RequiredItems["']|\bclass\s*=\s*["'][^"']*\bRequiredItems\b[^"']*["']))[^>]*>"#
+        let openingPattern = #"(?is)<div\b(?=[^>]*(?:\bid\s*=\s*["']RequiredItems["']|\bclass\s*=\s*["'][^"']*(?:\bRequiredItems\b|\brequiredItemsContainer\b)[^"']*["']))[^>]*>"#
         guard let openingRegex = try? NSRegularExpression(pattern: openingPattern),
               let opening = openingRegex.firstMatch(
                 in: html,
@@ -800,10 +800,6 @@ enum SteamWorkshopBrowseParser {
             }
 
             let anchorAttributes = String(section[attributesRange])
-            let hasRequiredLinkClass = anchorAttributes.range(
-                of: #"(?i)\bclass\s*=\s*["'][^"']*\brequiredItem[\w-]*"#,
-                options: .regularExpression
-            ) != nil
             guard let href = firstCapture(
                 #"(?is)\bhref\s*=\s*["']([^"']+)["']"#,
                 in: anchorAttributes
@@ -834,10 +830,9 @@ enum SteamWorkshopBrowseParser {
                 in: anchorBody,
                 range: NSRange(anchorBody.startIndex..., in: anchorBody)
             )
-            // Only accept links explicitly marked as required items, either by
-            // the anchor class (.requiredItemLink, etc.) or legacy inner wrapper.
-            guard hasRequiredLinkClass || itemMatch != nil else { continue }
-
+            // Steam marks the surrounding container as RequiredItems or
+            // requiredItemsContainer. Every valid Workshop link within that
+            // container is a declared dependency; anchor class names vary by page.
             let itemTitleHTML: String
             if let itemMatch,
                let titleRange = Range(itemMatch.range(at: 1), in: anchorBody) {

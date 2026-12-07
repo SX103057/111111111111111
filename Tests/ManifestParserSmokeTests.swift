@@ -4405,9 +4405,6 @@ enum ManifestParserSmokeTests {
           <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3747602295">
             <div class="requiredItem">Duplicate entry</div>
           </a>
-          <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=9999999999">
-            <span>Not marked as a required item</span>
-          </a>
         </div>
         <div id="OtherWorkshopItems">
           <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=8888888888">
@@ -4462,6 +4459,20 @@ enum ManifestParserSmokeTests {
         let classRequirements = SteamWorkshopBrowseParser.requiredWorkshopItems(from: classContainer)
         precondition(classRequirements?.first?.publishedFileID == "4444444444")
         precondition(classRequirements?.first?.title == "Nested Library")
+
+        // Current Steam pages can use .requiredItemsContainer rather than #RequiredItems,
+        // and the anchor itself need not carry a special class.
+        let requiredItemsContainer = """
+        <div class="requiredItemsContainer">
+          <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127">BaseLib</a>
+        </div>
+        """
+        let containerRequirements = SteamWorkshopBrowseParser.requiredWorkshopItems(
+            from: requiredItemsContainer,
+            excludingPublishedFileID: "3737336234"
+        )
+        precondition(containerRequirements?.map(\.publishedFileID) == ["3737335127"])
+        precondition(containerRequirements?.first?.title == "BaseLib")
 
         let baseLibPage = """
         <div class="workshopItemTitle ellipsis">BaseLib</div>

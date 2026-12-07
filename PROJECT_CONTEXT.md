@@ -1790,3 +1790,13 @@ This addendum supersedes earlier statements above that described prerequisite ha
 - Follow-up hardening: prerequisite workflow restoration now runs independently of task-ledger recovery. A damaged task ledger therefore does not suppress otherwise valid workflow snapshots.
 - Added smoke coverage for empty store, save/reload identity, the 10-plan bound, rejection of imported-file parents, preservation of existing data after rejected writes, malformed JSON, and oversized persistence files.
 - These follow-up changes are pending CI and have not yet been device-accepted.
+
+### 2026-12-07 — Run #465 passed; persistence validation tightened
+
+- Actions run `47790013763` for commit `10ab48a1f72a424eac1999be8e0db8741bcbc615` completed successfully. Generic iOS Release build, all registered smoke tests, direct-download progress/cancellation integration checks, metadata probes, unsigned IPA packaging and artifact upload passed.
+- Artifact `16045628888`, `WorkshopDownloader-unsigned-IPA`, 1,272,602 bytes; uploaded artifact ZIP SHA-256 `4ccd9628ea64645a3f72376142c416b07c5d3a6567dfc5d549ebd1b2786218cd`; expires `2026-12-14T09:34:56Z`. This is an unsigned IPA artifact, not a signed or device-installed build.
+- The optional manual Supply Station UGC file-transfer step was skipped. The STS2 anonymous Manifest probe is diagnostic only; prior access-denied results remain respected.
+- Post-CI review tightened `PrerequisiteDownloadPlanStore`: reject duplicate workflow UUIDs; reject overlapping local/skipped/unresolved classifications; and reject unsafe persisted unavailable-reason text (including URLs/control characters). Added smoke cases proving these invalid snapshots are rejected without overwriting the previous valid store.
+- Follow-up commits: `d8a4332d9cc1e05712bd01881a170c6da4994b8f` (store validation), `cb88602ba9c7bcf2b8c4d2d0d100481e5ef7cd4a` (tests), `feab43c10f141a73996e5236c368f07a0c895802` (move throwing loads outside precondition autoclosures).
+- These post-Run-#465 changes are awaiting a new CI run; do not treat them as validated until that run succeeds.
+- PR #2 remains Draft/Open/unmerged; `main` remains unchanged. No physical iPad acceptance is claimed.

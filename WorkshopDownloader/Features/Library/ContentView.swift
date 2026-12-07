@@ -50,6 +50,8 @@ struct ContentView: View {
     @State private var supplyStationDetailError: String?
 
     @State private var itemDetails: SteamWorkshopItemDetails?
+    @State private var steamWorkshopVersionSelection: SteamWorkshopVersionSelection?
+    @State private var isResolvingSteamWorkshopVersions = false
     @State private var prerequisitePrompt: WorkshopPrerequisitePrompt?
     @State private var prerequisiteDownloadPlans: [WorkshopPrerequisiteDownloadPlan] = []
     @State private var prerequisitePlanStoreError: String?
@@ -117,6 +119,83 @@ struct ContentView: View {
                                     Text(taskResultAlertMessage)
                                 }
                         }
+                    }
+                    .sheet(item: $steamWorkshopVersionSelection) { selection in
+                        NavigationStack {
+                            ScrollView {
+                                VStack(alignment: .leading, spacing: 14) {
+                                    Text("根据 Steam 作者快照、保存的更新历史和当前 Workshop Depot 的真实 Manifest 对照结果列出候选版本。")
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+
+                                    if selection.resolution.usedChangeHistoryFallback {
+                                        Label("作者快照不可用，已改查保存的更新历史。", systemImage: "clock.arrow.circlepath")
+                                            .font(.footnote)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    if selection.resolution.unmatchedSnapshotCount > 0 {
+                                        Label(
+                                            "\(selection.resolution.unmatchedSnapshotCount) 个历史快照未能匹配当前 Depot 分支，已排除。",
+                                            systemImage: "info.circle"
+                                        )
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                    }
+                                    if let warning = selection.warning {
+                                        Label(warning, systemImage: "exclamationmark.triangle")
+                                            .font(.footnote)
+                                            .foregroundStyle(.orange)
+                                    }
+
+                                    ForEach(selection.resolution.candidates) { candidate in
+                                        Button {
+                                            startWorkshopDepotDownload(selection.item, candidate: candidate)
+                                        } label: {
+                                            VStack(alignment: .leading, spacing: 7) {
+                                                HStack {
+                                                    Text(candidate.branch)
+                                                        .font(.headline)
+                                                    Spacer()
+                                                    Text(candidate.source.displayTitle)
+                                                        .font(.caption)
+                                                        .foregroundStyle(.secondary)
+                                                }
+                                                Text("Manifest ID：\(candidate.manifestID)")
+                                                    .font(.caption.monospaced())
+                                                    .foregroundStyle(.secondary)
+                                                    .textSelection(.enabled)
+                                                HStack {
+                                                    Text("游戏兼容范围：\(candidate.compatibilityRangeLabel)")
+                                                    Spacer()
+                                                    if candidate.timestampEpochSeconds > 0 {
+                                                        Text(Date(timeIntervalSince1970: TimeInterval(candidate.timestampEpochSeconds)), style: .date)
+                                                    }
+                                                }
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                            }
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .padding(12)
+                                            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+
+                                    Text("注意：游戏兼容范围是 Mod 作者声明的信息；下载授权分支来自 Steam Depot 当前 Manifest 对照。未匹配的历史版本不会被猜测成可下载分支。")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .padding()
+                            }
+                            .navigationTitle("选择 Mod 版本")
+                            .navigationBarTitleDisplayMode(.inline)
+                            .toolbar {
+                                ToolbarItem(placement: .topBarTrailing) {
+                                    Button("取消") { steamWorkshopVersionSelection = nil }
+                                }
+                            }
+                        }
+                        .presentationDetents([.medium, .large])
                     }
                     .sheet(item: $supplyStationDetails) { item in
                         NavigationStack {
@@ -888,18 +967,25 @@ struct ContentView: View {
                 Button {
                     startWorkshopDepotDownload(item)
                 } label: {
-                    Label(
-                        isCheckingPrerequisites ? "正在检查前置 Mod…" :
-                            (isPreparingPrerequisites ? "正在准备前置任务…" :
-                                (hasActiveTask ? (taskStatus == .running ? "正在下载" : "已加入队列")
-                                    : (taskStatus == .failed || taskStatus == .cancelled || taskStatus == .interrupted ? "再次下载工坊内容" : "开始下载工坊内容"))),
-                        systemImage: taskStatus == .running ? "arrow.down.circle.fill" : "arrow.down.circle"
-                    )
+                    HStack {
+                        if isResolvingSteamWorkshopVersions {
+                            ProgressView()
+                            Text("正在解析 Mod 版本…")
+                        } else {
+                            Label(
+                                isCheckingPrerequisites ? "正在检查前置 Mod…" :
+                                    (isPreparingPrerequisites ? "正在准备前置任务…" :
+                                        (hasActiveTask ? (taskStatus == .running ? "正在下载" : "已加入队列")
+                                            : (taskStatus == .failed || taskStatus == .cancelled || taskStatus == .interrupted ? "再次下载工坊内容" : "选择版本并下载"))),
+                                systemImage: taskStatus == .running ? "arrow.down.circle.fill" : "arrow.down.circle"
+                            )
+                        }
+                    }
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(isLookingUp || hasActiveTask || isCheckingPrerequisites || isPreparingPrerequisites)
-                Text("通过 Steam 官方匿名内容服务获取公开内容；如果 Steam 不授予访问权限，下载会停止。")
+                .disabled(isLookingUp || isResolvingSteamWorkshopVersions || hasActiveTask || isCheckingPrerequisites || isPreparingPrerequisites)
+                Text("下载前会解析 Steam 作者快照与 Depot 分支；若无法匹配，会明确标出当前默认内容作为回退。Steam 不授予访问权限时，下载会停止。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else if item.hcontentFile != nil {
@@ -1613,7 +1699,9 @@ struct ContentView: View {
         title: String,
         appID: String? = nil,
         publishedFileID: String? = nil,
-        method: DownloadHistoryMethod
+        method: DownloadHistoryMethod,
+        steamBranch: String? = nil,
+        steamManifestID: UInt64? = nil
     ) -> Bool {
         do {
             _ = try taskStore.enqueue(
@@ -1622,7 +1710,9 @@ struct ContentView: View {
                 title: title,
                 appID: appID,
                 publishedFileID: publishedFileID,
-                method: method
+                method: method,
+                steamBranch: steamBranch,
+                steamManifestID: steamManifestID
             )
             downloadTasks = try taskStore.load()
             taskStoreError = nil
@@ -2460,7 +2550,9 @@ struct ContentView: View {
             title: request.title,
             appID: request.appID,
             publishedFileID: request.publishedFileID,
-            method: request.method
+            method: request.method,
+            steamBranch: request.steamBranch,
+            steamManifestID: request.steamManifestID
         )
     }
 
@@ -2654,6 +2746,85 @@ struct ContentView: View {
 
     @MainActor
     private func startWorkshopDepotDownload(_ item: SteamWorkshopItemDetails) {
+        guard !isResolvingSteamWorkshopVersions else { return }
+        Task { @MainActor in
+            await resolveSteamWorkshopVersions(for: item)
+        }
+    }
+
+    @MainActor
+    private func resolveSteamWorkshopVersions(for item: SteamWorkshopItemDetails) async {
+        guard let appID = UInt32(item.appID),
+              let consumerAppID = item.consumerAppID,
+              let publishedFileID = UInt64(item.publishedFileID),
+              publishedFileID > 0 else {
+            statusMessage = "Steam 条目信息不完整，无法解析可下载版本。"
+            return
+        }
+
+        isResolvingSteamWorkshopVersions = true
+        defer { isResolvingSteamWorkshopVersions = false }
+
+        var itemInfo: SteamCMPublishedFileItemInfo?
+        var changeHistory: [SteamCMPublishedFileChangeSnapshot] = []
+        var warnings: [String] = []
+
+        do {
+            itemInfo = try await steamCMClient.requestWorkshopAuthorSnapshots(
+                appID: appID,
+                publishedFileID: publishedFileID
+            )
+        } catch {
+            warnings.append("作者快照查询失败：\(error.localizedDescription)")
+        }
+
+        if itemInfo?.authorSnapshots.isEmpty != false {
+            do {
+                changeHistory = try await steamCMClient.requestWorkshopChangeHistory(
+                    publishedFileID: publishedFileID
+                )
+            } catch {
+                warnings.append("保存的更新历史查询失败：\(error.localizedDescription)")
+            }
+        }
+
+        var depotManifests: [SteamAppInfoDepotManifest] = []
+        do {
+            let metadata = try await steamCMClient.requestWorkshopDepotMetadata(appID: consumerAppID)
+            depotManifests = metadata.workshopDepotManifests
+        } catch {
+            warnings.append("Steam Depot 分支清单查询失败：\(error.localizedDescription)")
+        }
+
+        let resolution = SteamWorkshopManifestResolver.resolve(
+            itemInfo: itemInfo,
+            changeHistory: changeHistory,
+            depotManifests: depotManifests,
+            currentManifestID: item.manifestID
+        )
+        guard !resolution.candidates.isEmpty else {
+            statusMessage = warnings.isEmpty
+                ? "Steam 没有提供可匹配的作者快照或当前 Manifest，暂不能下载。"
+                : "版本解析未完成，且 Steam 未提供可用的默认 Manifest。\(warnings.joined(separator: "；"))"
+            return
+        }
+
+        steamWorkshopVersionSelection = SteamWorkshopVersionSelection(
+            item: item,
+            resolution: resolution,
+            warning: warnings.isEmpty ? nil : warnings.joined(separator: "；")
+        )
+        SteamDiagnosticLog.shared.append(
+            "Workshop version resolution: appID=\(item.appID), PublishedFileID=\(publishedFileID), candidates=\(resolution.candidates.count), unmatchedSnapshots=\(resolution.unmatchedSnapshotCount), source=\(resolution.usedChangeHistoryFallback ? "change_history" : "author_snapshot"), depotManifestCount=\(depotManifests.count)."
+        )
+    }
+
+    @MainActor
+    private func startWorkshopDepotDownload(
+        _ item: SteamWorkshopItemDetails,
+        candidate: SteamWorkshopManifestCandidate
+    ) {
+        steamWorkshopVersionSelection = nil
         requestWorkshopDownload(
             PreparedWorkshopDownload(
                 source: .steamAnonymous,
@@ -2661,7 +2832,9 @@ struct ContentView: View {
                 title: item.title,
                 appID: item.appID,
                 publishedFileID: item.publishedFileID,
-                method: .steamPipe
+                method: .steamPipe,
+                steamBranch: candidate.branch,
+                steamManifestID: candidate.manifestID
             ),
             requiredItems: item.requiredItems
         )
@@ -2691,9 +2864,28 @@ private struct PreparedWorkshopDownload {
     let appID: String
     let publishedFileID: String
     let method: DownloadHistoryMethod
+    let steamBranch: String? = nil
+    let steamManifestID: UInt64? = nil
 
     var key: String {
         "\(appID):\(publishedFileID)"
+    }
+}
+
+private struct SteamWorkshopVersionSelection: Identifiable {
+    let id = UUID()
+    let item: SteamWorkshopItemDetails
+    let resolution: SteamWorkshopManifestResolution
+    let warning: String?
+}
+
+private extension SteamWorkshopManifestCandidateSource {
+    var displayTitle: String {
+        switch self {
+        case .authorSnapshot: return "作者快照"
+        case .savedChangeHistory: return "保存的历史快照"
+        case .currentDefault: return "当前默认内容"
+        }
     }
 }
 

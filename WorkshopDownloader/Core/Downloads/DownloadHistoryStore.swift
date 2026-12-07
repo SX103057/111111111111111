@@ -265,35 +265,68 @@ enum WorkshopPrerequisiteGraphExpander {
         initialItems: [SteamWorkshopRequiredItem],
         maximumDepth: Int = 8,
         maximumItems: Int = 100,
-        fetchRequiredItems: (String) async -> [SteamWorkshopRequiredItem]?
+        maximumConcurrentRequests: Int = 4,
+        fetchRequiredItems: @Sendable (String) async -> [SteamWorkshopRequiredItem]?
     ) async throws -> WorkshopPrerequisiteGraphExpansion {
         var visited: Set<String> = []
         if let rootID = UInt64(rootPublishedFileID), rootID > 0 { visited.insert(String(rootID)) }
         var orderedItems: [SteamWorkshopRequiredItem] = []
         var unresolvedItems: [SteamWorkshopRequiredItem] = []
 
-        func visit(_ item: SteamWorkshopRequiredItem, depth: Int) async throws {
+        func visit(_ items: [SteamWorkshopRequiredItem], depth: Int) async throws {
             guard depth <= maximumDepth else { throw WorkshopPrerequisiteGraphError.depthLimit }
-            guard let numericID = UInt64(item.publishedFileID), numericID > 0 else { return }
-            let normalizedID = String(numericID)
-            guard visited.insert(normalizedID).inserted else { return }
-            guard visited.count - 1 <= maximumItems else { throw WorkshopPrerequisiteGraphError.itemLimit }
 
-            if let children = await fetchRequiredItems(normalizedID) {
-                for child in children { try await visit(child, depth: depth + 1) }
-            } else {
-                unresolvedItems.append(
+            var freshItems: [SteamWorkshopRequiredItem] = []
+            for item in items {
+                guard let numericID = UInt64(item.publishedFileID), numericID > 0 else { continue }
+                let normalizedID = String(numericID)
+                guard visited.insert(normalizedID).inserted else { continue }
+                guard visited.count - 1 <= maximumItems else {
+                    throw WorkshopPrerequisiteGraphError.itemLimit
+                }
+                freshItems.append(
                     SteamWorkshopRequiredItem(publishedFileID: normalizedID, title: item.title)
                 )
             }
+            guard !freshItems.isEmpty else { return }
 
-            orderedItems.append(
-                SteamWorkshopRequiredItem(publishedFileID: normalizedID, title: item.title)
-            )
+            // Fetch sibling dependency pages in small batches. Results are applied in the
+            // original order below, preserving deterministic post-order download ordering.
+            let concurrency = max(1, maximumConcurrentRequests)
+            var fetchedChildren = Array<[SteamWorkshopRequiredItem]?>(repeating: nil, count: freshItems.count)
+            var batchStart = 0
+            while batchStart < freshItems.count {
+                let batchEnd = min(batchStart + concurrency, freshItems.count)
+                await withTaskGroup(of: (Int, [SteamWorkshopRequiredItem]?).self) { group in
+                    for index in batchStart..<batchEnd {
+                        let dependencyID = freshItems[index].publishedFileID
+                        group.addTask {
+                            (index, await fetchRequiredItems(dependencyID))
+                        }
+                    }
+                    for await (index, children) in group {
+                        fetchedChildren[index] = children
+                    }
+                }
+                batchStart = batchEnd
+            }
+
+            for index in freshItems.indices {
+                let item = freshItems[index]
+                if let children = fetchedChildren[index] {
+                    try await visit(children, depth: depth + 1)
+                } else {
+                    unresolvedItems.append(item)
+                }
+                orderedItems.append(item)
+            }
         }
 
-        for item in initialItems { try await visit(item, depth: 1) }
-        return WorkshopPrerequisiteGraphExpansion(orderedItems: orderedItems, unresolvedItems: unresolvedItems)
+        try await visit(initialItems, depth: 1)
+        return WorkshopPrerequisiteGraphExpansion(
+            orderedItems: orderedItems,
+            unresolvedItems: unresolvedItems
+        )
     }
 }
 

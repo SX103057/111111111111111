@@ -1417,11 +1417,11 @@ struct ContentView: View {
             }
 
             Section("Steam 账号") {
-                if let signedInSteamAccount {
+                if let currentAccount = signedInSteamAccount {
                     Label("Steam CM 会话已验证", systemImage: "checkmark.seal.fill")
                         .foregroundStyle(.green)
-                    LabeledContent("账号", value: signedInSteamAccount.accountName)
-                    if let steamID64 = signedInSteamAccount.steamID64 {
+                    LabeledContent("账号", value: currentAccount.accountName)
+                    if let steamID64 = currentAccount.steamID64 {
                         LabeledContent("SteamID64", value: String(steamID64))
                     }
                     Text("下载时会使用此账号向 Steam 请求 Manifest 和 CDN 授权；Steam 仍会单独判断该账号是否有权访问具体内容。")
@@ -1430,7 +1430,7 @@ struct ContentView: View {
                     Button("清除本应用的 Steam 登录信息", role: .destructive) {
                         do {
                             try SteamAccountSessionVault.shared.clear()
-                            signedInSteamAccount = nil
+                            self.signedInSteamAccount = nil
                             statusMessage = "已清除本应用保存的 Steam 登录信息。"
                         } catch {
                             statusMessage = error.localizedDescription
@@ -2050,16 +2050,37 @@ struct ContentView: View {
                             )
                         }
 
+                        self.applySupplyStationSteamPreviews(
+                            previews,
+                            requestedIDs: previewFallbackIDs,
+                            appID: normalizedAppID,
+                            page: pageSnapshot,
+                            query: querySnapshot,
+                            sort: sortSnapshot
+                        )
+
+                        SteamDiagnosticLog.shared.append(
+                            "Supply Station preview API enrichment applied early: requested=\(previewFallbackIDs.count), resolved=\(previews.count)."
+                        )
                         let missingPreviewIDs = previewFallbackIDs.filter { previews[$0] == nil }
                         if !missingPreviewIDs.isEmpty {
                             do {
-                                let cmPreviews = try await steamCMClient.requestWorkshopPreviewURLs(
-                                    publishedFileIDs: missingPreviewIDs
+                                let cmPreviews = try await steamClient.fetchPreviewURLsFromSteamCM(
+                                    publishedFileIDs: missingPreviewIDs,
+                                    timeoutInterval: 12
                                 )
                                 previews = SteamWorkshopClient.mergePreviewURLs(
                                     primary: previews,
                                     fallback: cmPreviews,
                                     requestedIDs: previewFallbackIDs
+                                )
+                                self.applySupplyStationSteamPreviews(
+                                    previews,
+                                    requestedIDs: previewFallbackIDs,
+                                    appID: normalizedAppID,
+                                    page: pageSnapshot,
+                                    query: querySnapshot,
+                                    sort: sortSnapshot
                                 )
                                 SteamDiagnosticLog.shared.append(
                                     "Supply Station preview fallback via Steam CM: requestedMissing=\(missingPreviewIDs.count), resolved=\(cmPreviews.count), totalResolved=\(previews.count)."
@@ -2068,24 +2089,6 @@ struct ContentView: View {
                                 SteamDiagnosticLog.shared.append(
                                     "Supply Station Steam CM preview fallback unavailable: missing=\(missingPreviewIDs.count), error=\(SteamDiagnosticLog.describe(error))."
                                 )
-                            }
-                        }
-
-                        guard self.appID.trimmingCharacters(in: .whitespacesAndNewlines) == normalizedAppID,
-                              self.supplyStationPage == pageSnapshot,
-                              self.supplyStationQuery == querySnapshot,
-                              self.supplyStationSort == sortSnapshot else {
-                            return
-                        }
-                        if !previews.isEmpty {
-                            self.supplyStationItems = self.supplyStationItems.map { item in
-                                guard item.steamPreviewURL == nil,
-                                      let preview = previews[item.publishedFileID] else {
-                                    return item
-                                }
-                                var updated = item
-                                updated.steamPreviewURL = preview
-                                return updated
                             }
                         }
                         SteamDiagnosticLog.shared.append(
@@ -2099,6 +2102,38 @@ struct ContentView: View {
             supplyStationError = "补给站目录请求失败：\(error.localizedDescription)"
             SteamDiagnosticLog.shared.append("Supply Station catalog failed: \(SteamDiagnosticLog.describe(error)).")
         }
+    }
+
+    @MainActor
+    private func applySupplyStationSteamPreviews(
+        _ previews: [String: URL],
+        requestedIDs: [String],
+        appID expectedAppID: String,
+        page expectedPage: Int,
+        query expectedQuery: String,
+        sort expectedSort: SupplyStationCatalogSort
+    ) {
+        guard !previews.isEmpty,
+              appID.trimmingCharacters(in: .whitespacesAndNewlines) == expectedAppID,
+              supplyStationPage == expectedPage,
+              supplyStationQuery == expectedQuery,
+              supplyStationSort == expectedSort else {
+            return
+        }
+        let requested = Set(requestedIDs)
+        supplyStationItems = supplyStationItems.map { item in
+            guard requested.contains(item.publishedFileID),
+                  item.steamPreviewURL == nil,
+                  let preview = previews[item.publishedFileID] else {
+                return item
+            }
+            var updated = item
+            updated.steamPreviewURL = preview
+            return updated
+        }
+        SteamDiagnosticLog.shared.append(
+            "Supply Station preview state applied: requested=\(requested.count), resolved=\(previews.count), page=\(expectedPage)."
+        )
     }
 
     @MainActor
@@ -2158,8 +2193,9 @@ struct ContentView: View {
 
                 if preview == nil {
                     do {
-                        let cmPreviews = try await steamCMClient.requestWorkshopPreviewURLs(
-                            publishedFileIDs: [publishedFileID]
+                        let cmPreviews = try await steamClient.fetchPreviewURLsFromSteamCM(
+                            publishedFileIDs: [publishedFileID],
+                            timeoutInterval: 12
                         )
                         preview = cmPreviews[publishedFileID]
                         SteamDiagnosticLog.shared.append(

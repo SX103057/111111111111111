@@ -420,6 +420,18 @@ struct SteamWorkshopClient: Sendable {
         return previews
     }
 
+    /// Fetches preview URLs through Steam CM with a total deadline, for display-only fallback.
+    func fetchPreviewURLsFromSteamCM(
+        publishedFileIDs: [String],
+        timeoutInterval: TimeInterval = 12
+    ) async throws -> [String: URL] {
+        let cmClient = SteamCMAnonymousClient()
+        let boundedTimeout = min(max(timeoutInterval, 1), 30)
+        return try await withLookupTimeout(seconds: boundedTimeout) {
+            try await cmClient.requestWorkshopPreviewURLs(publishedFileIDs: publishedFileIDs)
+        }
+    }
+
     static func parsePreviewURLs(
         _ data: Data,
         expectedIDs: Set<String>

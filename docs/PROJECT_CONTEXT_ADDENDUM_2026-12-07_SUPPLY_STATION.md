@@ -386,3 +386,12 @@ The user has asked to pause the broader Steam QR/Cat Station/integrity-audit wor
 - On the iPad, verify several Supply Station items across one catalog page, including a partial Steam Web API response and a CM fallback case; inspect per-ID candidate count and successful image render.
 - Re-test a known STS2 mod with RequiredItems (preferably Minty / BaseLib chain) and confirm that a positive dependency list, a verified empty list, and an unavailable result remain distinctly represented. A timeout must never be labeled as “no prerequisites.”
 - Steam QR authentication, Cat Station metadata integration, and the Steam-vs-Supply-Station content-integrity audit remain preserved as pending work; do not merge PR #2 or alter `main`.
+
+### Follow-up after Run #551 — compile fix and immediate partial image rendering
+
+- Run #551 for commit `10a24f987e92eb49c6321b54eb7e680b4ff5e703` failed in the iOS app build, so its smoke tests did not run. The failure was in the Steam account settings UI: an `if let signedInSteamAccount` immutable local binding shadowed the `@State` property, and the sign-out action attempted to assign nil to that local constant.
+- The settings view now binds the displayed value as `currentAccount` and explicitly clears `self.signedInSteamAccount` after Keychain clearing succeeds.
+- Catalog preview enrichment now applies any Web API preview URLs to the matching rows immediately, before waiting for the CM fallback. Steam CM is queried only for still-missing IDs. Any CM results are then merged without replacing API results or changing Supply Station metadata.
+- Steam CM preview requests now use the same cancellation-aware total-deadline helper as RequiredItems requests, with a 12-second default ceiling, so display-only fallback cannot hang indefinitely across multiple CM hosts.
+- The detail sheet's Steam CM preview fallback also uses this bounded helper.
+- These changes still require a successful CI run and physical iPad acceptance; they do not yet prove that every item exposes a public Steam preview or that all image hosts are reachable from the user's network.

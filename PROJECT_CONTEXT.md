@@ -1874,3 +1874,15 @@ This addendum supersedes earlier statements above that described prerequisite ha
 - New unsigned IPA artifact: ID `16050529948`, name `WorkshopDownloader-unsigned-IPA`, size 1,276,968 bytes, uploaded artifact ZIP SHA-256 `43948c9b2c4ef0438b5bad896c71ada666122f551598e5e1130ec434869065c3`, expires `2026-12-14T10:30:35Z`. Download URL: <https://github.com/SX103057/111111111111111/actions/runs/47800459733/artifacts/16050529948>. Unsigned; it must be signed before iPad installation.
 - Latest application-code fix is CI-validated. The same large item `3829924471` has not yet been retried on the physical iPad. That device test is still required before calling the original issue closed.
 - When the user retries item `3829924471`, inspect the storage-preflight values (`largestFileBytes`, `totalOutputBytes`, `decodedChunkBytes`, `availableBytes`, `requiredWithReserveBytes`), then chunk progress, final file assembly and per-file SHA-1. If the preflight rejects the item, use the measured manifest and capacity values to decide the next change; do not blindly raise bounds.
+
+
+### 2026-12-07 — Detail sheet scroll-position reset reported; fix pending CI/device acceptance
+
+- User reported that after tapping “查看” to open a Workshop item detail, scrolling partway down unexpectedly jumps back to the top.
+- Reviewed `ContentView.swift`: both Steam and Supply Station detail sheets wrapped a single finite detail card in a `ScrollView`, while each card itself returned a root `LazyVStack`. The card also contains sections whose presence can update as task/progress/prerequisite state changes. The lazy stack was unnecessary for these finite detail screens and is a plausible source of scroll-layout invalidation during parent state refreshes; the exact runtime trigger has not been reproduced on a physical device.
+- Changed both detail-card roots from `LazyVStack` to ordinary `VStack`.
+- Added stable, item-qualified identities to the Steam and Supply Station detail ScrollViews. The identity changes only when the selected AppID/PublishedFileID changes, not when the same item’s task/progress state refreshes.
+- Code commit: `925c35f0fe01c779891ff2cb8bab1dbd3a12a535`.
+- Actions Run #477: <https://github.com/SX103057/111111111111111/actions/runs/47805058567>, currently in progress at the time of this note. Do not hand the build to the user or mark the scroll fix CI-validated until the run passes.
+- This is a layout-level mitigation, not physical confirmation. After CI passes, install the new IPA and test long Steam details and Supply Station details by scrolling through the middle repeatedly, including while any other download task updates. Confirm that the scroll position remains stable and that the “前置检查” sheet still opens normally.
+- PR #2 remains Draft/Open/Unmerged; main is unchanged.

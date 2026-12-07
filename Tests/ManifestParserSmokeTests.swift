@@ -938,7 +938,7 @@ enum ManifestParserSmokeTests {
     private static func testDownloadPrerequisiteResolver() throws {
         let fileManager = FileManager.default
         let root = fileManager.temporaryDirectory
-            .appendingPathComponent("WorkshopDownloader-Prerequisites-\\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("WorkshopDownloader-Prerequisites-\(UUID().uuidString)", isDirectory: true)
         let documents = root.appendingPathComponent("Documents", isDirectory: true)
         let installedDirectory = documents.appendingPathComponent("Downloads/InstalledPrerequisite", isDirectory: true)
         defer { try? fileManager.removeItem(at: root) }
@@ -993,11 +993,11 @@ enum ManifestParserSmokeTests {
             documentsDirectory: documents
         )
         precondition(
-            resolved.missingItems.map(\\.publishedFileID) == ["300", "400"],
+            resolved.missingItems.map(\.publishedFileID) == ["300", "400"],
             "only items without existing local files or active queued work should be missing"
         )
         precondition(
-            resolved.queuedItems.map(\\.publishedFileID) == ["200"],
+            resolved.queuedItems.map(\.publishedFileID) == ["200"],
             "an already queued prerequisite must not be queued twice"
         )
 
@@ -1019,7 +1019,7 @@ enum ManifestParserSmokeTests {
             documentsDirectory: documents
         )
         precondition(
-            staleHistory.missingItems.map(\\.publishedFileID) == ["100"],
+            staleHistory.missingItems.map(\.publishedFileID) == ["100"],
             "a stale history entry with missing files must not satisfy a prerequisite"
         )
     }

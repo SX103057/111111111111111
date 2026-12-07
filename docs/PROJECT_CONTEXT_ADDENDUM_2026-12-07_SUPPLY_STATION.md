@@ -184,3 +184,10 @@ CI Run #499 for the preceding RequiredItems retry adjustment succeeded: https://
 - The persistent user-visible blank symptom is not yet explained by this log alone. Next diagnostic change should correlate each image task with the item PublishedFileID and distinguish: (1) no candidates before fallback, (2) fallback candidate assigned, (3) request succeeded and UIImage decoded, and (4) view state/render lifecycle. Avoid increasing Steam retries: current logs show the image CDN succeeds, while Steam Community RequiredItems still independently times out with `-1001`.
 - CI Run #500 succeeded for diagnostic commit `7778f271d04ff3f397a068232ebab5deaf62da91`: https://github.com/SX103057/111111111111111/actions/runs/47822733657. This validates build/tests, not physical UI rendering.
 - Repository identity correction: the actual repository is `SX103057/111111111111111` (15 digits); the earlier 13-digit repository path returns 404. PR #2 remains Draft/Open/Unmerged; main remains untouched.
+
+### Item-correlated image-state diagnostics — 2026-12-07
+
+- Commit `4d81e9cd237f93fa2c2abd8b60edea81a2c7d465` updates `SupplyStationPreviewImage` diagnostics to include the exact PublishedFileID on candidate-start, no-candidate, request failure, successful decode, exhausted candidates, view appearance, and `@State image != nil` transitions.
+- This is deliberately diagnostic rather than a speculative rendering rewrite: the previous logs showed successful network transfer and UIImage decoding, but could not identify which item or whether SwiftUI's local image state became non-nil for the same item.
+- GitHub Actions Run #501 is running for this commit: https://github.com/SX103057/111111111111111/actions/runs/47824314065. Do not distribute this build until CI completes successfully.
+- After CI, the next physical iPad log should show whether the blank row's PublishedFileID reaches `imagePresent=true`. If the state becomes true while the view remains blank, investigate SwiftUI layout/rendering; if it remains false, inspect the matching candidate/request/decode path.

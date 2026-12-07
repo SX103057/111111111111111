@@ -2539,6 +2539,9 @@ struct ContentView: View {
             task.source == request.source
                 && task.appID == request.appID
                 && task.publishedFileID == request.publishedFileID
+                && (request.method != .steamPipe
+                    || (task.steamBranch == request.steamBranch
+                        && task.steamManifestID == request.steamManifestID))
                 && (task.status == .queued || task.status == .running)
         }
         if alreadyQueued {
@@ -2864,8 +2867,8 @@ private struct PreparedWorkshopDownload {
     let appID: String
     let publishedFileID: String
     let method: DownloadHistoryMethod
-    let steamBranch: String? = nil
-    let steamManifestID: UInt64? = nil
+    var steamBranch: String? = nil
+    var steamManifestID: UInt64? = nil
 
     var key: String {
         "\(appID):\(publishedFileID)"

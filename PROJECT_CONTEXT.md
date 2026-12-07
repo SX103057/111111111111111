@@ -1634,3 +1634,42 @@
 - Run #437 artifact ID 16031063155, 1,155,567 bytes, expires 2026-12-14T05:17:09Z. Unsigned; not installed on a physical iPad.
 - The feature branch subsequently received a documentation-only commit recording Run #435 and source-aware prerequisite validation; the application code in that docs commit is unchanged from the Run #437-tested code.
 - PR #2 remains Draft/Open and unmerged. Remaining acceptance is on a signed iPad: check one/multiple missing prerequisites, matching completed files, missing/stale files, already queued items, mismatched AppID/source IDs, unavailable RequiredItems metadata, Supply Station descriptor mismatch/rejection, and the order of prerequisite tasks before the parent. Verify the user's explicit choice is respected. Do not merge before device acceptance and review.
+
+## 2026-12-07 — Minty Spire 2 RequiredItems route fix, Steam search relevance, and Run #453
+
+- User acceptance uncovered three visible product gaps: the Minty Spire 2 download did not show BaseLib as a required prerequisite; Steam keyword searches were ranked by trend instead of Steam relevance; pagination did not reliably return to the result header. User also requested direct links to original Steam Workshop pages.
+- Root cause for Minty's missing BaseLib:
+  - The public item page for Minty Spire 2 (PublishedFileID 3737336234) has a div.requiredItemsContainer#RequiredItems.
+  - The BaseLib anchor is https://steamcommunity.com/workshop/filedetails/?id=3737335127, not /sharedfiles/filedetails/.
+  - Earlier parsing correctly found the RequiredItems container but rejected the BaseLib URL because the accepted path whitelist contained only sharedfiles/filedetails.
+  - Commit f8cbe534f484cc907d6863259fe4d8df98e9f344 accepts both sharedfiles/filedetails and workshop/filedetails.
+  - Commit 966eb2b3949c47908cee991cd00582f79a0ef51a adds an exact Minty-style fixture for the real requiredItemsContainer markup and the workshop/filedetails URL.
+- Run #453 (Actions ID 47771325053) on exact code commit 966eb2b3949c47908cee991cd00582f79a0ef51a completed success:
+  - Generic iOS Release build succeeded.
+  - 75 smoke tests passed, including the RequiredItems parser and recursive prerequisite graph tests.
+  - Local direct-download HTTP progress/cancellation integration passed.
+  - Steam content-directory, PICS, anonymous CM, STS2 authorization and Workshop browse probes passed at the workflow-step level.
+  - Supply Station catalog and descriptor probes passed.
+  - Unsigned IPA packaging and upload succeeded.
+  - Manual workflow_dispatch-only live UGC file transfer was skipped on this push; no new real CDN file transfer is claimed.
+- Crucial live Minty probe output from Run #453:
+  - LIVE STS2 Workshop query diagnostic: query=Minty Spire 2, sort=textsearch, items=30, hasNextPage=true, inspected=30, containsMintySpire2=true.
+  - LIVE STS2 Minty RequiredItems: parent=3737336234, state=parsed, count=1, ids=3737335127.
+  - LIVE STS2 Minty prerequisite verified: BaseLib PublishedFileID=3737335127.
+  - LIVE STS2 BaseLib RequiredItems: state=parsed, count=0.
+  - LIVE STS2 BaseLib has no declared RequiredItems.
+  This is the first CI run in this sequence whose logs confirm the exact BaseLib PublishedFileID and the dependency page's verified empty list. Earlier runs #447/#449 had overall success because the Minty check was non-blocking, but their inner Minty probes failed; do not refer to those probes as successful.
+- Steam browse UX changes already in the tested code:
+  - Steam web search uses browsesort=textsearch with a 7-day window for keyword relevance; when search text is empty and relevance remains selected, the request falls back to 7-day trend.
+  - Nine public web sorts are exposed: search relevance, top-rated, today's trend, 7-day trend, 30-day trend, one-year trend, unique subscribers total, newest, and recently updated.
+  - SteamWorks game-playtime sorts are not advertised as public web-browse sorts; those are a separate game-side query capability.
+  - Search, sort changes, previous/next page navigation scroll to the result header before issuing the new request.
+  - Search result rows and item detail views now link to the original Steam Workshop page.
+- Recursive prerequisite behavior:
+  - Dependencies are traversed recursively in post-order, so deeper prerequisites are queued before the items that depend on them, and the parent item is queued last.
+  - Duplicate and cyclic PublishedFileIDs are deduplicated; traversal is bounded to 8 levels and 100 distinct dependencies.
+  - A prerequisite page with unavailable/unrecognized metadata remains unresolved; it is not silently treated as an empty dependency list. The user can choose to proceed with known missing prerequisites, but the prompt states that this is not equivalent to Steam's full subscribe-to-all behavior when nested requirements are unverified.
+  - Local-availability matching remains exact by source + AppID + PublishedFileID and requires all recorded files to exist; queued/running matching is also source-aware. No automatic provider switching.
+- Run #453 IPA artifact ID 16039255580, 1,171,116 bytes, expires 2026-12-14T07:25:56Z. It is unsigned and has not been installed on a physical iPad; no SHA-256 was provided by the artifact metadata endpoint.
+- Still required: signed iPad acceptance of the exact Minty flow. Verify the download action shows BaseLib, displays its ID, checks local state, queues BaseLib before Minty when missing, does not prompt when BaseLib files are already present, and preserves the selected download source. Also test one multi-level dependency chain, one unknown nested dependency, cycle/duplicate protection, search relevance against the same term in Steam, all nine web sorts, pagination scroll-to-top, and opening the original Steam page. CI does not replace device acceptance.
+- PR #2 remains Draft/Open and unmerged. Do not merge until signed iPad acceptance and review are complete.

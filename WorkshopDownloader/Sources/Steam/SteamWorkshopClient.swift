@@ -733,7 +733,7 @@ enum SteamWorkshopBrowseParser {
     }
 
     private static func containsRequiredItemsContainer(_ html: String) -> Bool {
-        let pattern = #"(?is)<div\\b(?=[^>]*(?:\\bid\\s*=\\s*["']RequiredItems["']|\\bclass\\s*=\\s*["'][^"']*\\bRequiredItems\\b[^"']*["']))[^>]*>"#
+        let pattern = #"(?is)<div\b(?=[^>]*(?:\bid\s*=\s*["']RequiredItems["']|\bclass\s*=\s*["'][^"']*\bRequiredItems\b[^"']*["']))[^>]*>"#
         return firstMatch(pattern, in: html) != nil
     }
 

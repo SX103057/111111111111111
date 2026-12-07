@@ -506,6 +506,15 @@ struct SteamProtobufMessage {
         return values
     }
 
+    static func firstFixed32(_ number: Int, in fields: [SteamProtobufField]) -> UInt32? {
+        for field in fields where field.number == number {
+            if case .fixed32(let value) = field.value {
+                return value
+            }
+        }
+        return nil
+    }
+
     static func firstFixed64(_ number: Int, in fields: [SteamProtobufField]) -> UInt64? {
         for field in fields where field.number == number {
             if case .fixed64(let value) = field.value {
@@ -787,6 +796,109 @@ enum SteamPICSPayloadParser {
     }
 }
 
+struct SteamCMQRCodeAuthChallenge: Equatable, Sendable {
+    let clientID: UInt64
+    let requestID: Data
+    let challengeURL: URL
+    let pollingInterval: TimeInterval
+}
+
+struct SteamCMQRCodeAuthTokens: Equatable, Sendable {
+    let accountName: String
+    let refreshToken: String
+}
+
+struct SteamCMQRCodeAuthUpdate: Equatable, Sendable {
+    let challenge: SteamCMQRCodeAuthChallenge
+    let tokens: SteamCMQRCodeAuthTokens?
+}
+
+enum SteamCMQRCodeAuthParser {
+    static func parseBeginResponse(_ data: Data) throws -> SteamCMQRCodeAuthChallenge {
+        let fields = try SteamProtobufMessage.decode(data)
+        guard let clientID = SteamProtobufMessage.firstVarint(1, in: fields),
+              clientID > 0,
+              let rawURL = SteamProtobufMessage.firstString(2, in: fields),
+              let requestID = SteamProtobufMessage.firstBytes(3, in: fields),
+              !requestID.isEmpty,
+              let intervalBits = SteamProtobufMessage.firstFixed32(4, in: fields) else {
+            throw SteamCMProtocolError.malformedProtobuf
+        }
+        let interval = Double(Float(bitPattern: intervalBits))
+        guard interval.isFinite, interval > 0,
+              let challengeURL = validatedChallengeURL(rawURL) else {
+            throw SteamCMProtocolError.malformedProtobuf
+        }
+        return SteamCMQRCodeAuthChallenge(
+            clientID: clientID,
+            requestID: requestID,
+            challengeURL: challengeURL,
+            pollingInterval: min(max(interval, 1), 15)
+        )
+    }
+
+    static func parsePollResponse(
+        _ data: Data,
+        previous: SteamCMQRCodeAuthChallenge
+    ) throws -> SteamCMQRCodeAuthUpdate {
+        let fields = try SteamProtobufMessage.decode(data)
+        let nextClientID = SteamProtobufMessage.firstVarint(1, in: fields)
+            .flatMap { $0 > 0 ? $0 : nil } ?? previous.clientID
+        let nextURL: URL
+        if let rawURL = SteamProtobufMessage.firstString(2, in: fields),
+           !rawURL.isEmpty {
+            guard let validated = validatedChallengeURL(rawURL) else {
+                throw SteamCMProtocolError.malformedProtobuf
+            }
+            nextURL = validated
+        } else {
+            nextURL = previous.challengeURL
+        }
+
+        let challenge = SteamCMQRCodeAuthChallenge(
+            clientID: nextClientID,
+            requestID: previous.requestID,
+            challengeURL: nextURL,
+            pollingInterval: previous.pollingInterval
+        )
+
+        let refreshToken = SteamProtobufMessage.firstString(3, in: fields)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !refreshToken.isEmpty else {
+            return SteamCMQRCodeAuthUpdate(challenge: challenge, tokens: nil)
+        }
+        let accountName = SteamProtobufMessage.firstString(6, in: fields)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !accountName.isEmpty else {
+            throw SteamCMProtocolError.malformedProtobuf
+        }
+        return SteamCMQRCodeAuthUpdate(
+            challenge: challenge,
+            tokens: SteamCMQRCodeAuthTokens(
+                accountName: accountName,
+                refreshToken: refreshToken
+            )
+        )
+    }
+
+    private static func validatedChallengeURL(_ value: String) -> URL? {
+        guard let components = URLComponents(string: value),
+              components.scheme?.lowercased() == "https",
+              let host = components.host?.lowercased(),
+              components.user == nil,
+              components.password == nil,
+              host == "s.team"
+                || host == "steamcommunity.com"
+                || host.hasSuffix(".steamcommunity.com")
+                || host == "steampowered.com"
+                || host.hasSuffix(".steampowered.com"),
+              let url = components.url else {
+            return nil
+        }
+        return url
+    }
+}
+
 struct SteamCMMessageHeader {
     var steamID: UInt64?
     var clientSessionID: UInt32?
@@ -993,6 +1105,7 @@ enum SteamCMMessageBuilder {
     static let messageClientLoggedOff = 757
     static let messageServiceMethodResponse = 147
     static let messageServiceMethodCallFromClient = 151
+    static let messageServiceMethodCallFromClientNonAuthed = 9804
     static let messageClientHello = 9805
     static let messageClientLogon = 5514
     static let protocolVersion: UInt64 = 65581
@@ -1100,6 +1213,43 @@ enum SteamCMMessageBuilder {
             + SteamProtobufMessage.fieldVarint(3, 0)
             + SteamProtobufMessage.fieldVarint(4, UInt64(min(max(count, 1), 100)))
             + SteamProtobufMessage.fieldInt32(5, language)
+    }
+
+    static func qrBeginAuthRequestBody(
+        deviceFriendlyName: String = "WorkshopDownloader iOS"
+    ) -> Data {
+        let platformType: UInt64 = 1 // EAuthTokenPlatformType.SteamClient
+        let deviceDetails = SteamProtobufMessage.fieldString(1, deviceFriendlyName)
+            + SteamProtobufMessage.fieldVarint(2, platformType)
+            + SteamProtobufMessage.fieldInt32(3, iosUnknownOSType)
+        return SteamProtobufMessage.fieldString(1, deviceFriendlyName)
+            + SteamProtobufMessage.fieldVarint(2, platformType)
+            + SteamProtobufMessage.fieldBytes(3, deviceDetails)
+            + SteamProtobufMessage.fieldString(4, "Client")
+    }
+
+    static func qrPollAuthRequestBody(
+        clientID: UInt64,
+        requestID: Data
+    ) -> Data {
+        SteamProtobufMessage.fieldVarint(1, clientID)
+            + SteamProtobufMessage.fieldBytes(2, requestID)
+    }
+
+    static func nonAuthenticatedServiceMethodPacket(
+        methodName: String,
+        jobID: UInt64,
+        body: Data
+    ) throws -> Data {
+        let header = SteamCMMessageHeader(
+            jobIDSource: jobID,
+            targetJobName: methodName
+        )
+        return try SteamCMPacketCodec.encode(
+            messageID: messageServiceMethodCallFromClientNonAuthed,
+            header: header,
+            body: body
+        )
     }
 
     static func clientRequestPacket(

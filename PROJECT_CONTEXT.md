@@ -1782,3 +1782,11 @@ This addendum supersedes earlier statements above that described prerequisite ha
 - Integrated restore on application-state load and atomic save when a workflow is recorded or dismissed. The UI plan ID is restored so the same grouped workflow card can be reconstructed after relaunch.
 - Store limits: at most 10 plans, 100 prerequisites per plan, 256 KiB serialized size, numeric validated AppID/PublishedFileIDs, unique prerequisite IDs, and bounded safe text.
 - This is an initial implementation pending CI. Do not treat it as validated until build and smoke tests pass. Follow-up review must verify behavior when task/history entries are deleted and add explicit store migration/corruption tests.
+
+
+### 2026-12-07 follow-up: persistence hardening and tests
+
+- Run #462 passed the generic iOS build, smoke suite, direct-download progress/cancellation checks, live public metadata probes, and unsigned IPA packaging/upload. The manual Supply Station UGC file-transfer probe was skipped; STS2 anonymous Manifest authorization probe completed but is not evidence of access being granted.
+- Follow-up hardening: prerequisite workflow restoration now runs independently of task-ledger recovery. A damaged task ledger therefore does not suppress otherwise valid workflow snapshots.
+- Added smoke coverage for empty store, save/reload identity, the 10-plan bound, rejection of imported-file parents, preservation of existing data after rejected writes, malformed JSON, and oversized persistence files.
+- These follow-up changes are pending CI and have not yet been device-accepted.

@@ -115,6 +115,7 @@ struct SteamCMPublishedFileDetails: Equatable {
     let publishedFileID: UInt64
     let result: UInt64
     let title: String?
+    let previewURLs: [URL]
     let declaredChildCount: UInt64?
     let childPublishedFileIDs: [UInt64]
 }
@@ -133,6 +134,26 @@ enum SteamCMPublishedFileDetailsParser {
                 throw SteamCMProtocolError.malformedProtobuf
             }
 
+            var previewURLs: [URL] = []
+            for fieldNumber in [11, 45] {
+                if let rawURL = SteamProtobufMessage.firstString(fieldNumber, in: detailFields),
+                   let url = validatedPreviewURL(rawURL) {
+                    previewURLs.append(url)
+                }
+            }
+            for previewField in detailFields where previewField.number == 51 {
+                guard case .bytes(let previewData) = previewField.value else {
+                    throw SteamCMProtocolError.malformedProtobuf
+                }
+                let previewFields = try SteamProtobufMessage.decode(previewData)
+                if let rawURL = SteamProtobufMessage.firstString(3, in: previewFields),
+                   let url = validatedPreviewURL(rawURL) {
+                    previewURLs.append(url)
+                }
+            }
+            var seenPreviewURLs = Set<URL>()
+            previewURLs = previewURLs.filter { seenPreviewURLs.insert($0).inserted }
+
             var childIDs: [UInt64] = []
             for childField in detailFields where childField.number == 53 {
                 guard case .bytes(let childData) = childField.value else {
@@ -150,12 +171,24 @@ enum SteamCMPublishedFileDetailsParser {
                     publishedFileID: publishedFileID,
                     result: SteamProtobufMessage.firstVarint(1, in: detailFields) ?? 0,
                     title: SteamProtobufMessage.firstString(16, in: detailFields),
+                    previewURLs: previewURLs,
                     declaredChildCount: SteamProtobufMessage.firstVarint(49, in: detailFields),
                     childPublishedFileIDs: childIDs
                 )
             )
         }
         return result
+    }
+
+    private static func validatedPreviewURL(_ value: String) -> URL? {
+        guard let components = URLComponents(string: value),
+              components.scheme?.lowercased() == "https",
+              let host = components.host, !host.isEmpty,
+              components.user == nil, components.password == nil,
+              let url = components.url else {
+            return nil
+        }
+        return url
     }
 }
 
@@ -790,7 +823,8 @@ enum SteamCMMessageBuilder {
 
     static func publishedFileDetailsRequestBody(
         publishedFileIDs: [UInt64],
-        includeChildren: Bool
+        includeChildren: Bool,
+        includeAdditionalPreviews: Bool = false
     ) -> Data {
         var body = Data()
         for publishedFileID in publishedFileIDs where publishedFileID > 0 {

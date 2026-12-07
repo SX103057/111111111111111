@@ -93,7 +93,7 @@ struct ContentView: View {
                     .navigationTitle("工坊下载")
                     .sheet(item: $itemDetails) { item in
                         NavigationStack {
-                            prerequisiteConfirmationDialog(
+                            prerequisiteReviewSheet(
                                 for: ScrollView { itemCard(item).padding() }
                             )
                                 .navigationTitle("Steam 工坊条目")
@@ -112,7 +112,7 @@ struct ContentView: View {
                     }
                     .sheet(item: $supplyStationDetails) { item in
                         NavigationStack {
-                            prerequisiteConfirmationDialog(
+                            prerequisiteReviewSheet(
                                 for: ScrollView { supplyStationItemCard(item).padding() }
                             )
                                 .navigationTitle("补给站条目")
@@ -158,35 +158,25 @@ struct ContentView: View {
         }
     }
 
-    private func prerequisiteConfirmationDialog<Content: View>(for content: Content) -> some View {
-        content.confirmationDialog(
-            Text(prerequisitePrompt?.title ?? "前置 Mod 检查"),
-            isPresented: Binding(
-                get: { prerequisitePrompt != nil },
-                set: { isPresented in
-                    if !isPresented { prerequisitePrompt = nil }
-                }
-            ),
-            titleVisibility: .visible
-        ) {
-            if let prompt = prerequisitePrompt {
-                if !prompt.missingItems.isEmpty {
-                    Button(prompt.unresolvedItems.isEmpty
-                        ? "下载全部缺失前置并排队当前 Mod"
-                        : "下载已知缺失前置并继续（另有依赖未核实）") {
+    private func prerequisiteReviewSheet<Content: View>(for content: Content) -> some View {
+        content.sheet(item: $prerequisitePrompt) { prompt in
+            NavigationStack {
+                WorkshopPrerequisiteReviewSheet(
+                    prompt: prompt,
+                    onQueueMissing: {
                         queueMissingPrerequisitesAndCurrent(prompt)
+                    },
+                    onCurrentOnly: {
+                        prerequisitePrompt = nil
+                        enqueuePreparedDownload(prompt.parent)
+                    },
+                    onCancel: {
+                        prerequisitePrompt = nil
                     }
-                }
-                Button("只下载当前 Mod") {
-                    prerequisitePrompt = nil
-                    enqueuePreparedDownload(prompt.parent)
-                }
-                Button("取消", role: .cancel) {
-                    prerequisitePrompt = nil
-                }
+                )
             }
-        } message: {
-            Text(prerequisitePrompt?.message ?? "")
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
         }
     }
 
@@ -389,17 +379,15 @@ struct ContentView: View {
                                 Spacer(minLength: 4)
                                 Button("查看") {
                                     Task {
-                                        appID = item.appID
-                                        publishedFileID = item.publishedFileID
-                                        await lookupItem(preferredSummary: item.description)
+                                        await lookupItem(
+                                            appID: item.appID,
+                                            publishedFileID: item.publishedFileID,
+                                            preferredSummary: item.description
+                                        )
                                     }
                                 }
                                 .buttonStyle(.bordered)
                                 .disabled(isBrowsing || isLookingUp)
-                                if let originalURL = steamWorkshopURL(item.publishedFileID) {
-                                    Link("Steam 原始页面", destination: originalURL)
-                                        .font(.caption)
-                                }
                             }
                             .padding(.vertical, 4)
                         }
@@ -629,6 +617,14 @@ struct ContentView: View {
             Text("AppID \(appIDString ?? "未知") · ID \(item.publishedFileID)")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+
+            if let stationAppID = item.appID, stationAppID > 0,
+               let originalURL = steamWorkshopURL(item.publishedFileID) {
+                Link(destination: originalURL) {
+                    Label("查看 Steam 原始页面", systemImage: "safari")
+                        .font(.footnote)
+                }
+            }
 
             if let creatorSteamID = item.creatorSteamID, !creatorSteamID.isEmpty {
                 Text("作者 SteamID：\(creatorSteamID)")
@@ -1892,13 +1888,41 @@ struct ContentView: View {
 
     @MainActor
     private func lookupItem(preferredSummary: String? = nil) async {
-        // Ignore secondary entry points (such as a result-row tap) while a lookup is active.
-        guard !isLookingUp else { return }
         guard let normalizedID = normalizedPublishedFileID else {
             statusMessage = "请输入有效的 Steam 工坊条目 ID 或 steamcommunity.com 工坊链接。"
             return
         }
+        let requestedAppID = appID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let numericAppID = UInt32(requestedAppID), numericAppID > 0 else {
+            statusMessage = "请输入有效的游戏 AppID。"
+            return
+        }
+
+        // Normalize only the manual input field. Opening a result row uses the
+        // explicit-identity overload below and never rewrites either search field.
         publishedFileID = normalizedID
+        await lookupItem(
+            appID: String(numericAppID),
+            publishedFileID: normalizedID,
+            preferredSummary: preferredSummary
+        )
+    }
+
+    @MainActor
+    private func lookupItem(
+        appID requestedAppID: String,
+        publishedFileID requestedPublishedFileID: String,
+        preferredSummary: String? = nil
+    ) async {
+        guard !isLookingUp else { return }
+        let trimmedAppID = requestedAppID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let numericAppID = UInt32(trimmedAppID), numericAppID > 0,
+              let normalizedID = SteamWorkshopItemInput.publishedFileID(from: requestedPublishedFileID) else {
+            statusMessage = "Steam 工坊条目标识无效，未打开详情。"
+            return
+        }
+
+        let lookupAppID = String(numericAppID)
         isLookingUp = true
         itemDetails = nil
         downloadedURL = nil
@@ -1906,20 +1930,20 @@ struct ContentView: View {
         statusMessage = nil
         defer { isLookingUp = false }
 
-        SteamDiagnosticLog.shared.append("Lookup: started for AppID=\(appID), PublishedFileID=\(publishedFileID).")
+        SteamDiagnosticLog.shared.append("Lookup: started for AppID=\(lookupAppID), PublishedFileID=\(normalizedID).")
         do {
             itemDetails = try await steamClient.fetchDetails(
-                appID: appID,
-                publishedFileID: publishedFileID,
+                appID: lookupAppID,
+                publishedFileID: normalizedID,
                 preferredSummary: preferredSummary
             )
-            SteamDiagnosticLog.shared.append("Lookup: Steam returned item details successfully.")
+            SteamDiagnosticLog.shared.append("Steam detail lookup succeeded.")
             if let details = itemDetails {
-                let requestedAppID = UInt32(details.appID)
+                let requestedAppIDValue = UInt32(details.appID)
                 let consumerAppID = details.consumerAppID
                 let manifestID = details.manifestID
                 SteamDiagnosticLog.shared.append(
-                    "Workshop UGC mapping: requestedAppID=\(details.appID), consumerAppID=\(consumerAppID.map(String.init) ?? "missing"), appIDMatchesConsumer=\(requestedAppID != nil && requestedAppID == consumerAppID), hcontentFilePresent=\(details.hcontentFile != nil), manifestIDValid=\(manifestID != nil), directFileURLAvailable=\(details.fileURL != nil)."
+                    "Workshop UGC mapping: requestedAppID=\(details.appID), consumerAppID=\(consumerAppID.map(String.init) ?? "missing"), appIDMatchesConsumer=\(requestedAppIDValue != nil && requestedAppIDValue == consumerAppID), hcontentFilePresent=\(details.hcontentFile != nil), manifestIDValid=\(manifestID != nil), directFileURLAvailable=\(details.fileURL != nil)."
                 )
             }
             if !isDownloading {
@@ -2354,6 +2378,196 @@ private enum WorkshopPrerequisitePreparationError: LocalizedError {
             return "当前下载来源不支持为前置 Mod 创建任务。"
         case .queueWriteFailed:
             return "下载队列保存失败，未继续加入当前 Mod。"
+        }
+    }
+}
+
+private struct WorkshopPrerequisiteReviewSheet: View {
+    let prompt: WorkshopPrerequisitePrompt
+    let onQueueMissing: () -> Void
+    let onCurrentOnly: () -> Void
+    let onCancel: () -> Void
+
+    private var locallyAvailableItems: [SteamWorkshopRequiredItem] {
+        let unavailableIDs = Set(
+            prompt.missingItems.map(\.publishedFileID)
+                + prompt.queuedItems.map(\.publishedFileID)
+        )
+        return prompt.requiredItems.filter { !unavailableIDs.contains($0.publishedFileID) }
+    }
+
+    private var primaryActionTitle: String {
+        prompt.unresolvedItems.isEmpty
+            ? "下载缺失前置并继续"
+            : "下载已确认缺失前置并继续"
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label(
+                            prompt.unavailableReason == nil ? "前置检查结果" : "前置信息未完全核实",
+                            systemImage: prompt.unavailableReason == nil
+                                ? "checkmark.shield"
+                                : "exclamationmark.triangle"
+                        )
+                        .font(.headline)
+                        .foregroundStyle(prompt.unavailableReason == nil ? Color.primary : Color.orange)
+
+                        Text(prompt.parent.title)
+                            .font(.title3.weight(.semibold))
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        Text("AppID \(prompt.parent.appID) · ID \(prompt.parent.publishedFileID)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        HStack {
+                            Text("下载来源")
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text(prompt.parent.source.displayName)
+                                .fontWeight(.medium)
+                        }
+                        .font(.footnote)
+                    }
+
+                    if !prompt.missingItems.isEmpty {
+                        prerequisiteItemsSection(
+                            title: "需要下载",
+                            subtitle: "这些前置目前没有完整的本地文件，也不在当前来源的等待队列中",
+                            symbol: "arrow.down.circle",
+                            tint: .orange,
+                            items: prompt.missingItems
+                        )
+                    }
+
+                    if !locallyAvailableItems.isEmpty {
+                        prerequisiteItemsSection(
+                            title: "本地已有完整文件",
+                            subtitle: "已核对当前下载来源的完成记录及文件是否仍存在",
+                            symbol: "checkmark.circle",
+                            tint: .green,
+                            items: locallyAvailableItems
+                        )
+                    }
+
+                    if !prompt.queuedItems.isEmpty {
+                        prerequisiteItemsSection(
+                            title: "已在下载队列",
+                            subtitle: "这些前置已有当前来源的等待或运行任务，不会重复添加",
+                            symbol: "clock",
+                            tint: .blue,
+                            items: prompt.queuedItems
+                        )
+                    }
+
+                    if !prompt.unresolvedItems.isEmpty {
+                        prerequisiteItemsSection(
+                            title: "依赖信息未核实",
+                            subtitle: "这些项目的下一层依赖清单没有成功读取；不会猜测或自动补全",
+                            symbol: "questionmark.circle",
+                            tint: .orange,
+                            items: prompt.unresolvedItems
+                        )
+                    }
+
+                    if let unavailableReason = prompt.unavailableReason {
+                        Label {
+                            Text(unavailableReason)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } icon: {
+                            Image(systemName: "info.circle.fill")
+                        }
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.orange.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
+                    }
+
+                    Text("本检查只核对当前下载来源中的本地文件和任务队列，不会替你在 Steam 订阅 Mod。选择继续时，会先加入已确认缺失的前置，再加入当前 Mod。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(16)
+            }
+
+            Divider()
+
+            VStack(spacing: 10) {
+                if !prompt.missingItems.isEmpty {
+                    Button(action: onQueueMissing) {
+                        Text(primaryActionTitle)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+
+                Button("只下载当前 Mod", action: onCurrentOnly)
+                    .frame(maxWidth: .infinity)
+                    .buttonStyle(.bordered)
+
+                Button("取消", action: onCancel)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(16)
+            .background(.bar)
+        }
+        .navigationTitle("前置检查")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("关闭", action: onCancel)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func prerequisiteItemsSection(
+        title: String,
+        subtitle: String,
+        symbol: String,
+        tint: Color,
+        items: [SteamWorkshopRequiredItem]
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Label(title, systemImage: symbol)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(tint)
+                Spacer()
+                Text("\(items.count)")
+                    .font(.caption.monospacedDigit().weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(items) { item in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(item.title)
+                            .font(.subheadline)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("PublishedFileID \(item.publishedFileID)")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+
+            Text(subtitle)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

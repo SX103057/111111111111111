@@ -137,7 +137,7 @@ enum SteamDepotStorageBudget {
     static func requiredBytes(
         decodedChunkBytes: UInt64,
         totalOutputBytes: UInt64,
-        safetyReserveBytes: UInt64 = safetyReserveBytes
+        safetyReserveBytes: UInt64 = 512 * 1024 * 1024
     ) throws -> UInt64 {
         let (dataBytes, dataOverflow) = decodedChunkBytes.addingReportingOverflow(totalOutputBytes)
         let (required, reserveOverflow) = dataBytes.addingReportingOverflow(safetyReserveBytes)
@@ -1007,7 +1007,7 @@ extension SteamContentDirectoryClient {
 
         let availableBytes: UInt64
         do {
-            availableBytes = try SteamDepotStorageBudget.availableCapacity(at: outputDirectory)
+            availableBytes = try SteamDepotStorageBudget.availableCapacity(at: outputDirectory.deletingLastPathComponent())
         } catch {
             throw SteamContentDirectoryError.storageCapacityUnavailable
         }

@@ -803,6 +803,13 @@ enum SteamPICSPayloadParser {
 struct SteamCMAccountSession: Codable, Equatable, Sendable {
     let accountName: String
     let refreshToken: String
+    let steamID64: UInt64?
+
+    init(accountName: String, refreshToken: String, steamID64: UInt64? = nil) {
+        self.accountName = accountName
+        self.refreshToken = refreshToken
+        self.steamID64 = steamID64
+    }
 }
 
 struct SteamCMQRCodeAuthChallenge: Equatable, Sendable {
@@ -1206,7 +1213,8 @@ enum SteamCMMessageBuilder {
 
         // SteamKit constructs a zero-account Individual SteamID for the initial
         // token-based logon; Steam returns the actual SteamID in LogOnResponse.
-        let initialSteamID: UInt64 = (UInt64(1) << 56) | (UInt64(1) << 52) | (UInt64(1) << 32)
+        let initialSteamID = account.steamID64
+            ?? ((UInt64(1) << 56) | (UInt64(1) << 52) | (UInt64(1) << 32))
         return try SteamCMPacketCodec.encode(
             messageID: messageClientLogon,
             header: SteamCMMessageHeader(steamID: initialSteamID, clientSessionID: 0),

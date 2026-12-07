@@ -144,6 +144,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testSteamAppInfoWorkshopDepotParser") { try testSteamAppInfoWorkshopDepotParser() }
         try runSmokeTest("testSteamPICSRequestAndResponseParsing") { try testSteamPICSRequestAndResponseParsing() }
         try runSmokeTest("testSteamCMPublishedFileVersionProtocol") { try testSteamCMPublishedFileVersionProtocol() }
+        try runSmokeTest("testSteamQRCodeAuthenticationProtocol") { try testSteamQRCodeAuthenticationProtocol() }
         try runSmokeTest("testUnsafePathsAreRejected") { try testUnsafePathsAreRejected() }
         try runSmokeTest("testTruncatedManifestIsRejected") { try testTruncatedManifestIsRejected() }
         try runSmokeTest("testCDNManifestCandidateURLs") { try testCDNManifestCandidateURLs() }
@@ -189,7 +190,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testManifestZIPRejectsCorruptCRC") { try testManifestZIPRejectsCorruptCRC() }
         try runSmokeTest("testManifestZIPRejectsMultipleEntries") { try testManifestZIPRejectsMultipleEntries() }
 
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Steam browse relevance/sort, recursive Workshop prerequisites, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, in-flight cancellation, diagnostic redaction and ZIP: 77 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Steam browse relevance/sort, recursive Workshop prerequisites, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, in-flight cancellation, diagnostic redaction and ZIP: 78 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -2511,6 +2512,92 @@ enum ManifestParserSmokeTests {
         precondition(currentDefaultFallback.candidates.count == 1)
         precondition(currentDefaultFallback.candidates[0].branch == "public")
         precondition(currentDefaultFallback.candidates[0].source == .currentDefault)
+    }
+
+    private static func testSteamQRCodeAuthenticationProtocol() throws {
+        let beginBody = SteamCMMessageBuilder.qrBeginAuthRequestBody()
+        let beginFields = try SteamProtobufMessage.decode(beginBody)
+        precondition(SteamProtobufMessage.firstString(1, in: beginFields) == "WorkshopDownloader iOS")
+        precondition(SteamProtobufMessage.firstVarint(2, in: beginFields) == 1)
+        precondition(SteamProtobufMessage.firstString(4, in: beginFields) == "Client")
+        guard let deviceDetailsData = SteamProtobufMessage.firstBytes(3, in: beginFields) else {
+            preconditionFailure("QR auth request omitted device details")
+        }
+        let deviceFields = try SteamProtobufMessage.decode(deviceDetailsData)
+        precondition(SteamProtobufMessage.firstVarint(2, in: deviceFields) == 1)
+        precondition(
+            SteamProtobufMessage.firstVarint(3, in: deviceFields)
+                == UInt64(UInt32(bitPattern: SteamCMMessageBuilder.iosUnknownOSType))
+        )
+
+        let challengeURL = "https://s.team/q/test-challenge"
+        let beginResponse = SteamProtobufMessage.fieldVarint(1, 1234)
+            + SteamProtobufMessage.fieldString(2, challengeURL)
+            + SteamProtobufMessage.fieldBytes(3, Data([1, 2, 3, 4]))
+            + SteamProtobufMessage.fieldFixed32(4, Float(3.5).bitPattern)
+        let challenge = try SteamCMQRCodeAuthParser.parseBeginResponse(beginResponse)
+        precondition(challenge.clientID == 1234)
+        precondition(challenge.challengeURL.absoluteString == challengeURL)
+        precondition(challenge.requestID == Data([1, 2, 3, 4]))
+        precondition(challenge.pollingInterval == 3.5)
+
+        let pollBody = SteamCMMessageBuilder.qrPollAuthRequestBody(
+            clientID: challenge.clientID,
+            requestID: challenge.requestID
+        )
+        let pollFields = try SteamProtobufMessage.decode(pollBody)
+        precondition(SteamProtobufMessage.firstVarint(1, in: pollFields) == 1234)
+        precondition(SteamProtobufMessage.firstBytes(2, in: pollFields) == Data([1, 2, 3, 4]))
+
+        let updatedURL = "https://s.team/q/refreshed-challenge"
+        let pollResponse = SteamProtobufMessage.fieldVarint(1, 5678)
+            + SteamProtobufMessage.fieldString(2, updatedURL)
+            + SteamProtobufMessage.fieldString(3, "test-refresh-token")
+            + SteamProtobufMessage.fieldString(6, "test-account")
+        let update = try SteamCMQRCodeAuthParser.parsePollResponse(pollResponse, previous: challenge)
+        precondition(update.challenge.clientID == 5678)
+        precondition(update.challenge.challengeURL.absoluteString == updatedURL)
+        precondition(update.tokens?.accountName == "test-account")
+        precondition(update.tokens?.refreshToken == "test-refresh-token")
+
+        let pendingResponse = SteamProtobufMessage.fieldVarint(1, 9012)
+            + SteamProtobufMessage.fieldString(2, updatedURL)
+        let pending = try SteamCMQRCodeAuthParser.parsePollResponse(pendingResponse, previous: challenge)
+        precondition(pending.challenge.clientID == 9012)
+        precondition(pending.tokens == nil)
+
+        let nonSteamURL = SteamProtobufMessage.fieldVarint(1, 2)
+            + SteamProtobufMessage.fieldString(2, "https://example.com/q/not-steam")
+            + SteamProtobufMessage.fieldBytes(3, Data([1]))
+            + SteamProtobufMessage.fieldFixed32(4, Float(3).bitPattern)
+        do {
+            _ = try SteamCMQRCodeAuthParser.parseBeginResponse(nonSteamURL)
+            preconditionFailure("QR auth accepted a non-Steam challenge URL")
+        } catch SteamCMProtocolError.malformedProtobuf {
+        }
+
+        let nonAuthedPacket = try SteamCMMessageBuilder.nonAuthenticatedServiceMethodPacket(
+            methodName: "Authentication.BeginAuthSessionViaQR#1",
+            jobID: 7,
+            body: beginBody
+        )
+        let decodedNonAuthed = try SteamCMPacketCodec.decode(nonAuthedPacket)
+        precondition(decodedNonAuthed.messageID == SteamCMMessageBuilder.messageServiceMethodCallFromClientNonAuthed)
+        precondition(decodedNonAuthed.header.steamID == nil)
+        precondition(decodedNonAuthed.header.clientSessionID == nil)
+        precondition(decodedNonAuthed.header.jobIDSource == 7)
+        precondition(decodedNonAuthed.header.targetJobName == "Authentication.BeginAuthSessionViaQR#1")
+
+        let accountSession = SteamCMAccountSession(
+            accountName: "test-account",
+            refreshToken: "test-refresh-token"
+        )
+        let logonPacket = try SteamCMMessageBuilder.authenticatedLogonPacket(account: accountSession)
+        let decodedLogon = try SteamCMPacketCodec.decode(logonPacket)
+        precondition(decodedLogon.messageID == SteamCMMessageBuilder.messageClientLogon)
+        let logonFields = try SteamProtobufMessage.decode(decodedLogon.body)
+        precondition(SteamProtobufMessage.firstString(50, in: logonFields) == "test-account")
+        precondition(SteamProtobufMessage.firstString(108, in: logonFields) == "test-refresh-token")
     }
 
     private static func testSteamPICSRequestAndResponseParsing() throws {

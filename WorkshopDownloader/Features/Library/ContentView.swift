@@ -1999,6 +1999,7 @@ struct ContentView: View {
                 missingItems: [],
                 queuedItems: [],
                 unresolvedItems: [],
+                localAvailabilityVerified: false,
                 unavailableReason: "Steam 页面没有返回可验证的 RequiredItems 区块。无法据此断定该 Mod 没有前置项目。"
             )
             SteamDiagnosticLog.shared.append(
@@ -2023,6 +2024,7 @@ struct ContentView: View {
                 missingItems: [],
                 queuedItems: [],
                 unresolvedItems: [],
+                localAvailabilityVerified: false,
                 unavailableReason: "无法访问本地下载目录，因此不能核实哪些前置 Mod 已经下载。"
             )
             return
@@ -2063,6 +2065,7 @@ struct ContentView: View {
                 missingItems: resolution.missingItems,
                 queuedItems: resolution.queuedItems,
                 unresolvedItems: graph.unresolvedItems,
+                localAvailabilityVerified: true,
                 unavailableReason: graph.unresolvedItems.isEmpty
                     ? nil
                     : "部分前置项目的下一层依赖清单不可验证。选择继续只会下载已知前置，不能保证与 Steam 的完整“全部订阅”完全一致。"
@@ -2074,6 +2077,7 @@ struct ContentView: View {
                 missingItems: [],
                 queuedItems: [],
                 unresolvedItems: [],
+                localAvailabilityVerified: false,
                 unavailableReason: "前置依赖展开未完成：\(error.localizedDescription)"
             )
         }
@@ -2169,6 +2173,7 @@ struct ContentView: View {
                     missingItems: prompt.missingItems,
                     queuedItems: prompt.queuedItems,
                     unresolvedItems: prompt.unresolvedItems,
+                    localAvailabilityVerified: prompt.localAvailabilityVerified,
                     unavailableReason: reason
                 )
                 statusMessage = "前置 Mod 下载任务准备失败；当前 Mod 尚未加入队列。"
@@ -2327,6 +2332,7 @@ private struct WorkshopPrerequisitePrompt: Identifiable {
     let missingItems: [SteamWorkshopRequiredItem]
     let queuedItems: [SteamWorkshopRequiredItem]
     let unresolvedItems: [SteamWorkshopRequiredItem]
+    let localAvailabilityVerified: Bool
     let unavailableReason: String?
 
     var title: String {
@@ -2389,6 +2395,7 @@ private struct WorkshopPrerequisiteReviewSheet: View {
     let onCancel: () -> Void
 
     private var locallyAvailableItems: [SteamWorkshopRequiredItem] {
+        guard prompt.localAvailabilityVerified else { return [] }
         let unavailableIDs = Set(
             prompt.missingItems.map(\.publishedFileID)
                 + prompt.queuedItems.map(\.publishedFileID)

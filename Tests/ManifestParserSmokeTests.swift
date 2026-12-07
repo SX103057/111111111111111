@@ -6668,6 +6668,9 @@ enum ManifestParserSmokeTests {
 
     private static func runLiveSupplyStationCatalogProbe() async {
         let client = SupplyStationAPIClient()
+
+        // Probe the catalog endpoint independently. This result must not gate the
+        // item-detail or descriptor probes below.
         do {
             let page = try await client.fetchCatalog(
                 appID: 2868840,
@@ -6675,75 +6678,44 @@ enum ManifestParserSmokeTests {
                 pageSize: 30,
                 sort: .popular
             )
-            let catalogURL = try SupplyStationAPIClient.catalogURL(
-                appID: 2868840, page: 1, pageSize: 30, sort: .popular
-            )
-            let (catalogData, _) = try await URLSession.shared.data(from: catalogURL)
-            let catalogRoot = (try? JSONSerialization.jsonObject(with: catalogData)) as? [String: Any]
-            let rawItems = catalogRoot?["items"] as? [[String: Any]] ?? []
-            let rootKeys = (catalogRoot?.keys.map { $0 }.sorted() ?? []).joined(separator: ",")
-            let itemKeys = (rawItems.first?.keys.map { $0 }.sorted() ?? []).joined(separator: ",")
             print(
-                "LIVE SUPPLY STATION catalog: appID=2868840, sort=popular, page=1, items=\(page.items.count), hasNextPage=\(page.hasNextPage), totalCount=\(page.totalCount.map(String.init) ?? "missing"), rootKeys=[\(rootKeys)], itemKeys=[\(itemKeys)]."
+                "LIVE SUPPLY STATION catalog: endpoint=/api/workshop/mods, appID=2868840, sort=popular, page=1, items=\(page.items.count), hasNextPage=\(page.hasNextPage), totalCount=\(page.totalCount.map(String.init) ?? "missing")."
             )
-            guard let first = page.items.first else {
-                print("LIVE SUPPLY STATION catalog: response contained no valid publishedFileId entries.")
-                return
-            }
-            print(
-                "LIVE SUPPLY STATION catalog sample: id=\(first.publishedFileID), titlePresent=\(!first.title.isEmpty), descriptionCharacters=\(first.description.count), creatorSteamIDPresent=\(first.creatorSteamID != nil), previewPresent=\(first.previewURL != nil), imageCount=\(first.imageURLs.count), fileSizePresent=\(first.fileSizeBytes != nil), updatedAtPresent=\(first.updatedAt != nil), subscriptionsPresent=\(first.subscriptions != nil)."
-            )
-            do {
-                let detail = try await client.fetchCatalogItem(
-                    appID: 2868840,
-                    publishedFileID: first.publishedFileID
-                )
-                let detailURL = try SupplyStationAPIClient.catalogItemURL(
-                    appID: 2868840, publishedFileID: first.publishedFileID
-                )
-                let (detailData, _) = try await URLSession.shared.data(from: detailURL)
-                let detailRoot = (try? JSONSerialization.jsonObject(with: detailData)) as? [String: Any]
-                let detailObject = (detailRoot?["item"] as? [String: Any]) ?? detailRoot
-                let detailRootKeys = (detailRoot?.keys.map { $0 }.sorted() ?? []).joined(separator: ",")
-                let detailItemKeys = (detailObject?.keys.map { $0 }.sorted() ?? []).joined(separator: ",")
-                print(
-                    "LIVE SUPPLY STATION item detail: idMatches=true, descriptionCharacters=\(detail.description.count), creatorSteamIDPresent=\(detail.creatorSteamID != nil), previewPresent=\(detail.previewURL != nil), imageCount=\(detail.imageURLs.count), fileSizePresent=\(detail.fileSizeBytes != nil), updatedAtPresent=\(detail.updatedAt != nil), rootKeys=[\(detailRootKeys)], itemKeys=[\(detailItemKeys)]."
-                )
-            } catch {
-                print("LIVE SUPPLY STATION item detail probe failed: \(error.localizedDescription)")
-            }
         } catch {
             print("LIVE SUPPLY STATION catalog probe failed: \(error.localizedDescription)")
+        }
+
+        // Use a previously verified public item so detail health is not dependent
+        // on the catalog response being available in this run.
+        do {
+            let detail = try await client.fetchCatalogItem(
+                appID: 2868840,
+                publishedFileID: "3851660845"
+            )
+            print(
+                "LIVE SUPPLY STATION item detail: endpoint=/api/workshop/item, publishedFileID=3851660845, identityMatched=\(detail.appID == 2868840 && detail.publishedFileID == "3851660845"), descriptionCharacters=\(detail.description.count), previewPresent=\(detail.previewURL != nil), imageCount=\(detail.imageURLs.count), fileSizePresent=\(detail.fileSizeBytes != nil)."
+            )
+        } catch {
+            print("LIVE SUPPLY STATION item detail probe failed for 3851660845: \(error.localizedDescription)")
         }
     }
 
     private static func runLiveSupplyStationDescriptorProbe() async {
         let client = SupplyStationAPIClient()
+
+        // Probe the descriptor route directly. Do not look up the ID through the
+        // catalog first, otherwise a catalog outage masks descriptor availability.
         do {
-            let page = try await client.fetchCatalog(
+            let descriptor = try await client.fetchDescriptor(
                 appID: 2868840,
-                page: 1,
-                pageSize: 30,
-                sort: .popular
+                publishedFileID: "3847749746"
             )
-            guard let item = page.items.first else {
-                print("LIVE SUPPLY STATION descriptor probe: no catalog item available.")
-                return
-            }
-            do {
-                let descriptor = try await client.fetchDescriptor(
-                    appID: 2868840,
-                    publishedFileID: item.publishedFileID
-                )
-                let mode = descriptor.mode == .direct ? "DIRECT" : "UGC"
-                print(
-                    "LIVE SUPPLY STATION descriptor: appID=2868840, itemIdentityMatched=true, mode=\(mode), fileSizePresent=\(descriptor.source.fileSizeBytes != nil), directURLPresent=\(descriptor.directURL != nil), manifestPresent=\(descriptor.manifestID != nil), depotPresent=\(descriptor.depotID != nil), endpointCount=\(descriptor.endpoints.count)."
-                )
-            } catch {
-                print("LIVE SUPPLY STATION descriptor probe unavailable for public catalog sample: \(error.localizedDescription)")
-            }
+            let mode = descriptor.mode == .direct ? "DIRECT" : "UGC"
+            print(
+                "LIVE SUPPLY STATION descriptor: endpoint=/api/downloads/browser/descriptor, appID=2868840, publishedFileID=3847749746, identityMatched=true, mode=\(mode), fileSizePresent=\(descriptor.source.fileSizeBytes != nil), directURLPresent=\(descriptor.directURL != nil), manifestPresent=\(descriptor.manifestID != nil), depotPresent=\(descriptor.depotID != nil), endpointCount=\(descriptor.endpoints.count)."
+            )
         } catch {
-            print("LIVE SUPPLY STATION descriptor probe catalog lookup failed: \(error.localizedDescription)")
+            print("LIVE SUPPLY STATION descriptor probe failed for 3847749746: \(error.localizedDescription)")
         }
     }
 

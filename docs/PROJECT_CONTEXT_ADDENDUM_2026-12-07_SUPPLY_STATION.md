@@ -230,3 +230,30 @@ The integrated prerequisite flow has now passed CI.
 - If the CM request and HTML fallback both fail, the UI must report the prerequisite state as unavailable/unverified, never “no prerequisites.”
 - User confirmed image display is working; image investigation remains paused.
 - PR #2 remains Draft/Open/Unmerged; `main` remains unchanged.
+
+
+### Supply Station catalog instability and endpoint-isolated probes — 2026-12-07
+
+CI Run #517 completed successfully for application commit `6ced812548759be4a62743d52e719238ec72ddfe`.
+
+- Actions run #517: https://github.com/SX103057/111111111111111/actions/runs/47835839207
+- iOS Release build: passed.
+- All 76 smoke tests: passed.
+- Local HTTP direct-download progress/cancellation integration: passed.
+- The live Supply Station catalog probe reported `The request timed out.`
+- The following descriptor probe reported `HTTP 502` while looking up its catalog sample. Important: the descriptor probe first called `fetchCatalog`; it never reached `/api/downloads/browser/descriptor`. Therefore this 502 is further evidence of catalog API instability, not an independently observed descriptor-route failure.
+- The health page showed the core service and Steam upstream checks as healthy at its latest displayed check, but its listed core-process probe does not establish that each catalog/detail/descriptor route is healthy.
+- Unsigned IPA artifact #16066083821 was created (1,328,587 bytes), expires 2026-12-14T14:04:02Z: https://github.com/SX103057/111111111111111/actions/runs/47835839207/artifacts/16066083821. It contains application commit `6ced812`; it does not contain the later CI-probe-only commit below.
+
+### CI probe correction — pending verification
+
+Commit `b8f28bbbd654fbb6da0019f06ed283d2970708ce` changes the live probes so each endpoint can be diagnosed independently:
+
+- Catalog: `GET /api/workshop/mods`, AppID 2868840, page 1, pageSize 30, sort popular.
+- Item detail: `GET /api/workshop/item`, fixed previously verified public item 3851660845. It no longer depends on a successful catalog response.
+- Download descriptor: `GET /api/downloads/browser/descriptor`, fixed previously verified public item 3847749746. It no longer looks up the ID through the catalog first.
+
+This is a test/diagnostic change, not a change to the app's request behavior. It is not yet CI-verified. The next run must report each route's own HTTP status or transport error before concluding whether the provider has a wider outage or only a catalog-route problem.
+
+- PR #2 remains Draft/Open/Unmerged.
+- `main` remains unchanged.

@@ -1222,8 +1222,10 @@ enum SteamCMMessageBuilder {
 
         // SteamKit constructs a zero-account Individual SteamID for the initial
         // token-based logon; Steam returns the actual SteamID in LogOnResponse.
+        // SteamKit logs on with a zero account ID and default instance (0)
+        // until Steam returns the authenticated SteamID in ClientLogonResponse.
         let initialSteamID = account.steamID64
-            ?? ((UInt64(1) << 56) | (UInt64(1) << 52) | (UInt64(1) << 32))
+            ?? ((UInt64(1) << 56) | (UInt64(1) << 52))
         return try SteamCMPacketCodec.encode(
             messageID: messageClientLogon,
             header: SteamCMMessageHeader(steamID: initialSteamID, clientSessionID: 0),
@@ -1280,9 +1282,9 @@ enum SteamCMMessageBuilder {
         let deviceDetails = SteamProtobufMessage.fieldString(1, deviceFriendlyName)
             + SteamProtobufMessage.fieldVarint(2, platformType)
             + SteamProtobufMessage.fieldInt32(3, iosUnknownOSType)
-        return SteamProtobufMessage.fieldString(1, deviceFriendlyName)
-            + SteamProtobufMessage.fieldVarint(2, platformType)
-            + SteamProtobufMessage.fieldBytes(3, deviceDetails)
+        // Match SteamKit's BeginAuthSessionViaQR request: platform and device
+        // identity are carried only inside device_details.
+        return SteamProtobufMessage.fieldBytes(3, deviceDetails)
             + SteamProtobufMessage.fieldString(4, "Client")
     }
 

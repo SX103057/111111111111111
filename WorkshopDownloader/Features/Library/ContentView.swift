@@ -2154,7 +2154,12 @@ struct ContentView: View {
                 maximumItems: 100,
                 maximumConcurrentRequests: 4
             ) { dependencyID in
-                await steamClient.fetchRequiredItems(publishedFileID: dependencyID)
+                let isSupplyStation = parent.source == .supplyStation
+                return await steamClient.fetchRequiredItems(
+                    publishedFileID: dependencyID,
+                    timeoutInterval: isSupplyStation ? 8 : 25,
+                    retryDelays: isSupplyStation ? [] : [2]
+                )
             }
             let resolution = DownloadPrerequisiteResolver.resolve(
                 requiredItems: graph.orderedItems,
@@ -2583,7 +2588,9 @@ struct ContentView: View {
         prerequisiteCheckingKey = parent.key
         Task { @MainActor in
             let requiredItems = await steamClient.fetchRequiredItems(
-                publishedFileID: item.publishedFileID
+                publishedFileID: item.publishedFileID,
+                timeoutInterval: 8,
+                retryDelays: []
             )
             guard prerequisiteCheckingKey == parent.key else { return }
             await evaluatePrerequisites(requiredItems, for: parent)

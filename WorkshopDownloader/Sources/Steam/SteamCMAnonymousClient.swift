@@ -415,7 +415,8 @@ struct SteamCMAnonymousClient: Sendable {
             } catch let error as SteamCMProtocolError {
                 if Task.isCancelled { throw CancellationError() }
                 switch error {
-                case .anonymousLogonRejected, .depotKeyRejected, .serviceMethodRejected:
+                case .anonymousLogonRejected, .authenticatedLogonRejected,
+                     .depotKeyRejected, .serviceMethodRejected:
                     throw error
                 default:
                     let detail = SteamDiagnosticLog.describe(error)
@@ -1501,22 +1502,25 @@ final class SteamAccountSessionVault: @unchecked Sendable {
               !session.refreshToken.isEmpty else {
             throw SteamCMProtocolError.malformedProtobuf
         }
-        lock.lock()
-        cachedSession = session
-        lock.unlock()
 
+        // Commit the requested persistence policy before publishing the session to
+        // the rest of the app. A Keychain failure must not leave a half-saved login.
         if rememberOnThisDevice {
             try saveToKeychain(session)
         } else {
-            deleteFromKeychain()
+            try deleteFromKeychain()
         }
+
+        lock.lock()
+        cachedSession = session
+        lock.unlock()
     }
 
     func clear() {
         lock.lock()
         cachedSession = nil
         lock.unlock()
-        deleteFromKeychain()
+        try? deleteFromKeychain()
     }
 
     private func keychainQuery() -> [String: Any] {
@@ -1543,12 +1547,20 @@ final class SteamAccountSessionVault: @unchecked Sendable {
     private func saveToKeychain(_ session: SteamCMAccountSession) throws {
         let data = try JSONEncoder().encode(session)
         let query = keychainQuery()
-        SecItemDelete(query as CFDictionary)
+        var attributes: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        ]
 
-        var attributes = query
-        attributes[kSecValueData as String] = data
-        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        let status = SecItemAdd(attributes as CFDictionary, nil)
+        let updateStatus = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+        let status: OSStatus
+        if updateStatus == errSecItemNotFound {
+            attributes.merge(query) { _, new in new }
+            status = SecItemAdd(attributes as CFDictionary, nil)
+        } else {
+            status = updateStatus
+        }
+
         guard status == errSecSuccess else {
             throw NSError(
                 domain: NSOSStatusErrorDomain,
@@ -1558,9 +1570,16 @@ final class SteamAccountSessionVault: @unchecked Sendable {
         }
     }
 
-    private func deleteFromKeychain() {
+    private func deleteFromKeychain() throws {
         let query = keychainQuery()
-        SecItemDelete(query as CFDictionary)
+        let status = SecItemDelete(query as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw NSError(
+                domain: NSOSStatusErrorDomain,
+                code: Int(status),
+                userInfo: [NSLocalizedDescriptionKey: "无法从本机 Keychain 清除 Steam 登录令牌。"]
+            )
+        }
     }
 }
 

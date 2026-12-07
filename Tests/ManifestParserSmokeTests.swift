@@ -169,6 +169,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testSupplyStationCatalogRequestURLs") { try testSupplyStationCatalogRequestURLs() }
         try runSmokeTest("testSupplyStationCatalogPageParsing") { try testSupplyStationCatalogPageParsing() }
         try runSmokeTest("testSteamWorkshopPreviewURLBatchParser") { try testSteamWorkshopPreviewURLBatchParser() }
+        try runSmokeTest("testSteamWorkshopPreviewFallbackMerge") { try testSteamWorkshopPreviewFallbackMerge() }
         try runSmokeTest("testSupplyStationTokenIntegerExpiry") { try testSupplyStationTokenIntegerExpiry() }
         try runSmokeTest("testSupplyStationDownloadSessionPaths") { try testSupplyStationDownloadSessionPaths() }
         try runSmokeTest("testSupplyStationDescriptorRefreshIdentity") { try testSupplyStationDescriptorRefreshIdentity() }
@@ -6879,6 +6880,27 @@ enum ManifestParserSmokeTests {
         precondition(previews["1234567892"] == nil)
         precondition(previews["1234567893"] == nil)
         precondition(previews["1234567895"] == nil)
+    }
+
+    private static func testSteamWorkshopPreviewFallbackMerge() throws {
+        let apiPreview = URL(string: "https://images.example.invalid/api.jpg")!
+        let cmPreview = URL(string: "https://images.example.invalid/cm.jpg")!
+        let unexpectedPreview = URL(string: "https://images.example.invalid/unrequested.jpg")!
+
+        let merged = SteamWorkshopClient.mergePreviewURLs(
+            primary: ["100": apiPreview],
+            fallback: [
+                "100": cmPreview,
+                "101": cmPreview,
+                "999": unexpectedPreview
+            ],
+            requestedIDs: ["100", "101"]
+        )
+
+        precondition(merged.count == 2, "fallback merging must include every requested item with an available preview")
+        precondition(merged["100"] == apiPreview, "a fallback must not replace a higher-priority API preview")
+        precondition(merged["101"] == cmPreview, "a partial API response must be filled from Steam CM")
+        precondition(merged["999"] == nil, "unexpected fallback IDs must be ignored")
     }
 
     private static func testSupplyStationCatalogPageParsing() throws {

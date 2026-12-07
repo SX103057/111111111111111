@@ -360,3 +360,29 @@ a63f8f9c686d067320680b8c48fbd98c18904732,
 - Do not integrate Cat Station API as a Workshop file source. The APK's actual download action is delegated to the native downloader; the catalogue API only enriches listing/detail metadata and does not establish file authenticity or entitlement.
 - A future read-only metadata adapter for preview images, creator profile, comments, or statistics can be assessed separately. It must remain optional, identify its source and timestamp, and never overwrite Steam PublishedFileID, file URL/UGC Manifest, branch match, or download-source provenance.
 - No Cat Station API code or new third-party service dependency has been added to this feature branch.
+
+## Priority pivot — prerequisite checks and Supply Station previews (2026-12-07)
+
+The user has asked to pause the broader Steam QR/Cat Station/integrity-audit work without discarding it, and return first to two iPad-reported issues: blank Supply Station preview images and slow/unavailable Steam RequiredItems checks.
+
+### Diagnosis from the latest device log
+
+- At 2026-12-07 16:31:30Z, 16 Supply Station rows appeared with zero preview candidates. At 16:31:32Z, a one-item Steam preview fallback for PublishedFileID `3847749746` succeeded from `images.steamusercontent.com`. This confirms the image request/decode path can work, but the page's fallback must handle partial API results instead of treating any nonempty response as complete.
+- In the previous page-level fallback code, Steam CM was queried only when the Steam Web API returned zero previews. If the API returned a partial dictionary, all remaining IDs were left blank. Detail sheets also had no Steam CM fallback when the single-item Web API lookup failed.
+- RequiredItems logs showed URLSession `-1001` timeouts, which correctly resulted in an unavailable/unverified prerequisite result—not a verified empty list. The logged 8-second Supply Station timeout only applied to the Steam Community HTML request; the preferred Steam CM path used an independent 15-second timeout across multiple server candidates. This explains why the real elapsed time could substantially exceed the displayed/configured HTML timeout.
+- On the later 16:33:45Z excerpt the CM directory returned HTTP 200 and 23 endpoints; the excerpt ends at candidate 1 connecting, so it does not establish whether that CM request succeeded.
+
+### Changes made in this pivot
+
+- Page-level preview fallback now asks Steam CM only for IDs still missing after the Steam Web API response, then merges CM results without replacing API results or accepting unrequested IDs.
+- Supply Station detail preview lookup now tries Steam CM if the Steam Web API returns no preview or fails.
+- Added a smoke test for partial preview-result merging, priority preservation, and rejecting unrequested IDs.
+- RequiredItems lookup now gives the entire Steam CM attempt a cancellation-aware total deadline (capped at 15 seconds); the existing HTML fallback still has its own request timeout/retry policy. Supply Station root and nested checks now use a 15-second HTML timeout instead of 8 seconds.
+- Fixed the compile error found in Run #550: an out-of-scope `nonAuthenticated` argument had accidentally been passed to the PICS AppInfo buffer helper. PICS continues to use its existing anonymous CM logon path.
+
+### Acceptance still required
+
+- CI must build the exact updated head and pass all smoke tests.
+- On the iPad, verify several Supply Station items across one catalog page, including a partial Steam Web API response and a CM fallback case; inspect per-ID candidate count and successful image render.
+- Re-test a known STS2 mod with RequiredItems (preferably Minty / BaseLib chain) and confirm that a positive dependency list, a verified empty list, and an unavailable result remain distinctly represented. A timeout must never be labeled as “no prerequisites.”
+- Steam QR authentication, Cat Station metadata integration, and the Steam-vs-Supply-Station content-integrity audit remain preserved as pending work; do not merge PR #2 or alter `main`.

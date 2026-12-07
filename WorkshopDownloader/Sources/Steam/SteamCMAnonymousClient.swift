@@ -461,8 +461,7 @@ struct SteamCMAnonymousClient: Sendable {
                 let buffer = try await requestPICSAppInfoBuffer(
                     appID: appID,
                     endpoint: endpoint,
-                    candidateNumber: index + 1,
-                    nonAuthenticated: nonAuthenticated
+                    candidateNumber: index + 1
                 )
                 let metadata = try SteamAppInfoParser.metadata(from: buffer)
                 let depotID = metadata.workshopDepotID

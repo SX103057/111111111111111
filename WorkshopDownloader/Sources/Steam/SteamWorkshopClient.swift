@@ -462,6 +462,23 @@ struct SteamWorkshopClient: Sendable {
         return result
     }
 
+    /// Keeps API results first and fills only missing requested IDs from a fallback source.
+    /// Unknown IDs and fallback values must never replace a higher-priority API result.
+    static func mergePreviewURLs(
+        primary: [String: URL],
+        fallback: [String: URL],
+        requestedIDs: [String]
+    ) -> [String: URL] {
+        let requested = Set(requestedIDs)
+        var merged = primary.filter { requested.contains($0.key) }
+        for publishedFileID in requestedIDs where merged[publishedFileID] == nil {
+            if let fallbackURL = fallback[publishedFileID] {
+                merged[publishedFileID] = fallbackURL
+            }
+        }
+        return merged
+    }
+
     /// Reads the public Steam page's explicit RequiredItems block without requiring
     /// the Steam details API to return a downloadable file descriptor.
     func fetchRequiredItems(
@@ -473,14 +490,19 @@ struct SteamWorkshopClient: Sendable {
 
         let startedAt = Date()
         let timeoutMilliseconds = max(0, Int((timeoutInterval * 1_000).rounded()))
+        let cmTimeoutInterval = min(max(timeoutInterval, 1), 15)
+        let cmTimeoutMilliseconds = max(0, Int((cmTimeoutInterval * 1_000).rounded()))
         SteamDiagnosticLog.shared.append(
-            "Workshop RequiredItems: requesting PublishedFileID=\(publishedFileID), preferredSource=steamCM, htmlTimeoutMs=\(timeoutMilliseconds), htmlMaxRetries=\(retryDelays.count)."
+            "Workshop RequiredItems: requesting PublishedFileID=\(publishedFileID), preferredSource=steamCM, cmTotalBudgetMs=\(cmTimeoutMilliseconds), htmlTimeoutMs=\(timeoutMilliseconds), htmlMaxRetries=\(retryDelays.count)."
         )
 
         do {
-            let requiredItems = try await SteamCMAnonymousClient().requestWorkshopRequiredItems(
-                publishedFileID: publishedFileID
-            )
+            let cmClient = SteamCMAnonymousClient()
+            let requiredItems = try await withLookupTimeout(seconds: cmTimeoutInterval) {
+                try await cmClient.requestWorkshopRequiredItems(
+                    publishedFileID: publishedFileID
+                )
+            }
             let elapsedMilliseconds = max(0, Int(Date().timeIntervalSince(startedAt) * 1_000))
             SteamDiagnosticLog.shared.append(
                 "Workshop RequiredItems: verified source=steamCM, PublishedFileID=\(publishedFileID), count=\(requiredItems.count), elapsedMs=\(elapsedMilliseconds)."
@@ -518,6 +540,28 @@ struct SteamWorkshopClient: Sendable {
             "Workshop RequiredItems: verified source=steamCommunityHTML, PublishedFileID=\(publishedFileID), count=\(requiredItems.count), elapsedMs=\(elapsedMilliseconds)."
         )
         return requiredItems
+    }
+
+    private func withLookupTimeout<T: Sendable>(
+        seconds: TimeInterval,
+        operation: @escaping @Sendable () async throws -> T
+    ) async throws -> T {
+        let boundedSeconds = min(max(seconds, 0.1), 60)
+        let timeoutNanoseconds = UInt64((boundedSeconds * 1_000_000_000).rounded(.up))
+        return try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask {
+                try await operation()
+            }
+            group.addTask {
+                try await Task.sleep(nanoseconds: timeoutNanoseconds)
+                throw SteamWorkshopClientError.networkTimeout
+            }
+            defer { group.cancelAll() }
+            guard let result = try await group.next() else {
+                throw SteamWorkshopClientError.networkTimeout
+            }
+            return result
+        }
     }
 
     private func fetchWorkshopPageMetadata(

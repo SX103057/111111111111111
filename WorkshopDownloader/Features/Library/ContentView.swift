@@ -2050,17 +2050,23 @@ struct ContentView: View {
                             )
                         }
 
-                        if previews.isEmpty {
+                        let missingPreviewIDs = previewFallbackIDs.filter { previews[$0] == nil }
+                        if !missingPreviewIDs.isEmpty {
                             do {
-                                previews = try await steamCMClient.requestWorkshopPreviewURLs(
-                                    publishedFileIDs: previewFallbackIDs
+                                let cmPreviews = try await steamCMClient.requestWorkshopPreviewURLs(
+                                    publishedFileIDs: missingPreviewIDs
+                                )
+                                previews = SteamWorkshopClient.mergePreviewURLs(
+                                    primary: previews,
+                                    fallback: cmPreviews,
+                                    requestedIDs: previewFallbackIDs
                                 )
                                 SteamDiagnosticLog.shared.append(
-                                    "Supply Station preview fallback via Steam CM: requested=\(previewFallbackIDs.count), resolved=\(previews.count)."
+                                    "Supply Station preview fallback via Steam CM: requestedMissing=\(missingPreviewIDs.count), resolved=\(cmPreviews.count), totalResolved=\(previews.count)."
                                 )
                             } catch {
                                 SteamDiagnosticLog.shared.append(
-                                    "Supply Station Steam CM preview fallback unavailable: \(SteamDiagnosticLog.describe(error))."
+                                    "Supply Station Steam CM preview fallback unavailable: missing=\(missingPreviewIDs.count), error=\(SteamDiagnosticLog.describe(error))."
                                 )
                             }
                         }
@@ -2134,13 +2140,40 @@ struct ContentView: View {
             // even when the Supply Station provided image URLs that may be unreachable.
             let publishedFileID = detail.publishedFileID
             Task { @MainActor in
-                guard let previews = try? await steamClient.fetchPreviewURLs(
-                    appID: expectedAppID,
-                    publishedFileIDs: [publishedFileID]
-                ), let preview = previews[publishedFileID] else {
-                    return
+                var preview: URL?
+                do {
+                    let apiPreviews = try await steamClient.fetchPreviewURLs(
+                        appID: expectedAppID,
+                        publishedFileIDs: [publishedFileID]
+                    )
+                    preview = apiPreviews[publishedFileID]
+                    SteamDiagnosticLog.shared.append(
+                        "Supply Station detail Steam Web API preview: PublishedFileID=\(publishedFileID), resolved=\(preview == nil ? 0 : 1)."
+                    )
+                } catch {
+                    SteamDiagnosticLog.shared.append(
+                        "Supply Station detail Steam Web API preview unavailable: PublishedFileID=\(publishedFileID), error=\(SteamDiagnosticLog.describe(error)); trying Steam CM."
+                    )
                 }
-                guard var activeDetail = supplyStationDetails,
+
+                if preview == nil {
+                    do {
+                        let cmPreviews = try await steamCMClient.requestWorkshopPreviewURLs(
+                            publishedFileIDs: [publishedFileID]
+                        )
+                        preview = cmPreviews[publishedFileID]
+                        SteamDiagnosticLog.shared.append(
+                            "Supply Station detail Steam CM preview: PublishedFileID=\(publishedFileID), resolved=\(preview == nil ? 0 : 1)."
+                        )
+                    } catch {
+                        SteamDiagnosticLog.shared.append(
+                            "Supply Station detail Steam CM preview unavailable: PublishedFileID=\(publishedFileID), error=\(SteamDiagnosticLog.describe(error))."
+                        )
+                    }
+                }
+
+                guard let preview,
+                      var activeDetail = supplyStationDetails,
                       activeDetail.appID == expectedAppID,
                       activeDetail.publishedFileID == publishedFileID else {
                     return
@@ -2270,7 +2303,7 @@ struct ContentView: View {
         if let requiredItems {
             resolvedRequiredItems = requiredItems
         } else {
-            let timeout: TimeInterval = parent.source == .supplyStation ? 8 : 25
+            let timeout: TimeInterval = parent.source == .supplyStation ? 15 : 25
             resolvedRequiredItems = await steamClient.fetchRequiredItems(
                 publishedFileID: parent.publishedFileID,
                 timeoutInterval: timeout,
@@ -2328,7 +2361,7 @@ struct ContentView: View {
         do {
             let prerequisiteClient = steamClient
             let useFastPrerequisiteTimeout = parent.source == .supplyStation
-            let prerequisiteTimeout: TimeInterval = useFastPrerequisiteTimeout ? 8 : 25
+            let prerequisiteTimeout: TimeInterval = useFastPrerequisiteTimeout ? 15 : 25
             let prerequisiteRetryDelays: [UInt64] = [2]
             let graph = try await WorkshopPrerequisiteGraphExpander.expand(
                 rootPublishedFileID: parent.publishedFileID,

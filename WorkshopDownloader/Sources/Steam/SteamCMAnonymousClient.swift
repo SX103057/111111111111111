@@ -36,6 +36,7 @@ struct SteamCMCDNAuthToken {
 struct SteamCMAnonymousClient: Sendable {
     private let maximumCMServers = 5
     private let serviceRequestTimeout = 15.0
+    private static let lastResortCMServers = ["cmp2-tyo3.steamserver.net:443"]
     private let diagnosticLog: @Sendable (String) -> Void
 
     init(diagnosticLog: @escaping @Sendable (String) -> Void = { SteamDiagnosticLog.shared.append($0) }) {
@@ -143,15 +144,45 @@ struct SteamCMAnonymousClient: Sendable {
         return items
     }
 
+    /// Retrieves public preview URLs from Steam CM without using api.steampowered.com.
+    func requestWorkshopPreviewURLs(
+        publishedFileIDs: [String]
+    ) async throws -> [String: URL] {
+        try Task.checkCancellation()
+        var seen = Set<UInt64>()
+        let ids = publishedFileIDs.compactMap(UInt64.init).filter { $0 > 0 && seen.insert($0).inserted }
+        guard !ids.isEmpty else { return [:] }
+
+        var previews: [String: URL] = [:]
+        for start in stride(from: 0, to: ids.count, by: 50) {
+            try Task.checkCancellation()
+            let end = min(start + 50, ids.count)
+            let details = try await requestPublishedFileDetails(
+                publishedFileIDs: Array(ids[start..<end]),
+                includeChildren: false,
+                includeAdditionalPreviews: true
+            )
+            for detail in details where detail.result == 1 {
+                if let preview = detail.previewURLs.first {
+                    previews[String(detail.publishedFileID)] = preview
+                }
+            }
+        }
+        diagnosticLog("Steam CM Workshop previews: requested=\(ids.count), resolved=\(previews.count).")
+        return previews
+    }
+
     private func requestPublishedFileDetails(
         publishedFileIDs: [UInt64],
-        includeChildren: Bool
+        includeChildren: Bool,
+        includeAdditionalPreviews: Bool = false
     ) async throws -> [SteamCMPublishedFileDetails] {
         let validIDs = Array(Set(publishedFileIDs.filter { $0 > 0 })).sorted()
         guard !validIDs.isEmpty else { return [] }
         let requestBody = SteamCMMessageBuilder.publishedFileDetailsRequestBody(
             publishedFileIDs: validIDs,
-            includeChildren: includeChildren
+            includeChildren: includeChildren,
+            includeAdditionalPreviews: includeAdditionalPreviews
         )
         let response = try await performServiceMethod(
             methodName: "PublishedFile.GetDetails#1",
@@ -726,7 +757,17 @@ struct SteamCMAnonymousClient: Sendable {
         requestBody: Data
     ) async throws -> Data {
         try Task.checkCancellation()
-        let servers = try await loadCMServers()
+        let servers: [String]
+        do {
+            servers = try await loadCMServers()
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            diagnosticLog(
+                "CM directory unavailable; trying one previously verified public fallback endpoint: \(SteamDiagnosticLog.describe(error))."
+            )
+            servers = Self.lastResortCMServers
+        }
         guard !servers.isEmpty else {
             throw SteamCMProtocolError.noCMServers
         }

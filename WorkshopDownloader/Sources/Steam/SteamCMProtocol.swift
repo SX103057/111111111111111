@@ -290,6 +290,120 @@ enum SteamCMPublishedFileVersionParser {
     }
 }
 
+enum SteamWorkshopManifestCandidateSource: String, Equatable, Sendable {
+    case authorSnapshot
+    case savedChangeHistory
+}
+
+struct SteamWorkshopManifestCandidate: Identifiable, Equatable, Sendable {
+    let branch: String
+    let manifestID: UInt64
+    let source: SteamWorkshopManifestCandidateSource
+    let timestampEpochSeconds: UInt64
+    /// The game's compatibility range declared with the author snapshot.
+    /// These values are informational and are never used as the Steam authorization branch.
+    let compatibilityMinimum: String
+    let compatibilityMaximum: String
+
+    var id: String {
+        "\(branch)|\(manifestID)|\(source.rawValue)"
+    }
+
+    var compatibilityRangeLabel: String {
+        switch (compatibilityMinimum.isEmpty, compatibilityMaximum.isEmpty) {
+        case (true, true): return "未声明"
+        case (false, true): return "≥ \(compatibilityMinimum)"
+        case (true, false): return "≤ \(compatibilityMaximum)"
+        case (false, false): return "\(compatibilityMinimum) – \(compatibilityMaximum)"
+        }
+    }
+}
+
+struct SteamWorkshopManifestResolution: Equatable, Sendable {
+    let candidates: [SteamWorkshopManifestCandidate]
+    let unmatchedSnapshotCount: Int
+    let usedChangeHistoryFallback: Bool
+}
+
+enum SteamWorkshopManifestResolver {
+    /// Resolves only snapshots whose manifest ID is currently mapped to a real Steam
+    /// branch in the Workshop depot's AppInfo. game_branch_min/max remain compatibility
+    /// labels and are deliberately not passed to GetManifestRequestCode.
+    static func resolve(
+        itemInfo: SteamCMPublishedFileItemInfo?,
+        changeHistory: [SteamCMPublishedFileChangeSnapshot],
+        depotManifests: [SteamAppInfoDepotManifest]
+    ) -> SteamWorkshopManifestResolution {
+        let authorSnapshots = itemInfo?.authorSnapshots ?? []
+        let usesHistory = authorSnapshots.isEmpty
+        let sourceSnapshots: [(manifestID: UInt64, timestamp: UInt64, minimum: String, maximum: String)]
+        if usesHistory {
+            sourceSnapshots = changeHistory
+                .filter(\.savedSnapshot)
+                .map {
+                    (
+                        manifestID: $0.manifestID,
+                        timestamp: $0.timestampEpochSeconds,
+                        minimum: $0.gameBranchMinimum,
+                        maximum: $0.gameBranchMaximum
+                    )
+                }
+        } else {
+            sourceSnapshots = authorSnapshots.map {
+                (
+                    manifestID: $0.manifestID,
+                    timestamp: $0.timestampEpochSeconds,
+                    minimum: $0.gameBranchMinimum,
+                    maximum: $0.gameBranchMaximum
+                )
+            }
+        }
+
+        let source: SteamWorkshopManifestCandidateSource = usesHistory ? .savedChangeHistory : .authorSnapshot
+        var candidatesByID: [String: SteamWorkshopManifestCandidate] = [:]
+        var unmatchedSnapshotCount = 0
+
+        for snapshot in sourceSnapshots where snapshot.manifestID > 0 {
+            let matchingBranches = depotManifests
+                .filter { $0.manifestID == snapshot.manifestID }
+                .map(\.branch)
+                .filter { !$0.isEmpty }
+                .sorted()
+            guard !matchingBranches.isEmpty else {
+                unmatchedSnapshotCount += 1
+                continue
+            }
+
+            for branch in matchingBranches {
+                let candidate = SteamWorkshopManifestCandidate(
+                    branch: branch,
+                    manifestID: snapshot.manifestID,
+                    source: source,
+                    timestampEpochSeconds: snapshot.timestamp,
+                    compatibilityMinimum: snapshot.minimum,
+                    compatibilityMaximum: snapshot.maximum
+                )
+                candidatesByID[candidate.id] = candidate
+            }
+        }
+
+        let candidates = candidatesByID.values.sorted { left, right in
+            if left.timestampEpochSeconds != right.timestampEpochSeconds {
+                return left.timestampEpochSeconds > right.timestampEpochSeconds
+            }
+            if left.branch != right.branch {
+                return left.branch < right.branch
+            }
+            return left.manifestID > right.manifestID
+        }
+        return SteamWorkshopManifestResolution(
+            candidates: candidates,
+            unmatchedSnapshotCount: unmatchedSnapshotCount,
+            usedChangeHistoryFallback: usesHistory
+        )
+    }
+}
+
 struct SteamProtobufMessage {
     static let maximumMessageBytes = 16 * 1024 * 1024
 

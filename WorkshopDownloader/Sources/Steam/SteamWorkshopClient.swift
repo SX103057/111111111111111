@@ -717,18 +717,24 @@ enum SteamWorkshopBrowseParser {
     }
 
     /// A recognized item page without a RequiredItems block has no declared dependencies.
-    /// Unknown or error HTML remains nil.
+    /// If the block exists but is malformed/oversized, keep the result unknown.
     static func resolvedRequiredWorkshopItems(
         from html: String,
         excludingPublishedFileID: String? = nil
     ) -> [SteamWorkshopRequiredItem]? {
-        if let parsed = requiredWorkshopItems(
-            from: html,
-            excludingPublishedFileID: excludingPublishedFileID
-        ) {
-            return parsed
+        guard html.utf8.count <= 2 * 1024 * 1024 else { return nil }
+        if containsRequiredItemsContainer(html) {
+            return requiredWorkshopItems(
+                from: html,
+                excludingPublishedFileID: excludingPublishedFileID
+            )
         }
         return isRecognizableWorkshopItemPage(html) ? [] : nil
+    }
+
+    private static func containsRequiredItemsContainer(_ html: String) -> Bool {
+        let pattern = #"(?is)<div\\b(?=[^>]*(?:\\bid\\s*=\\s*["']RequiredItems["']|\\bclass\\s*=\\s*["'][^"']*\\bRequiredItems\\b[^"']*["']))[^>]*>"#
+        return firstMatch(pattern, in: html) != nil
     }
 
     static func requiredWorkshopItems(

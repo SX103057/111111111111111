@@ -165,6 +165,7 @@ struct SteamAnonymousDownloadTaskHandler: DownloadTaskSourceHandler {
                 manifestID: manifestID,
                 to: itemDirectory,
                 branch: selectedBranch,
+                cmClient: SteamCMAnonymousClient(accountSession: SteamAccountSessionVault.shared.current()),
                 progress: progress
             )
             completionMessage = "SteamPipe 下载完成，已保存 \(fileURLs.count) 个文件。目录：Downloads/\(itemDirectory.lastPathComponent)"

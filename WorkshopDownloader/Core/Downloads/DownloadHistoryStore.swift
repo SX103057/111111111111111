@@ -244,6 +244,7 @@ enum DownloadPrerequisiteResolver {
     static func resolve(
         requiredItems: [SteamWorkshopRequiredItem],
         appID: String,
+        source: WorkshopSourceKind,
         historyEntries: [DownloadHistoryEntry],
         taskRecords: [DownloadTaskRecord],
         documentsDirectory: URL,
@@ -260,7 +261,8 @@ enum DownloadPrerequisiteResolver {
             }
 
             let isAvailable = historyEntries.contains { entry in
-                guard entry.appID == appID,
+                guard entry.source == source,
+                      entry.appID == appID,
                       entry.publishedFileID == item.publishedFileID,
                       !entry.relativePaths.isEmpty else {
                     return false
@@ -278,10 +280,10 @@ enum DownloadPrerequisiteResolver {
             }
 
             let isQueued = taskRecords.contains { task in
-                task.appID == appID
+                task.source == source
+                    && task.appID == appID
                     && task.publishedFileID == item.publishedFileID
                     && (task.status == .queued || task.status == .running)
-                    && (task.source == .steamAnonymous || task.source == .supplyStation)
             }
             if isQueued {
                 queued.append(item)

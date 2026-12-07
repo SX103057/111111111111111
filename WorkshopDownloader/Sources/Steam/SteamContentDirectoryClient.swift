@@ -1021,11 +1021,11 @@ extension SteamContentDirectoryClient {
             .map(\.size)
             .max() ?? 0
         SteamDiagnosticLog.shared.append(
-            "\\(sourceName): storage preflight passed; files=\\(manifest.files.filter(\\.isRegularFile).count), uniqueChunks=\\(manifest.uniqueChunks.count), largestFileBytes=\\(largestFileBytes), totalOutputBytes=\\(totalOutputBytes), decodedChunkBytes=\\(totalDecodedBytes), availableBytes=\\(availableBytes), requiredWithReserveBytes=\\(requiredBytes), perFileLimitBytes=\\(maximumFileBytes)."
+            "\(sourceName): storage preflight passed; files=\(manifest.files.filter(\\.isRegularFile).count), uniqueChunks=\(manifest.uniqueChunks.count), largestFileBytes=\(largestFileBytes), totalOutputBytes=\(totalOutputBytes), decodedChunkBytes=\(totalDecodedBytes), availableBytes=\(availableBytes), requiredWithReserveBytes=\(requiredBytes), perFileLimitBytes=\(maximumFileBytes)."
         )
         if sourceName == "Supply Station" {
             print(
-                "LIVE SUPPLY STATION UGC stage: storage_preflight_succeeded, largestFileBytes=\\(largestFileBytes), totalOutputBytes=\\(totalOutputBytes), decodedChunkBytes=\\(totalDecodedBytes), availableBytes=\\(availableBytes), requiredWithReserveBytes=\\(requiredBytes)."
+                "LIVE SUPPLY STATION UGC stage: storage_preflight_succeeded, largestFileBytes=\(largestFileBytes), totalOutputBytes=\(totalOutputBytes), decodedChunkBytes=\(totalDecodedBytes), availableBytes=\(availableBytes), requiredWithReserveBytes=\(requiredBytes)."
             )
         }
 

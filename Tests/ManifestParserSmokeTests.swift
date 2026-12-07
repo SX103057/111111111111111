@@ -134,6 +134,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testLiveProbeOutputCleanup") { try testLiveProbeOutputCleanup() }
         try runSmokeTest("testDownloadArchiveExporter") { try testDownloadArchiveExporter() }
         try runSmokeTest("testDownloadTaskStore") { try testDownloadTaskStore() }
+        try runSmokeTest("testPrerequisiteDownloadPlanStore") { try testPrerequisiteDownloadPlanStore() }
         try await runAsyncSmokeTest("testDownloadTaskExecutorRegistry") { try await testDownloadTaskExecutorRegistry() }
         try await runAsyncSmokeTest("testSteamHandlerRejectsInvalidTasksBeforeNetwork") { try await testSteamHandlerRejectsInvalidTasksBeforeNetwork() }
         try runSmokeTest("testDownloadTaskExecutionErrors") { try testDownloadTaskExecutionErrors() }
@@ -1815,6 +1816,88 @@ enum ManifestParserSmokeTests {
             )
             preconditionFailure("task store accepted invalid Steam identifiers")
         } catch DownloadTaskStoreError.invalidRecord {
+            // Expected.
+        }
+    }
+
+    private static func testPrerequisiteDownloadPlanStore() throws {
+        let fileManager = FileManager.default
+        let root = fileManager.temporaryDirectory
+            .appendingPathComponent("WorkshopDownloader-PrerequisitePlans-\\(UUID().uuidString)", isDirectory: true)
+        defer { try? fileManager.removeItem(at: root) }
+
+        let store = PrerequisiteDownloadPlanStore(fileManager: fileManager, directoryURL: root)
+        precondition(try store.load().isEmpty, "new prerequisite plan store was not empty")
+
+        let planID = UUID()
+        let plan = PersistedPrerequisiteDownloadPlan(
+            id: planID,
+            parentSource: .steamAnonymous,
+            parentSourceItemID: "3737336234",
+            parentTitle: "Minty Spire 2",
+            parentAppID: "2868840",
+            parentPublishedFileID: "3737336234",
+            parentMethod: .steamPipe,
+            requiredItems: [
+                PersistedPrerequisiteDownloadItem(publishedFileID: "3737335127", title: "BaseLib"),
+                PersistedPrerequisiteDownloadItem(publishedFileID: "3747602295", title: "RitsuLib")
+            ],
+            locallyAvailableIDs: ["3737335127"],
+            skippedIDs: [],
+            unresolvedIDs: ["3747602295"],
+            localAvailabilityVerified: true,
+            unavailableReason: "部分依赖信息尚未核实"
+        )
+        try store.save([plan])
+        let restored = try store.load()
+        precondition(restored == [plan], "prerequisite workflow snapshot did not survive store recreation")
+        precondition(restored.first?.id == planID, "workflow identity changed after restoration")
+
+        do {
+            try store.save(Array(repeating: plan, count: 11))
+            preconditionFailure("prerequisite plan store accepted more than ten records")
+        } catch PrerequisiteDownloadPlanStoreError.invalidRecord {
+            // Expected; the previous valid file must remain intact.
+        }
+        precondition(try store.load() == [plan], "rejected write overwrote the previous valid plans")
+
+        let invalidPlan = PersistedPrerequisiteDownloadPlan(
+            id: UUID(),
+            parentSource: .importedFile,
+            parentSourceItemID: "local-file",
+            parentTitle: "Imported",
+            parentAppID: "2868840",
+            parentPublishedFileID: "3737336234",
+            parentMethod: .other,
+            requiredItems: [],
+            locallyAvailableIDs: [],
+            skippedIDs: [],
+            unresolvedIDs: [],
+            localAvailabilityVerified: true,
+            unavailableReason: nil
+        )
+        do {
+            try store.save([invalidPlan])
+            preconditionFailure("prerequisite plan store accepted a local-file parent")
+        } catch PrerequisiteDownloadPlanStoreError.invalidRecord {
+            // Expected.
+        }
+        precondition(try store.load() == [plan], "invalid parent source damaged existing workflow data")
+
+        let storeURL = root.appendingPathComponent("prerequisite-download-plans.json")
+        try Data("{invalid-json".utf8).write(to: storeURL, options: .atomic)
+        do {
+            _ = try store.load()
+            preconditionFailure("prerequisite plan store accepted malformed JSON")
+        } catch PrerequisiteDownloadPlanStoreError.invalidRecord {
+            // Expected.
+        }
+
+        try Data(repeating: 0x41, count: 262_145).write(to: storeURL, options: .atomic)
+        do {
+            _ = try store.load()
+            preconditionFailure("prerequisite plan store accepted an oversized file")
+        } catch PrerequisiteDownloadPlanStoreError.storeTooLarge {
             // Expected.
         }
     }

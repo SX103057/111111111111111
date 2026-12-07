@@ -191,3 +191,16 @@ CI Run #499 for the preceding RequiredItems retry adjustment succeeded: https://
 - This is deliberately diagnostic rather than a speculative rendering rewrite: the previous logs showed successful network transfer and UIImage decoding, but could not identify which item or whether SwiftUI's local image state became non-nil for the same item.
 - GitHub Actions Run #501 is running for this commit: https://github.com/SX103057/111111111111111/actions/runs/47824314065. Do not distribute this build until CI completes successfully.
 - After CI, the next physical iPad log should show whether the blank row's PublishedFileID reaches `imagePresent=true`. If the state becomes true while the view remains blank, investigate SwiftUI layout/rendering; if it remains false, inspect the matching candidate/request/decode path.
+
+### Steam CM structured Workshop dependencies — 2026-12-07
+
+- Confirmed the key alternative to the timing-out `steamcommunity.com` HTML page: the existing anonymous Steam CM WebSocket client can call unified service method `PublishedFile.GetDetails#1` with `includechildren=true`. The protobuf request uses repeated fixed64 `publishedfileids` (field 1), `includechildren` (field 4); response details expose `num_children` (field 49) and repeated `children` (field 53), each containing a child PublishedFileID. Protocol schema references: SteamKit protobuf definition and PublishedFileDetails fields.
+- Added request-body builder, response parser, child count consistency validation, child title enrichment, and a live probe. The implementation deliberately refuses to treat a response with neither a child count nor children as a verified empty list.
+- Live CI Run #507 succeeded: https://github.com/SX103057/111111111111111/actions/runs/47825213264. Actual anonymous Steam CM results:
+  - Minty Spire 2 `3737336234` → BaseLib `3737335127`.
+  - BaseLib `3737335127` → verified empty dependency list.
+  - User's previously timing-out item `3847749746` → RitsuLib `3747602295`.
+- Integrated Steam CM as the preferred source in `SteamWorkshopClient.fetchRequiredItems`, retaining Steam Community HTML as fallback. The UI prerequisite flow now routes Supply Station catalog items through the shared check, and if an item-detail lookup did not already provide a verified list, it invokes the same CM-first lookup. If both sources fail, the state remains unavailable and is not treated as an empty list.
+- Integration commits: `28aa6cef8c4dc48a14c1c3fc9c47e8f26e74e837` (CM-first source) and `8c98eef4f0f3961ef4a690ea8fe3ee54612cc2ba` (shared UI flow).
+- CI Run #509 for the integrated flow is running: https://github.com/SX103057/111111111111111/actions/runs/47825670474. Do not distribute its IPA until it completes successfully. This is CI validation, not physical iPad acceptance.
+- Image work is paused as user confirmed images are functioning. PR remains Draft/Open/Unmerged; main remains untouched.

@@ -268,61 +268,128 @@ enum WorkshopPrerequisiteGraphExpander {
         maximumConcurrentRequests: Int = 4,
         fetchRequiredItems: @escaping @Sendable (String) async -> [SteamWorkshopRequiredItem]?
     ) async throws -> WorkshopPrerequisiteGraphExpansion {
-        var visited: Set<String> = []
-        if let rootID = UInt64(rootPublishedFileID), rootID > 0 { visited.insert(String(rootID)) }
-        var orderedItems: [SteamWorkshopRequiredItem] = []
-        var unresolvedItems: [SteamWorkshopRequiredItem] = []
+        var rootID: String?
+        if let numericRootID = UInt64(rootPublishedFileID), numericRootID > 0 {
+            rootID = String(numericRootID)
+        }
 
-        func visit(_ items: [SteamWorkshopRequiredItem], depth: Int) async throws {
-            guard depth <= maximumDepth else { throw WorkshopPrerequisiteGraphError.depthLimit }
+        // Fetch the graph breadth-first with bounded concurrency. This only changes
+        // request scheduling; the final order is reconstructed separately with DFS.
+        var discoveredIDs = Set<String>()
+        if let rootID { discoveredIDs.insert(rootID) }
+        var itemByID: [String: SteamWorkshopRequiredItem] = [:]
+        var childrenByID: [String: [SteamWorkshopRequiredItem]] = [:]
+        var unresolvedIDs = Set<String>()
+        var frontier = initialItems
+        var depth = 1
 
-            var freshItems: [SteamWorkshopRequiredItem] = []
-            for item in items {
+        while !frontier.isEmpty {
+            guard depth <= maximumDepth else {
+                throw WorkshopPrerequisiteGraphError.depthLimit
+            }
+
+            var batch: [SteamWorkshopRequiredItem] = []
+            for item in frontier {
                 guard let numericID = UInt64(item.publishedFileID), numericID > 0 else { continue }
                 let normalizedID = String(numericID)
-                guard visited.insert(normalizedID).inserted else { continue }
-                guard visited.count - 1 <= maximumItems else {
+                guard discoveredIDs.insert(normalizedID).inserted else { continue }
+                guard discoveredIDs.count - (rootID == nil ? 0 : 1) <= maximumItems else {
                     throw WorkshopPrerequisiteGraphError.itemLimit
                 }
-                freshItems.append(
-                    SteamWorkshopRequiredItem(publishedFileID: normalizedID, title: item.title)
+                let normalizedItem = SteamWorkshopRequiredItem(
+                    publishedFileID: normalizedID,
+                    title: item.title
                 )
+                itemByID[normalizedID] = normalizedItem
+                batch.append(normalizedItem)
             }
-            guard !freshItems.isEmpty else { return }
+            guard !batch.isEmpty else { break }
 
-            // Fetch sibling dependency pages in small batches. Results are applied in the
-            // original order below, preserving deterministic post-order download ordering.
             let concurrency = max(1, maximumConcurrentRequests)
-            var fetchedChildren = Array<[SteamWorkshopRequiredItem]?>(repeating: nil, count: freshItems.count)
             var batchStart = 0
-            while batchStart < freshItems.count {
-                let batchEnd = min(batchStart + concurrency, freshItems.count)
-                await withTaskGroup(of: (Int, [SteamWorkshopRequiredItem]?).self) { group in
-                    for index in batchStart..<batchEnd {
-                        let dependencyID = freshItems[index].publishedFileID
+            while batchStart < batch.count {
+                let batchEnd = min(batchStart + concurrency, batch.count)
+                let requestBatch = Array(batch[batchStart..<batchEnd])
+                let responses = await withTaskGroup(
+                    of: (String, [SteamWorkshopRequiredItem]?).self
+                ) { group in
+                    for item in requestBatch {
                         group.addTask {
-                            (index, await fetchRequiredItems(dependencyID))
+                            (
+                                item.publishedFileID,
+                                await fetchRequiredItems(item.publishedFileID)
+                            )
                         }
                     }
-                    for await (index, children) in group {
-                        fetchedChildren[index] = children
+                    var collected: [(String, [SteamWorkshopRequiredItem]?)] = []
+                    for await response in group {
+                        collected.append(response)
+                    }
+                    return collected
+                }
+                let responseByID = Dictionary(uniqueKeysWithValues: responses)
+
+                // Iterate in the original batch order, not task completion order.
+                for item in requestBatch {
+                    guard let response = responseByID[item.publishedFileID] else { continue }
+                    if let children = response {
+                        childrenByID[item.publishedFileID] = children
+                        if depth >= maximumDepth && !children.isEmpty {
+                            throw WorkshopPrerequisiteGraphError.depthLimit
+                        }
+                    } else {
+                        unresolvedIDs.insert(item.publishedFileID)
                     }
                 }
                 batchStart = batchEnd
             }
 
-            for index in freshItems.indices {
-                let item = freshItems[index]
-                if let children = fetchedChildren[index] {
-                    try await visit(children, depth: depth + 1)
-                } else {
-                    unresolvedItems.append(item)
-                }
-                orderedItems.append(item)
+            var nextFrontier: [SteamWorkshopRequiredItem] = []
+            for item in batch {
+                nextFrontier.append(contentsOf: childrenByID[item.publishedFileID] ?? [])
             }
+            frontier = nextFrontier
+            depth += 1
         }
 
-        try await visit(initialItems, depth: 1)
+        // Rebuild a stable post-order traversal. Cross-links between siblings and
+        // cycles are handled here after the complete reachable graph is known.
+        var visiting = Set<String>()
+        var visited = Set<String>()
+        var orderedItems: [SteamWorkshopRequiredItem] = []
+        var unresolvedItems: [SteamWorkshopRequiredItem] = []
+
+        func visit(_ item: SteamWorkshopRequiredItem, depth: Int) throws {
+            guard depth <= maximumDepth else {
+                throw WorkshopPrerequisiteGraphError.depthLimit
+            }
+            guard let numericID = UInt64(item.publishedFileID), numericID > 0 else { return }
+            let normalizedID = String(numericID)
+            if normalizedID == rootID { return }
+            guard !visited.contains(normalizedID),
+                  visiting.insert(normalizedID).inserted else {
+                return
+            }
+
+            let normalizedItem = itemByID[normalizedID] ?? SteamWorkshopRequiredItem(
+                publishedFileID: normalizedID,
+                title: item.title
+            )
+            for child in childrenByID[normalizedID] ?? [] {
+                try visit(child, depth: depth + 1)
+            }
+            if unresolvedIDs.contains(normalizedID) {
+                unresolvedItems.append(normalizedItem)
+            }
+            orderedItems.append(normalizedItem)
+            visiting.remove(normalizedID)
+            visited.insert(normalizedID)
+        }
+
+        for item in initialItems {
+            try visit(item, depth: 1)
+        }
+
         return WorkshopPrerequisiteGraphExpansion(
             orderedItems: orderedItems,
             unresolvedItems: unresolvedItems

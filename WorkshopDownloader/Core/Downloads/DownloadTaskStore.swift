@@ -494,14 +494,18 @@ struct PrerequisiteDownloadPlanStore {
         } catch {
             throw PrerequisiteDownloadPlanStoreError.invalidRecord
         }
-        guard records.count <= maximumEntries, records.allSatisfy(Self.isValid) else {
+        guard records.count <= maximumEntries,
+              Set(records.map(\.id)).count == records.count,
+              records.allSatisfy(Self.isValid) else {
             throw PrerequisiteDownloadPlanStoreError.invalidRecord
         }
         return records
     }
 
     func save(_ records: [PersistedPrerequisiteDownloadPlan]) throws {
-        guard records.count <= maximumEntries, records.allSatisfy(Self.isValid) else {
+        guard records.count <= maximumEntries,
+              Set(records.map(\.id)).count == records.count,
+              records.allSatisfy(Self.isValid) else {
             throw PrerequisiteDownloadPlanStoreError.invalidRecord
         }
         let encoder = JSONEncoder()
@@ -553,10 +557,13 @@ struct PrerequisiteDownloadPlanStore {
               }),
               plan.locallyAvailableIDs.isSubset(of: Set(plan.requiredItems.map(\.publishedFileID))),
               plan.skippedIDs.isSubset(of: Set(plan.requiredItems.map(\.publishedFileID))),
-              plan.unresolvedIDs.isSubset(of: Set(plan.requiredItems.map(\.publishedFileID))) else {
+              plan.unresolvedIDs.isSubset(of: Set(plan.requiredItems.map(\.publishedFileID))),
+              plan.locallyAvailableIDs.isDisjoint(with: plan.skippedIDs),
+              plan.locallyAvailableIDs.isDisjoint(with: plan.unresolvedIDs),
+              plan.skippedIDs.isDisjoint(with: plan.unresolvedIDs) else {
             return false
         }
-        return plan.unavailableReason.map { $0.utf8.count <= 2_048 } ?? true
+        return plan.unavailableReason.map { isSafeText($0, maximumBytes: 2_048) } ?? true
     }
 
     private static func isSafeText(_ value: String, maximumBytes: Int) -> Bool {

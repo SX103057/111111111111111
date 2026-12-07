@@ -1896,3 +1896,16 @@ This addendum supersedes earlier statements above that described prerequisite ha
 - Unsigned IPA artifact: ID `16053462138`, name `WorkshopDownloader-unsigned-IPA`, size 1,277,137 bytes, uploaded artifact ZIP SHA-256 `05a75a281ee149cc7b23ae2b09555d6ba5735faabdb3039d1e70151362518edc`, expires `2026-12-14T10:58:30Z`. Download URL: <https://github.com/SX103057/111111111111111/actions/runs/47805058567/artifacts/16053462138>. Unsigned; it must be signed before iPad installation.
 - The code change is CI-validated, but scroll position has not yet been physically confirmed on iPad. User acceptance should test both Steam and Supply Station detail sheets, repeatedly scrolling through long descriptions and checking that a same-item task/progress state refresh does not jump the view to the top. Also confirm the prerequisite review sheet still presents normally.
 - Current app code after Run #477 has not changed; subsequent commit `8760f12532324e027b9183a0c47c6c40f4edf54d` only documents this CI result. PR #2 remains Draft/Open/Unmerged; `main` remains unchanged.
+
+
+## 2026-12-07 — Preview fallback implementation passed CI Run #516
+
+- Latest app code SHA: `1c951d5a4e90bcfc897d9269696fb4c383ae573a`.
+- GitHub Actions Run #516: https://github.com/SX103057/111111111111111/actions/runs/47828615588; completed successfully at 2026-12-07T13:37:23Z UTC (second attempt). The first attempt was cancelled before build execution; rerun completed normally.
+- Generic iOS Release build succeeded; all 76 smoke tests passed, including `testSteamCMPublishedFileDetailsParser` and `testSteamWorkshopPreviewURLBatchParser`; local HTTP download progress/cancellation/status/bounded-response integration passed.
+- Live Steam prerequisite probes reconfirmed: Minty Spire 2 `3737336234` → BaseLib `3737335127`; BaseLib returned a parsed, verified empty RequiredItems list; target `3847749746` → RitsuLib `3747602295` through anonymous Steam CM. These are runner-side live metadata results, not physical iPad acceptance.
+- Steam directory/PICS/anonymous CM and STS2 Workshop browse probes completed. The optional manual Supply Station UGC transfer step was skipped; no new real UGC file transfer is claimed.
+- Supply Station catalog and descriptor probes both returned HTTP 502. Treat this as a provider availability failure during this CI run; it does not validate the provider's current health.
+- Unsigned IPA artifact ID `16066011114`, size 1,328,777 bytes, artifact URL https://github.com/SX103057/111111111111111/actions/runs/47828615588/artifacts/16066011114, expires `2026-12-14T13:37:16Z`. Uploaded artifact ZIP SHA-256: `80e58a95b1ad9b598f82482e2a2f8503b6a4077874643f30b1307321647198d8`. It must be signed before installation.
+- Required physical iPad acceptance: install this revision after signing; verify Supply Station images actually render and identify whether Steam Web API or Steam CM supplied their URLs; recheck prerequisite result/progress and repeat-download messaging for item `3847749746`. No image rendering or UI fix is claimed from CI alone.
+- PR #2 description updated with Run #516 and the acceptance boundary. PR remains Draft/Open/Unmerged; `main` remains unchanged.

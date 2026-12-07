@@ -38,9 +38,39 @@ struct SteamCMAnonymousClient: Sendable {
     private let serviceRequestTimeout = 15.0
     private static let lastResortCMServers = ["cmp2-tyo3.steamserver.net:443"]
     private let diagnosticLog: @Sendable (String) -> Void
+    private let accountSession: SteamCMAccountSession?
 
-    init(diagnosticLog: @escaping @Sendable (String) -> Void = { SteamDiagnosticLog.shared.append($0) }) {
+    init(
+        accountSession: SteamCMAccountSession? = nil,
+        diagnosticLog: @escaping @Sendable (String) -> Void = { SteamDiagnosticLog.shared.append($0) }
+    ) {
+        self.accountSession = accountSession
         self.diagnosticLog = diagnosticLog
+    }
+
+    func beginQRCodeAuthentication() async throws -> SteamCMQRCodeAuthChallenge {
+        let body = SteamCMMessageBuilder.qrBeginAuthRequestBody()
+        let response = try await performServiceMethod(
+            methodName: "Authentication.BeginAuthSessionViaQR#1",
+            requestBody: body,
+            nonAuthenticated: true
+        )
+        return try SteamCMQRCodeAuthParser.parseBeginResponse(response)
+    }
+
+    func pollQRCodeAuthentication(
+        challenge: SteamCMQRCodeAuthChallenge
+    ) async throws -> SteamCMQRCodeAuthUpdate {
+        let body = SteamCMMessageBuilder.qrPollAuthRequestBody(
+            clientID: challenge.clientID,
+            requestID: challenge.requestID
+        )
+        let response = try await performServiceMethod(
+            methodName: "Authentication.PollAuthSessionStatus#1",
+            requestBody: body,
+            nonAuthenticated: true
+        )
+        return try SteamCMQRCodeAuthParser.parsePollResponse(response, previous: challenge)
     }
 
     func requestManifestRequestCode(
@@ -337,7 +367,8 @@ struct SteamCMAnonymousClient: Sendable {
                 let buffer = try await requestPICSAppInfoBuffer(
                     appID: appID,
                     endpoint: endpoint,
-                    candidateNumber: index + 1
+                    candidateNumber: index + 1,
+                    nonAuthenticated: nonAuthenticated
                 )
                 let metadata = try SteamAppInfoParser.metadata(from: buffer)
                 let depotID = metadata.workshopDepotID
@@ -816,7 +847,8 @@ struct SteamCMAnonymousClient: Sendable {
 
     private func performServiceMethod(
         methodName: String,
-        requestBody: Data
+        requestBody: Data,
+        nonAuthenticated: Bool = false
     ) async throws -> Data {
         try Task.checkCancellation()
         let servers: [String]
@@ -856,7 +888,7 @@ struct SteamCMAnonymousClient: Sendable {
             } catch let error as SteamCMProtocolError {
                 if Task.isCancelled { throw CancellationError() }
                 switch error {
-                case .anonymousLogonRejected, .serviceMethodRejected,
+                case .anonymousLogonRejected, .authenticatedLogonRejected, .serviceMethodRejected,
                      .manifestRequestCodeUnavailable, .invalidAuthToken:
                     throw error
                 default:
@@ -1011,7 +1043,8 @@ struct SteamCMAnonymousClient: Sendable {
         candidateNumber: Int,
         requestMessageID: Int = SteamCMMessageBuilder.messageServiceMethodCallFromClient,
         responseMessageID: Int = SteamCMMessageBuilder.messageServiceMethodResponse,
-        targetJobName: String? = nil
+        targetJobName: String? = nil,
+        nonAuthenticated: Bool = false
     ) async throws -> Data {
         try Task.checkCancellation()
         guard let webSocketURL = URL(string: "wss://\(endpoint)/cmsocket/") else {
@@ -1047,24 +1080,42 @@ struct SteamCMAnonymousClient: Sendable {
 
             try await socket.send(.data(SteamCMMessageBuilder.clientHelloPacket()))
             diagnosticLog("CM candidate \(candidateNumber): ClientHello sent.")
-            try await socket.send(.data(SteamCMMessageBuilder.anonymousLogonPacket()))
-            diagnosticLog("CM candidate \(candidateNumber): anonymous ClientLogon sent.")
 
-            let sessionContext = try await receiveAnonymousLogon(socket)
-            try Task.checkCancellation()
-            diagnosticLog("CM candidate \(candidateNumber): anonymous LogonResponse accepted.")
+            let sessionContext: SteamCMSessionContext
             let jobID: UInt64 = 1
-            let requestPacket = try SteamCMMessageBuilder.clientRequestPacket(
-                messageID: requestMessageID,
-                jobID: jobID,
-                steamID: sessionContext.steamID,
-                sessionID: sessionContext.sessionID,
-                targetJobName: requestMessageID == SteamCMMessageBuilder.messageServiceMethodCallFromClient
-                    ? (targetJobName ?? methodName)
-                    : targetJobName,
-                body: requestBody
-            )
-            try await socket.send(.data(requestPacket))
+            if nonAuthenticated {
+                sessionContext = SteamCMSessionContext(steamID: 0, sessionID: 0, cellID: 0)
+                let requestPacket = try SteamCMMessageBuilder.nonAuthenticatedServiceMethodPacket(
+                    methodName: methodName,
+                    jobID: jobID,
+                    body: requestBody
+                )
+                try await socket.send(.data(requestPacket))
+                diagnosticLog("CM candidate \(candidateNumber): sent non-authenticated service method \(methodName) (request body withheld).")
+            } else {
+                if let accountSession {
+                    try await socket.send(.data(SteamCMMessageBuilder.authenticatedLogonPacket(account: accountSession)))
+                    diagnosticLog("CM candidate \(candidateNumber): token-based Steam ClientLogon sent (token withheld).")
+                    sessionContext = try await receiveAuthenticatedLogon(socket)
+                    diagnosticLog("CM candidate \(candidateNumber): authenticated LogonResponse accepted.")
+                } else {
+                    try await socket.send(.data(SteamCMMessageBuilder.anonymousLogonPacket()))
+                    diagnosticLog("CM candidate \(candidateNumber): anonymous ClientLogon sent.")
+                    sessionContext = try await receiveAnonymousLogon(socket)
+                    diagnosticLog("CM candidate \(candidateNumber): anonymous LogonResponse accepted.")
+                }
+                let requestPacket = try SteamCMMessageBuilder.clientRequestPacket(
+                    messageID: requestMessageID,
+                    jobID: jobID,
+                    steamID: sessionContext.steamID,
+                    sessionID: sessionContext.sessionID,
+                    targetJobName: requestMessageID == SteamCMMessageBuilder.messageServiceMethodCallFromClient
+                        ? (targetJobName ?? methodName)
+                        : targetJobName,
+                    body: requestBody
+                )
+                try await socket.send(.data(requestPacket))
+            }
             diagnosticLog("CM candidate \(candidateNumber): sent service method \(methodName) (request body withheld).")
 
             let response = try await receiveServiceResponse(
@@ -1081,6 +1132,62 @@ struct SteamCMAnonymousClient: Sendable {
             socket.cancel(with: .goingAway, reason: nil)
             session.invalidateAndCancel()
         })
+    }
+
+    private func receiveAuthenticatedLogon(_ socket: URLSessionWebSocketTask) async throws -> SteamCMSessionContext {
+        for _ in 0..<24 {
+            let packets: [SteamCMPacket]
+            do {
+                packets = try await receivePackets(socket)
+            } catch SteamCMProtocolError.requestTimedOut {
+                throw SteamCMProtocolError.logonResponseTimedOut
+            }
+
+            for packet in packets {
+                if packet.messageID == SteamCMMessageBuilder.messageClientLogOnResponse {
+                    let fields = try SteamProtobufMessage.decode(packet.body)
+                    let resultCode = Int32(truncatingIfNeeded: SteamProtobufMessage.firstVarint(1, in: fields) ?? 2)
+                    guard resultCode == 1 else {
+                        throw SteamCMProtocolError.authenticatedLogonRejected(
+                            resultCode,
+                            packet.header.errorMessage
+                        )
+                    }
+                    let sessionID = packet.header.clientSessionID ?? 0
+                    guard sessionID != 0,
+                          let steamID = packet.header.steamID,
+                          steamID != 0 else {
+                        throw SteamCMProtocolError.malformedPacket
+                    }
+                    return SteamCMSessionContext(
+                        steamID: steamID,
+                        sessionID: sessionID,
+                        cellID: UInt32(truncatingIfNeeded: SteamProtobufMessage.firstVarint(7, in: fields) ?? 0)
+                    )
+                }
+                if packet.messageID == SteamCMMessageBuilder.messageClientHeartBeat {
+                    let heartbeatFields = try SteamProtobufMessage.decode(packet.body)
+                    if SteamProtobufMessage.firstVarint(1, in: heartbeatFields) == 1 {
+                        let reply = try SteamCMMessageBuilder.heartbeatReplyPacket(
+                            steamID: packet.header.steamID ?? 0,
+                            sessionID: packet.header.clientSessionID ?? 0
+                        )
+                        try await socket.send(.data(reply))
+                    }
+                    continue
+                }
+                if packet.messageID == SteamCMMessageBuilder.messageClientLoggedOff {
+                    throw SteamCMProtocolError.authenticatedLogonRejected(
+                        Int32(truncatingIfNeeded: SteamProtobufMessage.firstVarint(
+                            1,
+                            in: try SteamProtobufMessage.decode(packet.body)
+                        ) ?? 0),
+                        packet.header.errorMessage
+                    )
+                }
+            }
+        }
+        throw SteamCMProtocolError.logonResponseTimedOut
     }
 
     private func receiveAnonymousLogon(_ socket: URLSessionWebSocketTask) async throws -> SteamCMSessionContext {
@@ -1266,6 +1373,101 @@ private final class SteamCMTimeoutFlag: @unchecked Sendable {
         lock.lock()
         fired = true
         lock.unlock()
+    }
+}
+
+final class SteamAccountSessionVault: @unchecked Sendable {
+    static let shared = SteamAccountSessionVault()
+
+    private let lock = NSLock()
+    private var cachedSession: SteamCMAccountSession?
+    private let keychainService = Bundle.main.bundleIdentifier ?? "com.sx103057.workshopdownloader"
+    private let keychainAccount = "steam-refresh-session"
+
+    private init() {}
+
+    func current() -> SteamCMAccountSession? {
+        lock.lock()
+        if let cachedSession {
+            lock.unlock()
+            return cachedSession
+        }
+        lock.unlock()
+
+        guard let session = loadFromKeychain() else {
+            return nil
+        }
+        lock.lock()
+        cachedSession = session
+        lock.unlock()
+        return session
+    }
+
+    func store(_ session: SteamCMAccountSession, rememberOnThisDevice: Bool) throws {
+        guard !session.accountName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !session.refreshToken.isEmpty else {
+            throw SteamCMProtocolError.malformedProtobuf
+        }
+        lock.lock()
+        cachedSession = session
+        lock.unlock()
+
+        if rememberOnThisDevice {
+            try saveToKeychain(session)
+        } else {
+            deleteFromKeychain()
+        }
+    }
+
+    func clear() {
+        lock.lock()
+        cachedSession = nil
+        lock.unlock()
+        deleteFromKeychain()
+    }
+
+    private func keychainQuery() -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: keychainAccount
+        ]
+    }
+
+    private func loadFromKeychain() -> SteamCMAccountSession? {
+        var query = keychainQuery()
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        guard status == errSecSuccess,
+              let data = result as? Data else {
+            return nil
+        }
+        return try? JSONDecoder().decode(SteamCMAccountSession.self, from: data)
+    }
+
+    private func saveToKeychain(_ session: SteamCMAccountSession) throws {
+        let data = try JSONEncoder().encode(session)
+        let query = keychainQuery()
+        SecItemDelete(query as CFDictionary)
+
+        var attributes = query
+        attributes[kSecValueData as String] = data
+        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        let status = SecItemAdd(attributes as CFDictionary, nil)
+        guard status == errSecSuccess else {
+            throw NSError(
+                domain: NSOSStatusErrorDomain,
+                code: Int(status),
+                userInfo: [NSLocalizedDescriptionKey: "无法将 Steam 登录令牌安全保存到本机 Keychain。"]
+            )
+        }
+    }
+
+    private func deleteFromKeychain() {
+        let query = keychainQuery()
+        SecItemDelete(query as CFDictionary)
     }
 }
 

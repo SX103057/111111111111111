@@ -770,7 +770,7 @@ enum SteamWorkshopBrowseParser {
 
             let anchorAttributes = String(section[attributesRange])
             let hasRequiredLinkClass = anchorAttributes.range(
-                of: #"(?i)\bclass\s*=\s*["'][^"']*\brequiredItem\b"#,
+                of: #"(?i)\bclass\s*=\s*["'][^"']*\brequiredItem[\w-]*"#,
                 options: .regularExpression
             ) != nil
             let decodedHref = decodeHTML(String(section[hrefRange]))

@@ -5209,11 +5209,11 @@ enum ManifestParserSmokeTests {
         let elapsed = ProcessInfo.processInfo.systemUptime - startedAt
         precondition(expansion.deadlineReached, "the overall prerequisite deadline must be reported")
         precondition(
-            expansion.orderedItems.map(\\.publishedFileID) == ["612", "611"],
+            expansion.orderedItems.map(\.publishedFileID) == ["612", "611"],
             "already-discovered nested dependencies must be preserved in dependency-first order"
         )
         precondition(
-            expansion.unresolvedItems.map(\\.publishedFileID) == ["612"],
+            expansion.unresolvedItems.map(\.publishedFileID) == ["612"],
             "the nested lookup that ran out of budget must remain unverified"
         )
         precondition(elapsed < 1.6, "the graph must stop near its single global deadline")

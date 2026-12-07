@@ -152,7 +152,7 @@ enum SteamDepotStorageBudget {
         decodedChunkBytes: UInt64,
         totalOutputBytes: UInt64,
         availableBytes: UInt64,
-        safetyReserveBytes: UInt64 = safetyReserveBytes
+        safetyReserveBytes: UInt64 = 512 * 1024 * 1024
     ) throws -> UInt64 {
         let required = try requiredBytes(
             decodedChunkBytes: decodedChunkBytes,
@@ -1021,7 +1021,7 @@ extension SteamContentDirectoryClient {
             .map(\.size)
             .max() ?? 0
         SteamDiagnosticLog.shared.append(
-            "\(sourceName): storage preflight passed; files=\(manifest.files.filter(\\.isRegularFile).count), uniqueChunks=\(manifest.uniqueChunks.count), largestFileBytes=\(largestFileBytes), totalOutputBytes=\(totalOutputBytes), decodedChunkBytes=\(totalDecodedBytes), availableBytes=\(availableBytes), requiredWithReserveBytes=\(requiredBytes), perFileLimitBytes=\(maximumFileBytes)."
+            "\(sourceName): storage preflight passed; files=\(manifest.files.filter(\.isRegularFile).count), uniqueChunks=\(manifest.uniqueChunks.count), largestFileBytes=\(largestFileBytes), totalOutputBytes=\(totalOutputBytes), decodedChunkBytes=\(totalDecodedBytes), availableBytes=\(availableBytes), requiredWithReserveBytes=\(requiredBytes), perFileLimitBytes=\(maximumFileBytes)."
         )
         if sourceName == "Supply Station" {
             print(

@@ -409,6 +409,12 @@ enum SteamWorkshopManifestResolver {
         }
 
         let candidates = candidatesByID.values.sorted { left, right in
+            if left.source == .currentDefault && right.source != .currentDefault {
+                return false
+            }
+            if right.source == .currentDefault && left.source != .currentDefault {
+                return true
+            }
             if left.timestampEpochSeconds != right.timestampEpochSeconds {
                 return left.timestampEpochSeconds > right.timestampEpochSeconds
             }

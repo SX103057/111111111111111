@@ -45,6 +45,7 @@ struct ContentView: View {
     @State private var supplyStationError: String?
     @State private var supplyStationDetails: SupplyStationCatalogItem?
     @State private var isLookingUpSupplyStation = false
+    @State private var supplyStationDetailError: String?
 
     @State private var itemDetails: SteamWorkshopItemDetails?
     @State private var prerequisitePrompt: WorkshopPrerequisitePrompt?
@@ -500,23 +501,9 @@ struct ContentView: View {
 
             ForEach(supplyStationItems) { item in
                 HStack(alignment: .top, spacing: 10) {
-                    if let previewURL = item.displayPreviewURL {
-                        AsyncImage(url: previewURL) { phase in
-                            if let image = phase.image {
-                                image.resizable().scaledToFill()
-                            } else {
-                                RoundedRectangle(cornerRadius: 8).fill(.quaternary)
-                                    .overlay(Image(systemName: "photo").foregroundStyle(.secondary))
-                            }
-                        }
+                    SupplyStationPreviewImage(urls: item.previewURLs, contentMode: .fill)
                         .frame(width: 76, height: 58)
                         .clipShape(RoundedRectangle(cornerRadius: 8))
-                    } else {
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(.quaternary)
-                            .frame(width: 76, height: 58)
-                            .overlay(Image(systemName: "photo").foregroundStyle(.secondary))
-                    }
 
                     VStack(alignment: .leading, spacing: 4) {
                         Text(item.title)
@@ -618,6 +605,17 @@ struct ContentView: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
 
+            if isLookingUpSupplyStation {
+                Text("正在补全详情；当前先显示搜索结果已返回的信息。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            if let supplyStationDetailError {
+                Text(supplyStationDetailError)
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
+            }
+
             Text("AppID \(appIDString ?? "未知") · ID \(item.publishedFileID)")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -640,15 +638,9 @@ struct ContentView: View {
                 LabeledContent("补给站发布时间", value: createdAt)
             }
 
-            if let imageURL = item.displayPreviewURL {
-                AsyncImage(url: imageURL) { phase in
-                    if let image = phase.image {
-                        image.resizable().scaledToFit()
-                    } else {
-                        ProgressView()
-                    }
-                }
-                .frame(maxHeight: 220)
+            if !item.previewURLs.isEmpty {
+                SupplyStationPreviewImage(urls: item.previewURLs, contentMode: .fit)
+                    .frame(maxHeight: 220)
             }
 
             if let fileSize = item.fileSizeBytes, fileSize > 0 {
@@ -1944,8 +1936,12 @@ struct ContentView: View {
             supplyStationError = "补给站条目标识与当前 AppID 不匹配，已停止打开详情。"
             return
         }
+
+        // Open immediately with the metadata already returned by the catalog.
+        // The full item endpoint enriches the sheet asynchronously instead of blocking it.
+        supplyStationDetailError = nil
+        supplyStationDetails = summary
         isLookingUpSupplyStation = true
-        supplyStationError = nil
         defer { isLookingUpSupplyStation = false }
 
         do {
@@ -1957,18 +1953,42 @@ struct ContentView: View {
                   detail.publishedFileID == summary.publishedFileID else {
                 throw SupplyStationAPIError.invalidResponse
             }
-            var displayDetail = detail
-            if detail.previewURL == nil && detail.imageURLs.isEmpty,
-               let previews = try? await steamClient.fetchPreviewURLs(
-                    appID: expectedAppID,
-                    publishedFileIDs: [detail.publishedFileID]
-               ) {
-                displayDetail.steamPreviewURL = previews[detail.publishedFileID]
+            guard supplyStationDetails?.appID == expectedAppID,
+                  supplyStationDetails?.publishedFileID == summary.publishedFileID else {
+                return
             }
-            supplyStationDetails = displayDetail
+
+            supplyStationDetails = detail
+            supplyStationDetailError = nil
+
+            // Preview fallback is display-only and must not hold up the detail sheet.
+            if detail.previewURLs.isEmpty {
+                let publishedFileID = detail.publishedFileID
+                Task { @MainActor in
+                    guard let previews = try? await steamClient.fetchPreviewURLs(
+                        appID: expectedAppID,
+                        publishedFileIDs: [publishedFileID]
+                    ), let preview = previews[publishedFileID] else {
+                        return
+                    }
+                    guard var activeDetail = supplyStationDetails,
+                          activeDetail.appID == expectedAppID,
+                          activeDetail.publishedFileID == publishedFileID else {
+                        return
+                    }
+                    activeDetail.steamPreviewURL = preview
+                    supplyStationDetails = activeDetail
+                }
+            }
         } catch {
-            supplyStationError = "补给站详情请求失败：\(error.localizedDescription)"
-            SteamDiagnosticLog.shared.append("Supply Station detail failed: \(SteamDiagnosticLog.describe(error)).")
+            guard supplyStationDetails?.appID == expectedAppID,
+                  supplyStationDetails?.publishedFileID == summary.publishedFileID else {
+                return
+            }
+            supplyStationDetailError = "详情补充失败，当前仍显示搜索结果中的信息：\(error.localizedDescription)"
+            SteamDiagnosticLog.shared.append(
+                "Supply Station detail refresh failed: appID=\(expectedAppID), publishedFileID=\(summary.publishedFileID), error=\(SteamDiagnosticLog.describe(error))."
+            )
         }
     }
 
@@ -2131,7 +2151,8 @@ struct ContentView: View {
                 rootPublishedFileID: parent.publishedFileID,
                 initialItems: requiredItems,
                 maximumDepth: 8,
-                maximumItems: 100
+                maximumItems: 100,
+                maximumConcurrentRequests: 4
             ) { dependencyID in
                 await steamClient.fetchRequiredItems(publishedFileID: dependencyID)
             }
@@ -3247,5 +3268,53 @@ private struct WorkshopPlainTextView: View {
             guard !Task.isCancelled else { return }
             renderedText = result
         }
+    }
+}
+
+private struct SupplyStationPreviewImage: View {
+    let urls: [URL]
+    let contentMode: ContentMode
+
+    @State private var candidateIndex = 0
+    @State private var allCandidatesFailed = false
+
+    var body: some View {
+        Group {
+            if urls.isEmpty || allCandidatesFailed {
+                placeholder
+            } else {
+                AsyncImage(url: urls[candidateIndex]) { phase in
+                    let failed = phase.error != nil
+                    Group {
+                        if let image = phase.image {
+                            image.resizable().aspectRatio(contentMode: contentMode)
+                        } else if failed {
+                            placeholder
+                        } else {
+                            ProgressView()
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .onChange(of: failed) { didFail in
+                        guard didFail else { return }
+                        if candidateIndex + 1 < urls.count {
+                            candidateIndex += 1
+                        } else {
+                            allCandidatesFailed = true
+                        }
+                    }
+                }
+                .id(urls[candidateIndex].absoluteString)
+            }
+        }
+    }
+
+    private var placeholder: some View {
+        RoundedRectangle(cornerRadius: 8)
+            .fill(.quaternary)
+            .overlay(
+                Image(systemName: "photo")
+                    .foregroundStyle(.secondary)
+            )
     }
 }

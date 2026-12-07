@@ -3594,9 +3594,10 @@ enum ManifestParserSmokeTests {
         let targetID = "3847749746"
 
         let minty = try await client.requestWorkshopRequiredItems(publishedFileID: mintyID)
-        let mintyIDs = minty.map(\\.publishedFileID)
+        let mintyIDs = minty.map(\.publishedFileID)
+        let mintyIDsDescription = mintyIDs.joined(separator: ",")
         FileHandle.standardError.write(
-            Data("LIVE STS2 Steam CM dependencies: parent=\\(mintyID), count=\\(minty.count), ids=\\(mintyIDs.joined(separator: \",\")).\\n".utf8)
+            Data("LIVE STS2 Steam CM dependencies: parent=\(mintyID), count=\(minty.count), ids=\(mintyIDsDescription).\n".utf8)
         )
         guard minty.contains(where: { $0.publishedFileID == expectedBaseLibID }) else {
             throw NSError(
@@ -3614,16 +3615,17 @@ enum ManifestParserSmokeTests {
                 userInfo: [NSLocalizedDescriptionKey: "Steam CM BaseLib returned unexpected child dependencies"]
             )
         }
-        FileHandle.standardError.write(Data("LIVE STS2 Steam CM verified Minty -> BaseLib and BaseLib empty.\\n".utf8))
+        FileHandle.standardError.write(Data("LIVE STS2 Steam CM verified Minty -> BaseLib and BaseLib empty.\n".utf8))
 
         do {
             let target = try await client.requestWorkshopRequiredItems(publishedFileID: targetID)
+            let targetIDsDescription = target.map(\.publishedFileID).joined(separator: ",")
             FileHandle.standardError.write(
-                Data("LIVE STS2 Steam CM target: PublishedFileID=\\(targetID), state=verified, count=\\(target.count), ids=\\(target.map(\\.publishedFileID).joined(separator: \",\")).\\n".utf8)
+                Data("LIVE STS2 Steam CM target: PublishedFileID=\(targetID), state=verified, count=\(target.count), ids=\(targetIDsDescription).\n".utf8)
             )
         } catch {
             FileHandle.standardError.write(
-                Data("LIVE STS2 Steam CM target unavailable: PublishedFileID=\\(targetID), error=\\(SteamDiagnosticLog.describe(error)).\\n".utf8)
+                Data("LIVE STS2 Steam CM target unavailable: PublishedFileID=\(targetID), error=\(SteamDiagnosticLog.describe(error)).\n".utf8)
             )
         }
     }

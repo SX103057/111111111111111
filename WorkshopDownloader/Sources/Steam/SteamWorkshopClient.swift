@@ -106,38 +106,54 @@ enum WorkshopOutputDirectoryName {
 }
 
 enum SteamWorkshopBrowseSort: String, CaseIterable, Identifiable {
+    case searchRelevance
+    case topRated
+    case mostPopularToday
     case trending7Days
     case trending30Days
+    case mostPopularYear
     case mostSubscribed
-    case recentlyUpdated
     case mostRecent
+    case recentlyUpdated
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .trending7Days: return "热门（近 7 天）"
-        case .trending30Days: return "热门（近 30 天）"
-        case .mostSubscribed: return "最多订阅"
+        case .searchRelevance: return "搜索相关度"
+        case .topRated: return "最受好评（发布至今）"
+        case .mostPopularToday: return "最热门（今天）"
+        case .trending7Days: return "最热门（近 7 天）"
+        case .trending30Days: return "最热门（近 30 天）"
+        case .mostPopularYear: return "最热门（近一年）"
+        case .mostSubscribed: return "订阅者总计"
+        case .mostRecent: return "最近发布"
         case .recentlyUpdated: return "最近更新"
-        case .mostRecent: return "最新发布"
         }
     }
 
+    /// Public Steam Workshop browse sorts. Steamworks playtime query types are
+    /// client-side API values and are not public web browse sorts.
     var browseSort: String {
         switch self {
-        case .trending7Days, .trending30Days: return "trend"
+        case .searchRelevance: return "relevance"
+        case .topRated: return "toprated"
+        case .mostPopularToday, .trending7Days, .trending30Days, .mostPopularYear:
+            return "trend"
         case .mostSubscribed: return "totaluniquesubscribers"
-        case .recentlyUpdated: return "lastupdated"
         case .mostRecent: return "mostrecent"
+        case .recentlyUpdated: return "lastupdated"
         }
     }
 
     var days: String? {
         switch self {
+        case .mostPopularToday: return "1"
         case .trending7Days: return "7"
         case .trending30Days: return "30"
-        case .mostSubscribed, .recentlyUpdated, .mostRecent: return nil
+        case .mostPopularYear: return "365"
+        case .searchRelevance, .topRated, .mostSubscribed, .mostRecent, .recentlyUpdated:
+            return nil
         }
     }
 
@@ -165,18 +181,22 @@ struct SteamWorkshopClient {
         guard UInt32(normalizedAppID) != nil, page > 0 else {
             throw SteamWorkshopClientError.invalidIdentifier
         }
+        let normalizedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveSort = normalizedQuery.isEmpty && sort == .searchRelevance
+            ? SteamWorkshopBrowseSort.trending7Days
+            : sort
         var components = URLComponents(string: "https://steamcommunity.com/workshop/browse/")!
         components.queryItems = [
             URLQueryItem(name: "appid", value: normalizedAppID),
-            URLQueryItem(name: "searchtext", value: query),
+            URLQueryItem(name: "searchtext", value: normalizedQuery),
             URLQueryItem(name: "childpublishedfileid", value: "0"),
             URLQueryItem(name: "l", value: "schinese"),
-            URLQueryItem(name: "browsesort", value: sort.browseSort),
+            URLQueryItem(name: "browsesort", value: effectiveSort.browseSort),
             URLQueryItem(name: "section", value: "readytouseitems"),
             URLQueryItem(name: "p", value: String(page)),
             URLQueryItem(name: "numperpage", value: "30")
         ]
-        if let days = sort.days {
+        if let days = effectiveSort.days {
             components.queryItems?.append(URLQueryItem(name: "days", value: days))
         }
         guard let url = components.url else {
@@ -187,7 +207,7 @@ struct SteamWorkshopClient {
         request.timeoutInterval = 30
         request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
         request.setValue("Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
-        SteamDiagnosticLog.shared.append("Workshop browse: requesting AppID=\(normalizedAppID), page=\(page), sort=\(sort.rawValue), browseSort=\(sort.browseSort), days=\(sort.days ?? "all"), queryLength=\(query.utf8.count).")
+        SteamDiagnosticLog.shared.append("Workshop browse: requesting AppID=\(normalizedAppID), page=\(page), selectedSort=\(sort.rawValue), effectiveSort=\(effectiveSort.rawValue), browseSort=\(effectiveSort.browseSort), days=\(effectiveSort.days ?? "all"), queryLength=\(normalizedQuery.utf8.count).")
         let (data, response) = try await responseWithRetry(request)
         guard let http = response as? HTTPURLResponse else {
             throw SteamWorkshopClientError.invalidResponse
@@ -197,11 +217,11 @@ struct SteamWorkshopClient {
             throw SteamWorkshopClientError.httpStatus(http.statusCode)
         }
         let result = SteamWorkshopBrowseParser.parse(html, appID: normalizedAppID, fallbackPage: page)
-        SteamDiagnosticLog.shared.append("Workshop browse: parsed items=\(result.items.count), hasNextPage=\(result.hasNextPage), sort=\(sort.rawValue), queryLength=\(query.utf8.count).")
+        SteamDiagnosticLog.shared.append("Workshop browse: parsed items=\(result.items.count), hasNextPage=\(result.hasNextPage), effectiveSort=\(effectiveSort.rawValue), queryLength=\(normalizedQuery.utf8.count).")
         for item in result.items.prefix(10) {
-            let titleMatch = !query.isEmpty && item.title.localizedStandardContains(query)
-            let descriptionMatch = !query.isEmpty && item.description.localizedStandardContains(query)
-            let tagMatch = !query.isEmpty && item.tags.contains { $0.localizedStandardContains(query) }
+            let titleMatch = !normalizedQuery.isEmpty && item.title.localizedStandardContains(normalizedQuery)
+            let descriptionMatch = !normalizedQuery.isEmpty && item.description.localizedStandardContains(normalizedQuery)
+            let tagMatch = !normalizedQuery.isEmpty && item.tags.contains { $0.localizedStandardContains(normalizedQuery) }
             let tags = item.tags.joined(separator: " | ")
             SteamDiagnosticLog.shared.append(
                 "Workshop result: id=\(item.publishedFileID), title=\(item.title), titleMatchesQuery=\(titleMatch), shortDescriptionMatchesQuery=\(descriptionMatch), tagMatchesQuery=\(tagMatch), tags=\(tags)."
@@ -692,7 +712,7 @@ enum SteamWorkshopBrowseParser {
     ) -> [SteamWorkshopRequiredItem]? {
         guard html.utf8.count <= 2 * 1024 * 1024 else { return nil }
 
-        let openingPattern = #"(?is)<div\b(?=[^>]*\bid\s*=\s*["']RequiredItems["'])[^>]*>"#
+        let openingPattern = #"(?is)<div\b(?=[^>]*(?:\bid\s*=\s*["']RequiredItems["']|\bclass\s*=\s*["'][^"']*\bRequiredItems\b[^"']*["']))[^>]*>"#
         guard let openingRegex = try? NSRegularExpression(pattern: openingPattern),
               let opening = openingRegex.firstMatch(
                 in: html,
@@ -767,14 +787,20 @@ enum SteamWorkshopBrowseParser {
             }
 
             let anchorBody = String(section[bodyRange])
-            guard let itemMatch = requiredItemRegex.firstMatch(
+            let itemTitleHTML: String
+            if let itemMatch = requiredItemRegex.firstMatch(
                 in: anchorBody,
                 range: NSRange(anchorBody.startIndex..., in: anchorBody)
-            ), let titleRange = Range(itemMatch.range(at: 1), in: anchorBody) else {
-                continue
+            ), let titleRange = Range(itemMatch.range(at: 1), in: anchorBody) {
+                itemTitleHTML = String(anchorBody[titleRange])
+            } else {
+                // Steam can render the required item as a plain link without
+                // the legacy inner .requiredItem wrapper.
+                itemTitleHTML = anchorBody
             }
 
-            let title = plainTextDescription(String(anchorBody[titleRange]))
+            let title = plainTextDescription(itemTitleHTML)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
             guard seen.insert(publishedFileID).inserted else { continue }
 
             result.append(

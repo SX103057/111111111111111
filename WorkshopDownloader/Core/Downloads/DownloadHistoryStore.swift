@@ -240,6 +240,63 @@ struct DownloadPrerequisiteResolution {
 /// A prerequisite is locally available only when a completed history entry still
 /// resolves every file recorded for that Workshop item. Queued/running work is
 /// reported separately so the caller can append the parent after that work.
+struct WorkshopPrerequisiteGraphExpansion {
+    let orderedItems: [SteamWorkshopRequiredItem]
+    let unresolvedItems: [SteamWorkshopRequiredItem]
+}
+
+enum WorkshopPrerequisiteGraphError: LocalizedError {
+    case depthLimit
+    case itemLimit
+
+    var errorDescription: String? {
+        switch self {
+        case .depthLimit: return "前置 Mod 依赖层级超过安全上限，已停止展开。"
+        case .itemLimit: return "前置 Mod 数量超过安全上限，已停止展开。"
+        }
+    }
+}
+
+/// Expands RequiredItems in post-order with duplicate and cycle protection.
+/// Missing metadata is preserved as unresolved rather than silently treated as an empty list.
+enum WorkshopPrerequisiteGraphExpander {
+    static func expand(
+        rootPublishedFileID: String,
+        initialItems: [SteamWorkshopRequiredItem],
+        maximumDepth: Int = 8,
+        maximumItems: Int = 100,
+        fetchRequiredItems: (String) async -> [SteamWorkshopRequiredItem]?
+    ) async throws -> WorkshopPrerequisiteGraphExpansion {
+        var visited: Set<String> = []
+        if let rootID = UInt64(rootPublishedFileID), rootID > 0 { visited.insert(String(rootID)) }
+        var orderedItems: [SteamWorkshopRequiredItem] = []
+        var unresolvedItems: [SteamWorkshopRequiredItem] = []
+
+        func visit(_ item: SteamWorkshopRequiredItem, depth: Int) async throws {
+            guard depth <= maximumDepth else { throw WorkshopPrerequisiteGraphError.depthLimit }
+            guard let numericID = UInt64(item.publishedFileID), numericID > 0 else { return }
+            let normalizedID = String(numericID)
+            guard visited.insert(normalizedID).inserted else { return }
+            guard visited.count - 1 <= maximumItems else { throw WorkshopPrerequisiteGraphError.itemLimit }
+
+            if let children = await fetchRequiredItems(normalizedID) {
+                for child in children { try await visit(child, depth: depth + 1) }
+            } else {
+                unresolvedItems.append(
+                    SteamWorkshopRequiredItem(publishedFileID: normalizedID, title: item.title)
+                )
+            }
+
+            orderedItems.append(
+                SteamWorkshopRequiredItem(publishedFileID: normalizedID, title: item.title)
+            )
+        }
+
+        for item in initialItems { try await visit(item, depth: 1) }
+        return WorkshopPrerequisiteGraphExpansion(orderedItems: orderedItems, unresolvedItems: unresolvedItems)
+    }
+}
+
 enum DownloadPrerequisiteResolver {
     static func resolve(
         requiredItems: [SteamWorkshopRequiredItem],

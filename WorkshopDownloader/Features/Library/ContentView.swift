@@ -28,7 +28,7 @@ struct ContentView: View {
     @State private var appID = "2868840"
     @State private var publishedFileID = ""
     @State private var browseQuery = ""
-    @State private var browseSort: SteamWorkshopBrowseSort = .trending7Days
+    @State private var browseSort: SteamWorkshopBrowseSort = .searchRelevance
     @State private var browseItems: [SteamWorkshopBrowseItem] = []
     @State private var browsePage = 1
     @State private var browseHasNextPage = false
@@ -171,7 +171,9 @@ struct ContentView: View {
         ) {
             if let prompt = prerequisitePrompt {
                 if !prompt.missingItems.isEmpty {
-                    Button("下载缺失前置并排队当前 Mod") {
+                    Button(prompt.unresolvedItems.isEmpty
+                        ? "下载全部缺失前置并排队当前 Mod"
+                        : "下载已知缺失前置并继续（另有依赖未核实）") {
                         queueMissingPrerequisitesAndCurrent(prompt)
                     }
                 }
@@ -189,8 +191,9 @@ struct ContentView: View {
     }
 
     private var discoveryContent: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 18) {
+        ScrollViewReader { scrollProxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("STS2 工坊下载")
                         .font(.headline)
@@ -242,18 +245,32 @@ struct ContentView: View {
                         .disabled(isBrowsing)
                         .onChange(of: browseSort) { _ in
                             if !browseItems.isEmpty {
-                                Task { await searchWorkshop(reset: true) }
+                                Task {
+                                    await searchWorkshop(page: 1)
+                                    withAnimation { scrollProxy.scrollTo("steam-workshop-results-top", anchor: .top) }
+                                }
                             }
                         }
+                        Text("输入关键词时使用 Steam 搜索相关度；空搜索默认回退到近 7 天热门。游戏时间排序属于 Steamworks 客户端查询类型，公开网页浏览接口不提供相同的六种排序。")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
 
                         HStack(spacing: 8) {
                             TextField("搜索 Steam 公开工坊条目", text: $browseQuery)
                                 .textFieldStyle(.roundedBorder)
                                 .submitLabel(.search)
                                 .disabled(isBrowsing)
-                                .onSubmit { Task { await searchWorkshop(reset: true) } }
+                                .onSubmit {
+                                    Task {
+                                        await searchWorkshop(page: 1)
+                                        withAnimation { scrollProxy.scrollTo("steam-workshop-results-top", anchor: .top) }
+                                    }
+                                }
                             Button {
-                                Task { await searchWorkshop(reset: true) }
+                                Task {
+                                    await searchWorkshop(page: 1)
+                                    withAnimation { scrollProxy.scrollTo("steam-workshop-results-top", anchor: .top) }
+                                }
                             } label: {
                                 if isBrowsing { ProgressView() } else { Image(systemName: "magnifyingglass") }
                             }
@@ -322,6 +339,7 @@ struct ContentView: View {
                     LazyVStack(alignment: .leading, spacing: 10) {
                         Text("公开工坊结果 · 第 \(browsePage) 页")
                             .font(.headline)
+                            .id("steam-workshop-results-top")
                         ForEach(browseItems) { item in
                             HStack(spacing: 10) {
                                 Group {
@@ -380,12 +398,19 @@ struct ContentView: View {
                                 }
                                 .buttonStyle(.bordered)
                                 .disabled(isBrowsing || isLookingUp)
+                                if let originalURL = steamWorkshopURL(item.publishedFileID) {
+                                    Link("Steam 原始页面", destination: originalURL)
+                                        .font(.caption)
+                                }
                             }
                             .padding(.vertical, 4)
                         }
                         HStack(spacing: 12) {
                             Button {
-                                Task { await searchWorkshop(page: browsePage - 1) }
+                                Task {
+                                    await searchWorkshop(page: browsePage - 1)
+                                    withAnimation { scrollProxy.scrollTo("steam-workshop-results-top", anchor: .top) }
+                                }
                             } label: {
                                 Label("上一页", systemImage: "chevron.left")
                             }
@@ -401,7 +426,10 @@ struct ContentView: View {
                             Spacer(minLength: 8)
 
                             Button {
-                                Task { await searchWorkshop(page: browsePage + 1) }
+                                Task {
+                                    await searchWorkshop(page: browsePage + 1)
+                                    withAnimation { scrollProxy.scrollTo("steam-workshop-results-top", anchor: .top) }
+                                }
                             } label: {
                                 HStack(spacing: 4) {
                                     Text(isBrowsing ? "加载中" : "下一页")
@@ -469,8 +497,9 @@ struct ContentView: View {
                         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
                 }
 
+                }
+                .padding()
             }
-            .padding()
         }
     }
 
@@ -752,6 +781,11 @@ struct ContentView: View {
         return LazyVStack(alignment: .leading, spacing: 12) {
             Text(item.title)
                 .font(.title3.weight(.semibold))
+
+            if let originalURL = steamWorkshopURL(item.publishedFileID) {
+                Link("前往 Steam 原始页面", destination: originalURL)
+                    .font(.footnote)
+            }
 
             Text("AppID \(item.appID) · ID \(item.publishedFileID)")
                 .font(.caption)
@@ -1903,10 +1937,21 @@ struct ContentView: View {
         }
     }
 
+    private func steamWorkshopURL(_ publishedFileID: String) -> URL? {
+        guard let numericID = UInt64(publishedFileID), numericID > 0 else { return nil }
+        var components = URLComponents(string: "https://steamcommunity.com/sharedfiles/filedetails/")!
+        components.queryItems = [
+            URLQueryItem(name: "id", value: String(numericID)),
+            URLQueryItem(name: "l", value: "schinese")
+        ]
+        return components.url
+    }
+
     private func prerequisiteKey(appID: String, publishedFileID: String) -> String {
         "\(appID):\(publishedFileID)"
     }
 
+    @MainActor
     private func requestWorkshopDownload(
         _ parent: PreparedWorkshopDownload,
         requiredItems: [SteamWorkshopRequiredItem]?
@@ -1916,21 +1961,27 @@ struct ContentView: View {
             return
         }
         prerequisiteCheckingKey = parent.key
-        evaluatePrerequisites(requiredItems, for: parent)
+        Task { @MainActor in
+            await evaluatePrerequisites(requiredItems, for: parent)
+        }
     }
 
+    @MainActor
     private func evaluatePrerequisites(
         _ requiredItems: [SteamWorkshopRequiredItem]?,
         for parent: PreparedWorkshopDownload
-    ) {
-        prerequisiteCheckingKey = nil
+    ) async {
+        defer {
+            if prerequisiteCheckingKey == parent.key { prerequisiteCheckingKey = nil }
+        }
         guard let requiredItems else {
             prerequisitePrompt = WorkshopPrerequisitePrompt(
                 parent: parent,
                 requiredItems: [],
                 missingItems: [],
                 queuedItems: [],
-                unavailableReason: "没有从 Steam 页面取得可验证的 RequiredItems 清单。无法据此判断该 Mod 是否没有前置项目。"
+                unresolvedItems: [],
+                unavailableReason: "Steam 页面没有返回可验证的 RequiredItems 区块。无法据此断定该 Mod 没有前置项目。"
             )
             SteamDiagnosticLog.shared.append(
                 "Workshop prerequisite check: unavailable, appID=\(parent.appID), PublishedFileID=\(parent.publishedFileID), source=\(parent.source.rawValue)."
@@ -1953,39 +2004,62 @@ struct ContentView: View {
                 requiredItems: requiredItems,
                 missingItems: [],
                 queuedItems: [],
+                unresolvedItems: [],
                 unavailableReason: "无法访问本地下载目录，因此不能核实哪些前置 Mod 已经下载。"
             )
             return
         }
 
-        let resolution = DownloadPrerequisiteResolver.resolve(
-            requiredItems: requiredItems,
-            appID: parent.appID,
-            source: parent.source,
-            historyEntries: downloadHistory,
-            taskRecords: downloadTasks,
-            documentsDirectory: documentsDirectory
-        )
-        SteamDiagnosticLog.shared.append(
-            "Workshop prerequisite check: appID=\(parent.appID), PublishedFileID=\(parent.publishedFileID), declared=\(requiredItems.count), missing=\(resolution.missingItems.count), queued=\(resolution.queuedItems.count), source=\(parent.source.rawValue)."
-        )
-        guard !resolution.missingItems.isEmpty else {
-            statusMessage = resolution.queuedItems.isEmpty
-                ? "已核实前置 Mod 在当前来源均有可用的本地下载文件。"
-                : "当前来源下未下载的前置 Mod 已在队列中；当前 Mod 将排在现有任务之后。"
-            enqueuePreparedDownload(parent)
-            return
+        do {
+            let graph = try await WorkshopPrerequisiteGraphExpander.expand(
+                rootPublishedFileID: parent.publishedFileID,
+                initialItems: requiredItems,
+                maximumDepth: 8,
+                maximumItems: 100
+            ) { dependencyID in
+                await steamClient.fetchRequiredItems(publishedFileID: dependencyID)
+            }
+            let resolution = DownloadPrerequisiteResolver.resolve(
+                requiredItems: graph.orderedItems,
+                appID: parent.appID,
+                source: parent.source,
+                historyEntries: downloadHistory,
+                taskRecords: downloadTasks,
+                documentsDirectory: documentsDirectory
+            )
+            SteamDiagnosticLog.shared.append(
+                "Workshop prerequisite graph: appID=\(parent.appID), PublishedFileID=\(parent.publishedFileID), discovered=\(graph.orderedItems.count), unresolved=\(graph.unresolvedItems.count), missing=\(resolution.missingItems.count), queued=\(resolution.queuedItems.count), source=\(parent.source.rawValue)."
+            )
+
+            if resolution.missingItems.isEmpty && graph.unresolvedItems.isEmpty {
+                statusMessage = resolution.queuedItems.isEmpty
+                    ? "已核实全部前置 Mod 均有完整的本地下载文件。"
+                    : "未下载的前置 Mod 已在当前来源的队列中；当前 Mod 将排在现有任务之后。"
+                enqueuePreparedDownload(parent)
+                return
+            }
+
+            prerequisitePrompt = WorkshopPrerequisitePrompt(
+                parent: parent,
+                requiredItems: graph.orderedItems,
+                missingItems: resolution.missingItems,
+                queuedItems: resolution.queuedItems,
+                unresolvedItems: graph.unresolvedItems,
+                unavailableReason: graph.unresolvedItems.isEmpty
+                    ? nil
+                    : "部分前置项目的下一层依赖清单不可验证。选择继续只会下载已知前置，不能保证与 Steam 的完整“全部订阅”完全一致。"
+            )
+        } catch {
+            prerequisitePrompt = WorkshopPrerequisitePrompt(
+                parent: parent,
+                requiredItems: requiredItems,
+                missingItems: [],
+                queuedItems: [],
+                unresolvedItems: [],
+                unavailableReason: "前置依赖展开未完成：\(error.localizedDescription)"
+            )
         }
-
-        prerequisitePrompt = WorkshopPrerequisitePrompt(
-            parent: parent,
-            requiredItems: requiredItems,
-            missingItems: resolution.missingItems,
-            queuedItems: resolution.queuedItems,
-            unavailableReason: nil
-        )
     }
-
     private func enqueuePreparedDownload(_ request: PreparedWorkshopDownload) -> Bool {
         let alreadyQueued = downloadTasks.contains { task in
             task.source == request.source
@@ -2029,7 +2103,7 @@ struct ContentView: View {
                 let initialResolution = DownloadPrerequisiteResolver.resolve(
                     requiredItems: prompt.requiredItems,
                     appID: prompt.parent.appID,
-            source: prompt.parent.source,
+                    source: prompt.parent.source,
                     historyEntries: downloadHistory,
                     taskRecords: downloadTasks,
                     documentsDirectory: documentsDirectory
@@ -2045,7 +2119,7 @@ struct ContentView: View {
                 let latestResolution = DownloadPrerequisiteResolver.resolve(
                     requiredItems: prompt.requiredItems,
                     appID: prompt.parent.appID,
-            source: prompt.parent.source,
+                    source: prompt.parent.source,
                     historyEntries: downloadHistory,
                     taskRecords: downloadTasks,
                     documentsDirectory: documentsDirectory
@@ -2163,7 +2237,7 @@ struct ContentView: View {
                 publishedFileID: item.publishedFileID
             )
             guard prerequisiteCheckingKey == parent.key else { return }
-            evaluatePrerequisites(requiredItems, for: parent)
+            await evaluatePrerequisites(requiredItems, for: parent)
         }
     }
 
@@ -2233,6 +2307,7 @@ private struct WorkshopPrerequisitePrompt: Identifiable {
     let requiredItems: [SteamWorkshopRequiredItem]
     let missingItems: [SteamWorkshopRequiredItem]
     let queuedItems: [SteamWorkshopRequiredItem]
+    let unresolvedItems: [SteamWorkshopRequiredItem] = []
     let unavailableReason: String?
 
     var title: String {
@@ -2240,22 +2315,30 @@ private struct WorkshopPrerequisitePrompt: Identifiable {
     }
 
     var message: String {
-        if let unavailableReason {
-            return "\(parent.title)\n\n\(unavailableReason)\n\n为避免误判，下载器不会把清单缺失当作“没有依赖”。你可以取消，或明确选择只下载当前 Mod。"
-        }
-
-        let sourceName = parent.source.displayName
         let missing = missingItems.map {
             "• \($0.title)（PublishedFileID \($0.publishedFileID)）"
         }.joined(separator: "\n")
         let queued = queuedItems.map {
             "• \($0.title)（PublishedFileID \($0.publishedFileID)）"
         }.joined(separator: "\n")
-        var result = "\(parent.title)\n\n以下前置 Mod 在「\(sourceName)」来源下尚无完整的本地下载文件：\n\(missing)"
-        if !queuedItems.isEmpty {
-            result += "\n\n以下前置已经在「\(sourceName)」来源的下载队列中：\n\(queued)"
+        let unresolved = unresolvedItems.map {
+            "• \($0.title)（PublishedFileID \($0.publishedFileID)）"
+        }.joined(separator: "\n")
+
+        var result = parent.title
+        if let unavailableReason {
+            result += "\n\n\(unavailableReason)"
         }
-        result += "\n\n可以先将缺失前置加入队列，再下载当前 Mod；也可以只下载当前 Mod。"
+        if !missingItems.isEmpty {
+            result += "\n\n以下前置 Mod 尚无完整的本地下载文件：\n\(missing)"
+        }
+        if !queuedItems.isEmpty {
+            result += "\n\n以下前置已经在当前来源的下载队列中：\n\(queued)"
+        }
+        if !unresolvedItems.isEmpty {
+            result += "\n\n以下前置项目的下一层依赖清单无法核实：\n\(unresolved)"
+        }
+        result += "\n\n可选择下载已知缺失前置并排队当前 Mod、只下载当前 Mod，或取消。"
         return result
     }
 }

@@ -126,6 +126,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testDepotDownloadProgressValues") { try testDepotDownloadProgressValues() }
         try runSmokeTest("testDownloadHistoryStore") { try testDownloadHistoryStore() }
         try runSmokeTest("testDownloadPrerequisiteResolver") { try testDownloadPrerequisiteResolver() }
+        try await runAsyncSmokeTest("testWorkshopPrerequisiteGraphExpansion") { try await testWorkshopPrerequisiteGraphExpansion() }
         try runSmokeTest("testDownloadHistoryLegacyVersionCompatibility") { try testDownloadHistoryLegacyVersionCompatibility() }
         try runSmokeTest("testDownloadHistoryRevisionTokens") { try testDownloadHistoryRevisionTokens() }
         try runSmokeTest("testDownloadArchiveExportRegistry") { try testDownloadArchiveExportRegistry() }
@@ -185,7 +186,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testManifestZIPRejectsCorruptCRC") { try testManifestZIPRejectsCorruptCRC() }
         try runSmokeTest("testManifestZIPRejectsMultipleEntries") { try testManifestZIPRejectsMultipleEntries() }
 
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, in-flight cancellation, diagnostic redaction and ZIP: 74 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Steam browse relevance/sort, recursive Workshop prerequisites, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, in-flight cancellation, diagnostic redaction and ZIP: 75 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -198,6 +199,9 @@ enum ManifestParserSmokeTests {
         }
         if CommandLine.arguments.contains("--live-sts2-workshop-browse-probe") {
             try await runLiveSTS2WorkshopBrowseProbe()
+        }
+        if CommandLine.arguments.contains("--live-sts2-minty-prerequisite-probe") {
+            try await runLiveSTS2MintyPrerequisiteProbe()
         }
         if CommandLine.arguments.contains("--live-pics-appinfo-probe") {
             try await runLivePICSAppInfoProbe()
@@ -3351,6 +3355,20 @@ enum ManifestParserSmokeTests {
         precondition(limited[0].vHost == "cache-b.example.test")
     }
 
+    private static func runLiveSTS2MintyPrerequisiteProbe() async throws {
+        let client = SteamWorkshopClient()
+        let parentID = "3737336234"
+        let expectedBaseLibID = "3737335127"
+        let required = await client.fetchRequiredItems(publishedFileID: parentID)
+        let ids = required?.map(\.publishedFileID) ?? []
+        print("LIVE STS2 Minty RequiredItems: parent=\(parentID), status=\(required == nil ? "unavailable" : "parsed"), count=\(ids.count), ids=\(ids.joined(separator: "," )).")
+        guard let required,
+              required.contains(where: { $0.publishedFileID == expectedBaseLibID }) else {
+            throw SteamWorkshopClientError.invalidResponse
+        }
+        print("LIVE STS2 Minty prerequisite verified: BaseLib PublishedFileID=\(expectedBaseLibID).")
+    }
+
     private static func runLivePICSAppInfoProbe() async throws {
         // Probe several public Steam apps to check whether Workshop depot IDs
         // are always identical to the consumer app ID. Results are diagnostic:
@@ -4368,6 +4386,27 @@ enum ManifestParserSmokeTests {
             from: "<div id=\"RequiredItems\"></div>"
         )
         precondition(emptySection?.isEmpty == true, "an explicit empty RequiredItems block should return an empty list")
+
+        let mintySpire = """
+        <div id="RequiredItems">
+          <a class="requiredItemLink" href="https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127">BaseLib</a>
+        </div>
+        """
+        let mintyRequirements = SteamWorkshopBrowseParser.requiredWorkshopItems(
+            from: mintySpire,
+            excludingPublishedFileID: "3737336234"
+        )
+        precondition(mintyRequirements?.map(\.publishedFileID) == ["3737335127"])
+        precondition(mintyRequirements?.first?.title == "BaseLib")
+
+        let classContainer = """
+        <div class="RequiredItems">
+          <a href="/sharedfiles/filedetails/?id=4444444444"><span>Nested</span> Library</a>
+        </div>
+        """
+        let classRequirements = SteamWorkshopBrowseParser.requiredWorkshopItems(from: classContainer)
+        precondition(classRequirements?.first?.publishedFileID == "4444444444")
+        precondition(classRequirements?.first?.title == "Nested Library")
     }
 
     private static func testWorkshopDescriptionBBCodeFormatting() throws {
@@ -4409,16 +4448,66 @@ enum ManifestParserSmokeTests {
         precondition(result.items[0].tags == ["BaseLib", "utility"])
     }
 
+    private static func testWorkshopPrerequisiteGraphExpansion() async throws {
+        let graph: [String: [SteamWorkshopRequiredItem]?] = [
+            "200": [],
+            "300": [SteamWorkshopRequiredItem(publishedFileID: "200", title: "Leaf")],
+            "400": [
+                SteamWorkshopRequiredItem(publishedFileID: "100", title: "Cycle to root"),
+                SteamWorkshopRequiredItem(publishedFileID: "200", title: "Duplicate leaf"),
+            ],
+        ]
+        let expanded = try await WorkshopPrerequisiteGraphExpander.expand(
+            rootPublishedFileID: "100",
+            initialItems: [
+                SteamWorkshopRequiredItem(publishedFileID: "300", title: "Branch"),
+                SteamWorkshopRequiredItem(publishedFileID: "400", title: "Sibling"),
+            ]
+        ) { id in
+            graph[id] ?? nil
+        }
+        precondition(
+            expanded.orderedItems.map(\.publishedFileID) == ["200", "300", "400"],
+            "nested prerequisites must be post-ordered with duplicate and cycle IDs removed"
+        )
+        precondition(expanded.unresolvedItems.isEmpty)
+
+        let unresolved = try await WorkshopPrerequisiteGraphExpander.expand(
+            rootPublishedFileID: "500",
+            initialItems: [SteamWorkshopRequiredItem(publishedFileID: "600", title: "Unknown branch")]
+        ) { _ in nil }
+        precondition(unresolved.orderedItems.map(\.publishedFileID) == ["600"])
+        precondition(unresolved.unresolvedItems.map(\.publishedFileID) == ["600"])
+
+        do {
+            _ = try await WorkshopPrerequisiteGraphExpander.expand(
+                rootPublishedFileID: "700",
+                initialItems: [SteamWorkshopRequiredItem(publishedFileID: "701", title: "A")],
+                maximumDepth: 1
+            ) { id in
+                [SteamWorkshopRequiredItem(publishedFileID: String((Int(id) ?? 0) + 1), title: "Nested")]
+            }
+            preconditionFailure("graph depth limit was not enforced")
+        } catch WorkshopPrerequisiteGraphError.depthLimit {
+            // Expected: deeper dependencies are never silently omitted.
+        }
+    }
+
     private static func testWorkshopBrowseSortParameters() throws {
+        precondition(SteamWorkshopBrowseSort.searchRelevance.browseSort == "relevance")
+        precondition(SteamWorkshopBrowseSort.topRated.browseSort == "toprated")
+        precondition(SteamWorkshopBrowseSort.mostPopularToday.browseSort == "trend")
+        precondition(SteamWorkshopBrowseSort.mostPopularToday.days == "1")
         precondition(SteamWorkshopBrowseSort.trending7Days.browseSort == "trend")
         precondition(SteamWorkshopBrowseSort.trending7Days.days == "7")
         precondition(SteamWorkshopBrowseSort.trending30Days.browseSort == "trend")
         precondition(SteamWorkshopBrowseSort.trending30Days.days == "30")
+        precondition(SteamWorkshopBrowseSort.mostPopularYear.days == "365")
         precondition(SteamWorkshopBrowseSort.mostSubscribed.browseSort == "totaluniquesubscribers")
         precondition(SteamWorkshopBrowseSort.mostSubscribed.days == nil)
         precondition(SteamWorkshopBrowseSort.recentlyUpdated.browseSort == "lastupdated")
         precondition(SteamWorkshopBrowseSort.mostRecent.browseSort == "mostrecent")
-        precondition(SteamWorkshopBrowseSort.allCases.count == 5)
+        precondition(SteamWorkshopBrowseSort.allCases.count == 9)
     }
 
     private static func testWorkshopDescriptionHTMLFormatting() throws {

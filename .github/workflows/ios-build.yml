@@ -145,6 +145,12 @@ jobs:
           set -o pipefail
           "$RUNNER_TEMP/manifest-parser-tests" --live-sts2-workshop-browse-probe
 
+      - name: Probe Minty Spire 2 RequiredItems and BaseLib link (non-blocking)
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          "$RUNNER_TEMP/manifest-parser-tests" --live-sts2-minty-prerequisite-probe
+
       - name: Probe public Spire Supply Station STS2 catalog and item detail (non-blocking)
         continue-on-error: true
         timeout-minutes: 2

@@ -4979,8 +4979,12 @@ enum ManifestParserSmokeTests {
         let childB = SteamProtobufMessage.fieldVarint(1, 222)
             + SteamProtobufMessage.fieldVarint(2, 1)
             + SteamProtobufMessage.fieldVarint(3, 0)
+        let extraPreview = SteamProtobufMessage.fieldString(3, "https://images.example.invalid/extra.jpg")
         let parent = SteamProtobufMessage.fieldVarint(1, 1)
             + SteamProtobufMessage.fieldVarint(2, 999)
+            + SteamProtobufMessage.fieldString(11, "https://images.example.invalid/main.jpg")
+            + SteamProtobufMessage.fieldString(45, "http://images.example.invalid/insecure.jpg")
+            + SteamProtobufMessage.fieldBytes(51, extraPreview)
             + SteamProtobufMessage.fieldString(16, "Parent Mod")
             + SteamProtobufMessage.fieldVarint(49, 2)
             + SteamProtobufMessage.fieldBytes(53, childA)
@@ -4992,6 +4996,10 @@ enum ManifestParserSmokeTests {
         precondition(parsed[0].publishedFileID == 999)
         precondition(parsed[0].result == 1)
         precondition(parsed[0].title == "Parent Mod")
+        precondition(parsed[0].previewURLs == [
+            URL(string: "https://images.example.invalid/main.jpg")!,
+            URL(string: "https://images.example.invalid/extra.jpg")!
+        ], "Steam CM should return validated primary/additional preview URLs only")
         precondition(parsed[0].declaredChildCount == 2)
         precondition(parsed[0].childPublishedFileIDs == [111, 222])
 
@@ -5003,6 +5011,14 @@ enum ManifestParserSmokeTests {
         precondition(SteamProtobufMessage.firstFixed64(1, in: requestFields) == 999)
         precondition(SteamProtobufMessage.firstVarint(4, in: requestFields) == 1)
         precondition(SteamProtobufMessage.firstVarint(8, in: requestFields) == 1)
+
+        let previewRequest = SteamCMMessageBuilder.publishedFileDetailsRequestBody(
+            publishedFileIDs: [999],
+            includeChildren: false,
+            includeAdditionalPreviews: true
+        )
+        let previewRequestFields = try SteamProtobufMessage.decode(previewRequest)
+        precondition(SteamProtobufMessage.firstVarint(3, in: previewRequestFields) == 1)
     }
 
     private static func testSteamCMRejectsMalformedInput() throws {

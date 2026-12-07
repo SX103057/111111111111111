@@ -145,6 +145,12 @@ jobs:
           set -o pipefail
           "$RUNNER_TEMP/manifest-parser-tests" --live-sts2-workshop-browse-probe
 
+      - name: Probe STS2 Workshop dependencies through anonymous Steam CM (non-blocking)
+        continue-on-error: true
+        timeout-minutes: 4
+        run: |
+          "$RUNNER_TEMP/manifest-parser-tests" --live-sts2-cm-prerequisite-probe
+
       - name: Probe Minty Spire 2 RequiredItems and BaseLib link (non-blocking)
         continue-on-error: true
         timeout-minutes: 2

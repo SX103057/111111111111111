@@ -373,14 +373,14 @@ extension SupplyStationCatalogItem {
         }
         let imageURLs = (object["imageUrls"] as? [Any] ?? [])
             .compactMap { stringValue($0) }
-            .compactMap(safeHTTPURL)
+            .compactMap(safeHTTPSURL)
         return SupplyStationCatalogItem(
             appID: parsedAppID,
             publishedFileID: String(numericID),
             title: stringValue(object["title"]) ?? "Workshop \(numericID)",
             description: stringValue(object["description"]) ?? "",
             creatorSteamID: stringValue(object["creatorSteamId"]),
-            previewURL: stringValue(object["previewUrl"]).flatMap(safeHTTPURL),
+            previewURL: stringValue(object["previewUrl"]).flatMap(safeHTTPSURL),
             imageURLs: imageURLs,
             workshopURL: stringValue(object["workshopUrl"]).flatMap(safeHTTPURL),
             fileName: stringValue(object["fileName"]),
@@ -423,6 +423,14 @@ extension SupplyStationCatalogItem {
         case "false", "0": return false
         default: return nil
         }
+    }
+
+    private static func safeHTTPSURL(_ value: String) -> URL? {
+        guard let url = safeHTTPURL(value),
+              url.scheme?.lowercased() == "https" else {
+            return nil
+        }
+        return url
     }
 
     private static func safeHTTPURL(_ value: String) -> URL? {

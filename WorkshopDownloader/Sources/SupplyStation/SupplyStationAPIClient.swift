@@ -258,8 +258,17 @@ struct SupplyStationCatalogItem: Equatable, Identifiable {
     let imageURLs: [URL]
     /// Display-only fallback from Steam when the Supply Station API has no image.
     var steamPreviewURL: URL? = nil
+    /// All known preview candidates in provider order. If one host is unreachable,
+    /// the UI can try the next image URL without changing the item's metadata source.
+    var previewURLs: [URL] {
+        var seen = Set<URL>()
+        return ([previewURL] + imageURLs + [steamPreviewURL])
+            .compactMap { $0 }
+            .filter { seen.insert($0).inserted }
+    }
+
     var displayPreviewURL: URL? {
-        previewURL ?? imageURLs.first ?? steamPreviewURL
+        previewURLs.first
     }
     let workshopURL: URL?
     let fileName: String?

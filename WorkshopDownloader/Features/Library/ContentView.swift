@@ -1971,8 +1971,8 @@ struct ContentView: View {
         )
         guard !resolution.missingItems.isEmpty else {
             statusMessage = resolution.queuedItems.isEmpty
-                ? "已核实前置 Mod 均有可用的本地下载文件。"
-                : "未下载的前置 Mod 已在队列中；当前 Mod 将排在现有任务之后。"
+                ? "已核实前置 Mod 在当前来源均有可用的本地下载文件。"
+                : "当前来源下未下载的前置 Mod 已在队列中；当前 Mod 将排在现有任务之后。"
             enqueuePreparedDownload(parent)
             return
         }
@@ -2070,7 +2070,7 @@ struct ContentView: View {
                     ? "前置 Mod 已在本地或队列中；当前 Mod 已加入下载队列。"
                     : "已按顺序加入 \(latestResolution.missingItems.count) 个缺失前置 Mod，随后下载当前 Mod。"
             } catch {
-                let reason = "所选下载来源无法准备其中一个前置 Mod。当前 Mod 尚未加入队列。\n\(error.localizedDescription)"
+                let reason = "「\(prompt.parent.source.displayName)」来源无法准备其中一个前置 Mod。当前 Mod 尚未加入队列。\n\(error.localizedDescription)"
                 prerequisitePrompt = WorkshopPrerequisitePrompt(
                     parent: prompt.parent,
                     requiredItems: prompt.requiredItems,
@@ -2098,14 +2098,14 @@ struct ContentView: View {
             }
             // Validate the prerequisite against the selected provider before queueing it.
             // A Steam RequiredItems ID alone does not prove Supply Station hosts this item.
-            _ = try await supplyStationClient.fetchDescriptor(
+            let descriptor = try await supplyStationClient.fetchDescriptor(
                 appID: appID,
                 publishedFileID: required.publishedFileID
             )
             return PreparedWorkshopDownload(
                 source: .supplyStation,
                 sourceItemID: required.publishedFileID,
-                title: required.title,
+                title: descriptor.source.title.isEmpty ? required.title : descriptor.source.title,
                 appID: parent.appID,
                 publishedFileID: required.publishedFileID,
                 method: .other
@@ -2244,15 +2244,16 @@ private struct WorkshopPrerequisitePrompt: Identifiable {
             return "\(parent.title)\n\n\(unavailableReason)\n\n为避免误判，下载器不会把清单缺失当作“没有依赖”。你可以取消，或明确选择只下载当前 Mod。"
         }
 
+        let sourceName = parent.source.displayName
         let missing = missingItems.map {
             "• \($0.title)（PublishedFileID \($0.publishedFileID)）"
         }.joined(separator: "\n")
         let queued = queuedItems.map {
             "• \($0.title)（PublishedFileID \($0.publishedFileID)）"
         }.joined(separator: "\n")
-        var result = "\(parent.title)\n\n以下前置 Mod 尚无完整的本地下载文件：\n\(missing)"
+        var result = "\(parent.title)\n\n以下前置 Mod 在「\(sourceName)」来源下尚无完整的本地下载文件：\n\(missing)"
         if !queuedItems.isEmpty {
-            result += "\n\n以下前置已经在下载队列中：\n\(queued)"
+            result += "\n\n以下前置已经在「\(sourceName)」来源的下载队列中：\n\(queued)"
         }
         result += "\n\n可以先将缺失前置加入队列，再下载当前 Mod；也可以只下载当前 Mod。"
         return result

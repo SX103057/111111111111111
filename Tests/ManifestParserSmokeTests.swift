@@ -2517,8 +2517,8 @@ enum ManifestParserSmokeTests {
     private static func testSteamQRCodeAuthenticationProtocol() throws {
         let beginBody = SteamCMMessageBuilder.qrBeginAuthRequestBody()
         let beginFields = try SteamProtobufMessage.decode(beginBody)
-        precondition(SteamProtobufMessage.firstString(1, in: beginFields) == "WorkshopDownloader iOS")
-        precondition(SteamProtobufMessage.firstVarint(2, in: beginFields) == 1)
+        precondition(SteamProtobufMessage.firstString(1, in: beginFields) == nil)
+        precondition(SteamProtobufMessage.firstVarint(2, in: beginFields) == nil)
         precondition(SteamProtobufMessage.firstString(4, in: beginFields) == "Client")
         guard let deviceDetailsData = SteamProtobufMessage.firstBytes(3, in: beginFields) else {
             preconditionFailure("QR auth request omitted device details")
@@ -2598,6 +2598,7 @@ enum ManifestParserSmokeTests {
         let logonFields = try SteamProtobufMessage.decode(decodedLogon.body)
         precondition(SteamProtobufMessage.firstString(50, in: logonFields) == "test-account")
         precondition(SteamProtobufMessage.firstString(108, in: logonFields) == "test-refresh-token")
+        precondition(decodedLogon.header.steamID == ((UInt64(1) << 56) | (UInt64(1) << 52)))
     }
 
     private static func testSteamPICSRequestAndResponseParsing() throws {

@@ -754,6 +754,7 @@ extension SteamContentDirectoryClient {
         depotID: UInt32,
         manifestID: UInt64,
         to outputDirectory: URL,
+        branch: String = "public",
         cmClient: SteamCMAnonymousClient = SteamCMAnonymousClient(),
         maximumTotalDecodedBytes: UInt64 = 2 * 1024 * 1024 * 1024,
         maximumTotalOutputBytes: UInt64 = 2 * 1024 * 1024 * 1024,
@@ -765,7 +766,7 @@ extension SteamContentDirectoryClient {
         }
 
         try Task.checkCancellation()
-        SteamDiagnosticLog.shared.append("SteamPipe: starting depot download appID=\(appID), depotID=\(depotID), manifestID=\(manifestID).")
+        SteamDiagnosticLog.shared.append("SteamPipe: starting depot download appID=\(appID), depotID=\(depotID), manifestID=\(manifestID), branch=\(branch).")
         await progress?(.init(phase: .requestingManifestAuthorization, completedUnits: 0, totalUnits: 0))
 
         let requestCode: UInt64?
@@ -773,7 +774,8 @@ extension SteamContentDirectoryClient {
             let grantedCode = try await cmClient.requestManifestRequestCode(
                 appID: appID,
                 depotID: depotID,
-                manifestID: manifestID
+                manifestID: manifestID,
+                branch: branch
             )
             requestCode = grantedCode > 0 ? grantedCode : nil
             if requestCode != nil {

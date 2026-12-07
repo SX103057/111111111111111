@@ -56,9 +56,9 @@ enum SteamCMProtocolError: LocalizedError {
         case .webSocketOpenTimedOut:
             return "Steam CM WebSocket did not finish opening before the connection timeout."
         case .logonResponseTimedOut:
-            return "Steam CM opened, but no anonymous LogonResponse arrived before the timeout."
+            return "Steam CM opened, but no LogonResponse arrived before the timeout."
         case .serviceResponseTimedOut:
-            return "Anonymous CM logon completed, but the service-method response did not arrive before the timeout."
+            return "Steam CM logon completed, but the service-method response did not arrive before the timeout."
         case .cmAttemptsFailed(let failures):
             return "All Steam CM attempts failed: " + failures.joined(separator: "; ")
         case .manifestRequestCodeUnavailable:

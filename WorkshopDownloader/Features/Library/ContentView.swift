@@ -49,6 +49,7 @@ struct ContentView: View {
     @State private var itemDetails: SteamWorkshopItemDetails?
     @State private var prerequisitePrompt: WorkshopPrerequisitePrompt?
     @State private var prerequisiteDownloadPlans: [WorkshopPrerequisiteDownloadPlan] = []
+    @State private var prerequisitePlanStoreError: String?
     @State private var prerequisiteCheckingKey: String?
     @State private var prerequisitePreparationKey: String?
     @State private var statusMessage: String?
@@ -81,6 +82,7 @@ struct ContentView: View {
     private let taskExecutor: DownloadTaskExecutor
     private let historyStore = DownloadHistoryStore()
     private let taskStore = DownloadTaskStore()
+    private let prerequisitePlanStore = PrerequisiteDownloadPlanStore()
 
     @MainActor
     init(taskExecutor: DownloadTaskExecutor? = nil) {
@@ -1367,6 +1369,7 @@ struct ContentView: View {
             downloadTasks = try taskStore.recoverAfterRelaunch()
             taskStoreError = nil
             reconcileCompletedTasksWithHistory()
+            loadPrerequisiteDownloadPlans()
         } catch {
             taskStoreError = error.localizedDescription
         }
@@ -2176,6 +2179,7 @@ struct ContentView: View {
             : Set<String>()
 
         let plan = WorkshopPrerequisiteDownloadPlan(
+            id: UUID(),
             parent: prompt.parent,
             requiredItems: prompt.requiredItems,
             locallyAvailableIDs: locallyAvailableIDs,
@@ -2211,10 +2215,70 @@ struct ContentView: View {
         if prerequisiteDownloadPlans.count > 10 {
             prerequisiteDownloadPlans.removeFirst(prerequisiteDownloadPlans.count - 10)
         }
+        persistPrerequisiteDownloadPlans()
     }
 
     private func dismissPrerequisiteDownloadPlan(_ id: UUID) {
         prerequisiteDownloadPlans.removeAll { $0.id == id }
+        persistPrerequisiteDownloadPlans()
+    }
+
+    private func loadPrerequisiteDownloadPlans() {
+        do {
+            prerequisiteDownloadPlans = try prerequisitePlanStore.load().map { record in
+                WorkshopPrerequisiteDownloadPlan(
+                    id: record.id,
+                    parent: PreparedWorkshopDownload(
+                        source: record.parentSource,
+                        sourceItemID: record.parentSourceItemID,
+                        title: record.parentTitle,
+                        appID: record.parentAppID,
+                        publishedFileID: record.parentPublishedFileID,
+                        method: record.parentMethod
+                    ),
+                    requiredItems: record.requiredItems.map {
+                        SteamWorkshopRequiredItem(publishedFileID: $0.publishedFileID, title: $0.title)
+                    },
+                    locallyAvailableIDs: record.locallyAvailableIDs,
+                    skippedIDs: record.skippedIDs,
+                    unresolvedIDs: record.unresolvedIDs,
+                    localAvailabilityVerified: record.localAvailabilityVerified,
+                    unavailableReason: record.unavailableReason
+                )
+            }
+            prerequisitePlanStoreError = nil
+        } catch {
+            prerequisitePlanStoreError = error.localizedDescription
+            prerequisiteDownloadPlans = []
+        }
+    }
+
+    private func persistPrerequisiteDownloadPlans() {
+        let records = prerequisiteDownloadPlans.map { plan in
+            PersistedPrerequisiteDownloadPlan(
+                id: plan.id,
+                parentSource: plan.parent.source,
+                parentSourceItemID: plan.parent.sourceItemID,
+                parentTitle: plan.parent.title,
+                parentAppID: plan.parent.appID,
+                parentPublishedFileID: plan.parent.publishedFileID,
+                parentMethod: plan.parent.method,
+                requiredItems: plan.requiredItems.map {
+                    PersistedPrerequisiteDownloadItem(publishedFileID: $0.publishedFileID, title: $0.title)
+                },
+                locallyAvailableIDs: plan.locallyAvailableIDs,
+                skippedIDs: plan.skippedIDs,
+                unresolvedIDs: plan.unresolvedIDs,
+                localAvailabilityVerified: plan.localAvailabilityVerified,
+                unavailableReason: plan.unavailableReason
+            )
+        }
+        do {
+            try prerequisitePlanStore.save(records)
+            prerequisitePlanStoreError = nil
+        } catch {
+            prerequisitePlanStoreError = error.localizedDescription
+        }
     }
 
     private func latestTaskRecord(
@@ -2371,6 +2435,7 @@ struct ContentView: View {
                     !missingIDs.contains($0) && !queuedIDs.contains($0)
                 })
                 let plan = WorkshopPrerequisiteDownloadPlan(
+                    id: UUID(),
                     parent: prompt.parent,
                     requiredItems: prompt.requiredItems,
                     locallyAvailableIDs: locallyAvailableIDs,
@@ -2832,7 +2897,7 @@ private struct WorkshopPrerequisiteReviewSheet: View {
 }
 
 private struct WorkshopPrerequisiteDownloadPlan: Identifiable {
-    let id = UUID()
+    let id: UUID
     let parent: PreparedWorkshopDownload
     let requiredItems: [SteamWorkshopRequiredItem]
     let locallyAvailableIDs: Set<String>

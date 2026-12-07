@@ -181,6 +181,7 @@ enum ManifestParserSmokeTests {
         try await runAsyncSmokeTest("testSupplyStationDirectHandlerEndToEndWithMockHTTP") { try await testSupplyStationDirectHandlerEndToEndWithMockHTTP() }
         try await runAsyncSmokeTest("testSupplyStationDirectHandlerCleansUpFailedHTTPTransfer") { try await testSupplyStationDirectHandlerCleansUpFailedHTTPTransfer() }
 
+        try runSmokeTest("testSteamCMPublishedFileDetailsParser") { try testSteamCMPublishedFileDetailsParser() }
         try runSmokeTest("testSteamCMRejectsMalformedInput") { try testSteamCMRejectsMalformedInput() }
         try runSmokeTest("testSteamCMMultiExpansion") { try testSteamCMMultiExpansion() }
         try runSmokeTest("testManifestZIPStoredAndDeflated") { try testManifestZIPStoredAndDeflated() }
@@ -200,6 +201,9 @@ enum ManifestParserSmokeTests {
         }
         if CommandLine.arguments.contains("--live-sts2-workshop-browse-probe") {
             try await runLiveSTS2WorkshopBrowseProbe()
+        }
+        if CommandLine.arguments.contains("--live-sts2-cm-prerequisite-probe") {
+            try await runLiveSTS2CMPrerequisiteProbe()
         }
         if CommandLine.arguments.contains("--live-sts2-minty-prerequisite-probe") {
             try await runLiveSTS2MintyPrerequisiteProbe()
@@ -3583,6 +3587,47 @@ enum ManifestParserSmokeTests {
         precondition(limited[0].vHost == "cache-b.example.test")
     }
 
+    private static func runLiveSTS2CMPrerequisiteProbe() async throws {
+        let client = SteamCMAnonymousClient()
+        let mintyID = "3737336234"
+        let expectedBaseLibID = "3737335127"
+        let targetID = "3847749746"
+
+        let minty = try await client.requestWorkshopRequiredItems(publishedFileID: mintyID)
+        let mintyIDs = minty.map(\\.publishedFileID)
+        FileHandle.standardError.write(
+            Data("LIVE STS2 Steam CM dependencies: parent=\\(mintyID), count=\\(minty.count), ids=\\(mintyIDs.joined(separator: \",\")).\\n".utf8)
+        )
+        guard minty.contains(where: { $0.publishedFileID == expectedBaseLibID }) else {
+            throw NSError(
+                domain: "SteamCMWorkshopDependencyProbe",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "Steam CM Minty response did not include expected BaseLib dependency"]
+            )
+        }
+
+        let baseLib = try await client.requestWorkshopRequiredItems(publishedFileID: expectedBaseLibID)
+        guard baseLib.isEmpty else {
+            throw NSError(
+                domain: "SteamCMWorkshopDependencyProbe",
+                code: 2,
+                userInfo: [NSLocalizedDescriptionKey: "Steam CM BaseLib returned unexpected child dependencies"]
+            )
+        }
+        FileHandle.standardError.write(Data("LIVE STS2 Steam CM verified Minty -> BaseLib and BaseLib empty.\\n".utf8))
+
+        do {
+            let target = try await client.requestWorkshopRequiredItems(publishedFileID: targetID)
+            FileHandle.standardError.write(
+                Data("LIVE STS2 Steam CM target: PublishedFileID=\\(targetID), state=verified, count=\\(target.count), ids=\\(target.map(\\.publishedFileID).joined(separator: \",\")).\\n".utf8)
+            )
+        } catch {
+            FileHandle.standardError.write(
+                Data("LIVE STS2 Steam CM target unavailable: PublishedFileID=\\(targetID), error=\\(SteamDiagnosticLog.describe(error)).\\n".utf8)
+            )
+        }
+    }
+
     private static func runLiveSTS2MintyPrerequisiteProbe() async throws {
         let client = SteamWorkshopClient()
         let parentID = "3737336234"
@@ -4923,6 +4968,39 @@ enum ManifestParserSmokeTests {
             nil
         )
         precondition(otherError.localizedDescription.contains("SomeOtherMethod"))
+    }
+
+    private static func testSteamCMPublishedFileDetailsParser() throws {
+        let childA = SteamProtobufMessage.fieldVarint(1, 111)
+            + SteamProtobufMessage.fieldVarint(2, 0)
+            + SteamProtobufMessage.fieldVarint(3, 0)
+        let childB = SteamProtobufMessage.fieldVarint(1, 222)
+            + SteamProtobufMessage.fieldVarint(2, 1)
+            + SteamProtobufMessage.fieldVarint(3, 0)
+        let parent = SteamProtobufMessage.fieldVarint(1, 1)
+            + SteamProtobufMessage.fieldVarint(2, 999)
+            + SteamProtobufMessage.fieldString(16, "Parent Mod")
+            + SteamProtobufMessage.fieldVarint(49, 2)
+            + SteamProtobufMessage.fieldBytes(53, childA)
+            + SteamProtobufMessage.fieldBytes(53, childB)
+        let response = SteamProtobufMessage.fieldBytes(1, parent)
+
+        let parsed = try SteamCMPublishedFileDetailsParser.parse(response)
+        precondition(parsed.count == 1)
+        precondition(parsed[0].publishedFileID == 999)
+        precondition(parsed[0].result == 1)
+        precondition(parsed[0].title == "Parent Mod")
+        precondition(parsed[0].declaredChildCount == 2)
+        precondition(parsed[0].childPublishedFileIDs == [111, 222])
+
+        let request = SteamCMMessageBuilder.publishedFileDetailsRequestBody(
+            publishedFileIDs: [999],
+            includeChildren: true
+        )
+        let requestFields = try SteamProtobufMessage.decode(request)
+        precondition(SteamProtobufMessage.firstFixed64(1, in: requestFields) == 999)
+        precondition(SteamProtobufMessage.firstVarint(4, in: requestFields) == 1)
+        precondition(SteamProtobufMessage.firstVarint(8, in: requestFields) == 1)
     }
 
     private static func testSteamCMRejectsMalformedInput() throws {

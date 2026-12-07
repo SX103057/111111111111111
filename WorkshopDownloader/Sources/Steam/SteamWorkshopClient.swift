@@ -54,7 +54,7 @@ struct SteamWorkshopItemDetails: Identifiable {
     }
 }
 
-struct SteamWorkshopRequiredItem: Identifiable, Equatable {
+struct SteamWorkshopRequiredItem: Identifiable, Equatable, Sendable {
     let publishedFileID: String
     let title: String
 
@@ -161,7 +161,7 @@ enum SteamWorkshopBrowseSort: String, CaseIterable, Identifiable {
     var queryKeySort: String { browseSort }
 }
 
-struct SteamWorkshopClient {
+struct SteamWorkshopClient: Sendable {
     private let session: URLSession
     private let maximumResponseBytes: Int
     private let endpoint = URL(string: "https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/")!
@@ -233,9 +233,9 @@ struct SteamWorkshopClient {
 
     private func responseWithRetry(
         _ request: URLRequest,
-        maximumBytes: Int? = nil
+        maximumBytes: Int? = nil,
+        retryDelays: [UInt64] = [2]
     ) async throws -> (Data, URLResponse) {
-        let retryDelays: [UInt64] = [2]
         var attempt = 0
         while true {
             do {
@@ -459,10 +459,20 @@ struct SteamWorkshopClient {
     /// the Steam details API to return a downloadable file descriptor.
     func fetchRequiredItems(publishedFileID: String) async -> [SteamWorkshopRequiredItem]? {
         guard UInt64(publishedFileID).map({ $0 > 0 }) == true else { return nil }
-        return await fetchWorkshopPageMetadata(publishedFileID: publishedFileID)?.requiredItems
+        // Dependency checks must fail promptly on networks that cannot reach Steam Community.
+        // A failed/timeout response remains "unavailable"; it is never interpreted as no prerequisites.
+        return await fetchWorkshopPageMetadata(
+            publishedFileID: publishedFileID,
+            timeoutInterval: 8,
+            retryDelays: []
+        )?.requiredItems
     }
 
-    private func fetchWorkshopPageMetadata(publishedFileID: String) async -> SteamWorkshopPageMetadata? {
+    private func fetchWorkshopPageMetadata(
+        publishedFileID: String,
+        timeoutInterval: TimeInterval = 25,
+        retryDelays: [UInt64] = [2]
+    ) async -> SteamWorkshopPageMetadata? {
         var components = URLComponents(string: "https://steamcommunity.com/sharedfiles/filedetails/")!
         components.queryItems = [
             URLQueryItem(name: "id", value: publishedFileID),
@@ -472,12 +482,12 @@ struct SteamWorkshopClient {
 
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
-        request.timeoutInterval = 25
+        request.timeoutInterval = timeoutInterval
         request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
         request.setValue("Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
 
         do {
-            let (data, response) = try await responseWithRetry(request, maximumBytes: 5 * 1024 * 1024)
+            let (data, response) = try await responseWithRetry(request, maximumBytes: 5 * 1024 * 1024, retryDelays: retryDelays)
             guard let http = response as? HTTPURLResponse,
                   (200..<300).contains(http.statusCode),
                   let html = String(data: data, encoding: .utf8) else {

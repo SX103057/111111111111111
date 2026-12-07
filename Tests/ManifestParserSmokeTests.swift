@@ -4401,7 +4401,7 @@ enum ManifestParserSmokeTests {
 
         let classContainer = """
         <div class="RequiredItems">
-          <a href="/sharedfiles/filedetails/?id=4444444444"><span>Nested</span> Library</a>
+          <a class="requiredItemLink" href="/sharedfiles/filedetails/?id=4444444444"><span>Nested</span> Library</a>
         </div>
         """
         let classRequirements = SteamWorkshopBrowseParser.requiredWorkshopItems(from: classContainer)

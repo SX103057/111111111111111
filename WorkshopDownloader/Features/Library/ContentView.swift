@@ -3323,8 +3323,14 @@ private struct SupplyStationPreviewImage: View {
     @MainActor
     private func loadCandidates() async {
         image = nil
+        SteamDiagnosticLog.shared.append(
+            "Supply Station preview load started: candidateCount=\(urls.count)."
+        )
         guard !urls.isEmpty else {
             isLoading = false
+            SteamDiagnosticLog.shared.append(
+                "Supply Station preview unavailable: reason=no_image_candidates."
+            )
             return
         }
 
@@ -3382,6 +3388,9 @@ private struct SupplyStationPreviewImage: View {
 
         guard !Task.isCancelled else { return }
         isLoading = false
+        SteamDiagnosticLog.shared.append(
+            "Supply Station preview exhausted: candidateCount=\(urls.count), result=no_candidate_loaded."
+        )
     }
 
     private var placeholder: some View {

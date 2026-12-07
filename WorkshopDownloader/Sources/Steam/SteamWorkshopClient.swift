@@ -745,7 +745,7 @@ enum SteamWorkshopBrowseParser {
         let section = String(html[openingRange.upperBound..<contentEnd])
         guard section.utf8.count <= 64 * 1024 else { return nil }
 
-        let anchorPattern = #"(?is)<a\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>(.*?)</a\s*>"#
+        let anchorPattern = #"(?is)<a\b([^>]*)\bhref\s*=\s*["']([^"']+)["'][^>]*>(.*?)</a\s*>"#
         let requiredItemPattern = #"(?is)<div\b(?=[^>]*\bclass\s*=\s*["'][^"']*\brequiredItem\b)[^>]*>(.*?)</div\s*>"#
         guard let anchorRegex = try? NSRegularExpression(pattern: anchorPattern),
               let requiredItemRegex = try? NSRegularExpression(pattern: requiredItemPattern) else {
@@ -761,12 +761,18 @@ enum SteamWorkshopBrowseParser {
         var result: [SteamWorkshopRequiredItem] = []
 
         for anchor in anchors.prefix(1000) {
-            guard anchor.numberOfRanges >= 3,
-                  let hrefRange = Range(anchor.range(at: 1), in: section),
-                  let bodyRange = Range(anchor.range(at: 2), in: section) else {
+            guard anchor.numberOfRanges >= 4,
+                  let attributesRange = Range(anchor.range(at: 1), in: section),
+                  let hrefRange = Range(anchor.range(at: 2), in: section),
+                  let bodyRange = Range(anchor.range(at: 3), in: section) else {
                 continue
             }
 
+            let anchorAttributes = String(section[attributesRange])
+            let hasRequiredLinkClass = anchorAttributes.range(
+                of: #"(?i)\\bclass\\s*=\\s*["'][^"']*\\brequiredItem\\b"#,
+                options: .regularExpression
+            ) != nil
             let decodedHref = decodeHTML(String(section[hrefRange]))
             guard let url = URL(string: decodedHref, relativeTo: baseURL)?.absoluteURL,
                   url.scheme?.lowercased() == "https",
@@ -787,15 +793,19 @@ enum SteamWorkshopBrowseParser {
             }
 
             let anchorBody = String(section[bodyRange])
-            let itemTitleHTML: String
-            if let itemMatch = requiredItemRegex.firstMatch(
+            let itemMatch = requiredItemRegex.firstMatch(
                 in: anchorBody,
                 range: NSRange(anchorBody.startIndex..., in: anchorBody)
-            ), let titleRange = Range(itemMatch.range(at: 1), in: anchorBody) {
+            )
+            // Only accept links explicitly marked as required items, either by
+            // the anchor class (.requiredItemLink, etc.) or legacy inner wrapper.
+            guard hasRequiredLinkClass || itemMatch != nil else { continue }
+
+            let itemTitleHTML: String
+            if let itemMatch,
+               let titleRange = Range(itemMatch.range(at: 1), in: anchorBody) {
                 itemTitleHTML = String(anchorBody[titleRange])
             } else {
-                // Steam can render the required item as a plain link without
-                // the legacy inner .requiredItem wrapper.
                 itemTitleHTML = anchorBody
             }
 

@@ -6526,8 +6526,9 @@ enum ManifestParserSmokeTests {
         precondition(item.description == "[b]fixture[/b]")
         precondition(item.creatorSteamID == "76561198000000000")
         precondition(item.previewURL?.scheme == "https")
-        precondition(item.imageURLs.count == 2)
-        precondition(item.previewURLs.count == 2, "preview candidate order must include the primary preview and valid HTTPS alternatives")
+        precondition(item.imageURLs.count == 1, "insecure HTTP image candidates must be discarded")
+        precondition(item.imageURLs.allSatisfy { $0.scheme == "https" })
+        precondition(item.previewURLs.count == 2, "preview candidates must include the primary preview and HTTPS alternatives")
         precondition(item.displayPreviewURL == item.previewURLs[0])
         var itemWithSteamFallback = item
         itemWithSteamFallback.steamPreviewURL = URL(string: "https://steam.example.invalid/fallback.jpg")

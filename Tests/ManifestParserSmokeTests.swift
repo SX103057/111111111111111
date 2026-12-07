@@ -127,6 +127,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testDownloadHistoryStore") { try testDownloadHistoryStore() }
         try runSmokeTest("testDownloadPrerequisiteResolver") { try testDownloadPrerequisiteResolver() }
         try await runAsyncSmokeTest("testWorkshopPrerequisiteGraphExpansion") { try await testWorkshopPrerequisiteGraphExpansion() }
+        try await runAsyncSmokeTest("testWorkshopPrerequisiteGraphGlobalDeadline") { try await testWorkshopPrerequisiteGraphGlobalDeadline() }
         try runSmokeTest("testDownloadHistoryLegacyVersionCompatibility") { try testDownloadHistoryLegacyVersionCompatibility() }
         try runSmokeTest("testDownloadHistoryRevisionTokens") { try testDownloadHistoryRevisionTokens() }
         try runSmokeTest("testDownloadArchiveExportRegistry") { try testDownloadArchiveExportRegistry() }
@@ -191,7 +192,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testManifestZIPRejectsCorruptCRC") { try testManifestZIPRejectsCorruptCRC() }
         try runSmokeTest("testManifestZIPRejectsMultipleEntries") { try testManifestZIPRejectsMultipleEntries() }
 
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Steam browse relevance/sort, recursive Workshop prerequisites, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, in-flight cancellation, diagnostic redaction and ZIP: 78 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Steam browse relevance/sort, recursive Workshop prerequisites with total-deadline bounds, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, in-flight cancellation, diagnostic redaction and ZIP: 79 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -5111,7 +5112,7 @@ enum ManifestParserSmokeTests {
                 SteamWorkshopRequiredItem(publishedFileID: "300", title: "Branch"),
                 SteamWorkshopRequiredItem(publishedFileID: "400", title: "Sibling"),
             ]
-        ) { id in
+        ) { id, _ in
             graph[id] ?? nil
         }
         precondition(
@@ -5128,7 +5129,7 @@ enum ManifestParserSmokeTests {
                 SteamWorkshopRequiredItem(publishedFileID: "901", title: "Dependent"),
                 SteamWorkshopRequiredItem(publishedFileID: "902", title: "Shared prerequisite"),
             ]
-        ) { id in
+        ) { id, _ in
             switch id {
             case "901":
                 return [SteamWorkshopRequiredItem(publishedFileID: "902", title: "Shared prerequisite")]
@@ -5151,7 +5152,7 @@ enum ManifestParserSmokeTests {
                 SteamWorkshopRequiredItem(publishedFileID: "803", title: "Last sibling"),
             ],
             maximumConcurrentRequests: 2
-        ) { id in
+        ) { id, _ in
             try? await Task.sleep(nanoseconds: id == "801" ? 20_000_000 : 1_000_000)
             return []
         }
@@ -5163,16 +5164,37 @@ enum ManifestParserSmokeTests {
         let unresolved = try await WorkshopPrerequisiteGraphExpander.expand(
             rootPublishedFileID: "500",
             initialItems: [SteamWorkshopRequiredItem(publishedFileID: "600", title: "Unknown branch")]
-        ) { _ in nil }
+        ) { _, _ in nil }
         precondition(unresolved.orderedItems.map(\.publishedFileID) == ["600"])
         precondition(unresolved.unresolvedItems.map(\.publishedFileID) == ["600"])
+
+        let deadlineStartedAt = ProcessInfo.processInfo.systemUptime
+        let deadlineBounded = try await WorkshopPrerequisiteGraphExpander.expand(
+            rootPublishedFileID: "610",
+            initialItems: [SteamWorkshopRequiredItem(publishedFileID: "611", title: "Known direct prerequisite")],
+            maximumConcurrentRequests: 1,
+            totalTimeoutInterval: 1.1
+        ) { id, remainingBudget in
+            if id == "611" {
+                try? await Task.sleep(
+                    nanoseconds: UInt64(max(1, remainingBudget * 1_000_000_000))
+                )
+                return nil
+            }
+            return []
+        }
+        let deadlineElapsed = ProcessInfo.processInfo.systemUptime - deadlineStartedAt
+        precondition(deadlineBounded.deadlineReached, "the overall prerequisite deadline must be reported")
+        precondition(deadlineBounded.orderedItems.map(\.publishedFileID) == ["611"])
+        precondition(deadlineBounded.unresolvedItems.map(\.publishedFileID) == ["611"])
+        precondition(deadlineElapsed < 1.6, "the graph must stop near its single global deadline")
 
         do {
             _ = try await WorkshopPrerequisiteGraphExpander.expand(
                 rootPublishedFileID: "700",
                 initialItems: [SteamWorkshopRequiredItem(publishedFileID: "701", title: "A")],
                 maximumDepth: 1
-            ) { id in
+            ) { id, _ in
                 [SteamWorkshopRequiredItem(publishedFileID: String((Int(id) ?? 0) + 1), title: "Nested")]
             }
             preconditionFailure("graph depth limit was not enforced")

@@ -243,6 +243,7 @@ struct DownloadPrerequisiteResolution {
 struct WorkshopPrerequisiteGraphExpansion {
     let orderedItems: [SteamWorkshopRequiredItem]
     let unresolvedItems: [SteamWorkshopRequiredItem]
+    let deadlineReached: Bool
 }
 
 enum WorkshopPrerequisiteGraphError: LocalizedError {
@@ -266,12 +267,17 @@ enum WorkshopPrerequisiteGraphExpander {
         maximumDepth: Int = 8,
         maximumItems: Int = 100,
         maximumConcurrentRequests: Int = 4,
-        fetchRequiredItems: @escaping @Sendable (String) async -> [SteamWorkshopRequiredItem]?
+        totalTimeoutInterval: TimeInterval = 60,
+        fetchRequiredItems: @escaping @Sendable (String, TimeInterval) async -> [SteamWorkshopRequiredItem]?
     ) async throws -> WorkshopPrerequisiteGraphExpansion {
         var rootID: String?
         if let numericRootID = UInt64(rootPublishedFileID), numericRootID > 0 {
             rootID = String(numericRootID)
         }
+
+        let boundedTotalTimeout = min(max(totalTimeoutInterval, 0), 180)
+        let deadline = ProcessInfo.processInfo.systemUptime + boundedTotalTimeout
+        var deadlineReached = false
 
         // Fetch the graph breadth-first with bounded concurrency. This only changes
         // request scheduling; the final order is reconstructed separately with DFS.
@@ -307,7 +313,18 @@ enum WorkshopPrerequisiteGraphExpander {
 
             let concurrency = max(1, maximumConcurrentRequests)
             var batchStart = 0
+            var leftUnqueriedInBatch = false
             while batchStart < batch.count {
+                let remainingBudget = deadline - ProcessInfo.processInfo.systemUptime
+                guard remainingBudget >= 1 else {
+                    unresolvedIDs.formUnion(
+                        batch[batchStart...].map(\.publishedFileID)
+                    )
+                    leftUnqueriedInBatch = true
+                    break
+                }
+
+                let requestBudget = remainingBudget
                 let batchEnd = min(batchStart + concurrency, batch.count)
                 let requestBatch = Array(batch[batchStart..<batchEnd])
                 let responses = await withTaskGroup(
@@ -317,7 +334,7 @@ enum WorkshopPrerequisiteGraphExpander {
                         group.addTask {
                             (
                                 item.publishedFileID,
-                                await fetchRequiredItems(item.publishedFileID)
+                                await fetchRequiredItems(item.publishedFileID, requestBudget)
                             )
                         }
                     }
@@ -342,12 +359,60 @@ enum WorkshopPrerequisiteGraphExpander {
                     }
                 }
                 batchStart = batchEnd
+                if batchStart < batch.count,
+                   deadline - ProcessInfo.processInfo.systemUptime < 1 {
+                    unresolvedIDs.formUnion(
+                        batch[batchStart...].map(\.publishedFileID)
+                    )
+                    leftUnqueriedInBatch = true
+                    break
+                }
             }
 
             var nextFrontier: [SteamWorkshopRequiredItem] = []
             for item in batch {
                 nextFrontier.append(contentsOf: childrenByID[item.publishedFileID] ?? [])
             }
+
+            let remainingBudget = deadline - ProcessInfo.processInfo.systemUptime
+            let batchHasUnresolvedItems = batch.contains {
+                unresolvedIDs.contains($0.publishedFileID)
+            }
+            let hasUnqueriedNextFrontier = nextFrontier.contains { item in
+                guard let numericID = UInt64(item.publishedFileID), numericID > 0 else {
+                    return false
+                }
+                let normalizedID = String(numericID)
+                return normalizedID != rootID && childrenByID[normalizedID] == nil
+            }
+            if leftUnqueriedInBatch
+                || (remainingBudget < 1 && (batchHasUnresolvedItems || hasUnqueriedNextFrontier)) {
+                deadlineReached = true
+                // Preserve child IDs already discovered from successful responses.
+                // Their own RequiredItems lists remain unverified because no time
+                // is left to query them.
+                for item in nextFrontier {
+                    guard let numericID = UInt64(item.publishedFileID), numericID > 0 else {
+                        continue
+                    }
+                    let normalizedID = String(numericID)
+                    guard normalizedID != rootID else { continue }
+                    if discoveredIDs.insert(normalizedID).inserted {
+                        guard discoveredIDs.count - (rootID == nil ? 0 : 1) <= maximumItems else {
+                            throw WorkshopPrerequisiteGraphError.itemLimit
+                        }
+                        itemByID[normalizedID] = SteamWorkshopRequiredItem(
+                            publishedFileID: normalizedID,
+                            title: item.title
+                        )
+                    }
+                    if childrenByID[normalizedID] == nil {
+                        unresolvedIDs.insert(normalizedID)
+                    }
+                }
+                break
+            }
+
             frontier = nextFrontier
             depth += 1
         }
@@ -392,7 +457,8 @@ enum WorkshopPrerequisiteGraphExpander {
 
         return WorkshopPrerequisiteGraphExpansion(
             orderedItems: orderedItems,
-            unresolvedItems: unresolvedItems
+            unresolvedItems: unresolvedItems,
+            deadlineReached: deadlineReached
         )
     }
 }

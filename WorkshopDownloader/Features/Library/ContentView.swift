@@ -2335,17 +2335,24 @@ struct ContentView: View {
         defer {
             if prerequisiteCheckingKey == parent.key { prerequisiteCheckingKey = nil }
         }
+        let prerequisiteGraphStartedAt = ProcessInfo.processInfo.systemUptime
+        let prerequisiteGraphTotalTimeout: TimeInterval = 60
         let resolvedRequiredItems: [SteamWorkshopRequiredItem]?
         if let requiredItems {
             resolvedRequiredItems = requiredItems
         } else {
             let htmlTimeout: TimeInterval = parent.source == .supplyStation ? 15 : 25
             let totalTimeout: TimeInterval = parent.source == .supplyStation ? 25 : 35
+            let remainingGraphBudget = max(
+                0,
+                prerequisiteGraphTotalTimeout
+                    - (ProcessInfo.processInfo.systemUptime - prerequisiteGraphStartedAt)
+            )
             resolvedRequiredItems = await steamClient.fetchRequiredItems(
                 publishedFileID: parent.publishedFileID,
-                timeoutInterval: htmlTimeout,
+                timeoutInterval: min(htmlTimeout, max(1, remainingGraphBudget)),
                 retryDelays: [2],
-                totalTimeoutInterval: totalTimeout
+                totalTimeoutInterval: min(totalTimeout, remainingGraphBudget)
             )
         }
         guard let requiredItems = resolvedRequiredItems else {
@@ -2402,20 +2409,32 @@ struct ContentView: View {
             let prerequisiteHTMLTimeout: TimeInterval = useFastPrerequisiteTimeout ? 15 : 25
             let prerequisiteTotalTimeout: TimeInterval = useFastPrerequisiteTimeout ? 25 : 35
             let prerequisiteRetryDelays: [UInt64] = [2]
+            let graphRemainingBudget = max(
+                0,
+                prerequisiteGraphTotalTimeout
+                    - (ProcessInfo.processInfo.systemUptime - prerequisiteGraphStartedAt)
+            )
             let graph = try await WorkshopPrerequisiteGraphExpander.expand(
                 rootPublishedFileID: parent.publishedFileID,
                 initialItems: requiredItems,
                 maximumDepth: 8,
                 maximumItems: 100,
-                maximumConcurrentRequests: 4
-            ) { dependencyID in
-                await prerequisiteClient.fetchRequiredItems(
+                maximumConcurrentRequests: 4,
+                totalTimeoutInterval: graphRemainingBudget
+            ) { dependencyID, remainingBudget in
+                let boundedRequestBudget = min(prerequisiteTotalTimeout, remainingBudget)
+                guard boundedRequestBudget >= 1 else { return nil }
+                return await prerequisiteClient.fetchRequiredItems(
                     publishedFileID: dependencyID,
-                    timeoutInterval: prerequisiteHTMLTimeout,
+                    timeoutInterval: min(prerequisiteHTMLTimeout, boundedRequestBudget),
                     retryDelays: prerequisiteRetryDelays,
-                    totalTimeoutInterval: prerequisiteTotalTimeout
+                    totalTimeoutInterval: boundedRequestBudget
                 )
             }
+            let graphElapsedMilliseconds = max(
+                0,
+                Int((ProcessInfo.processInfo.systemUptime - prerequisiteGraphStartedAt) * 1_000)
+            )
             let resolution = DownloadPrerequisiteResolver.resolve(
                 requiredItems: graph.orderedItems,
                 appID: parent.appID,
@@ -2425,8 +2444,17 @@ struct ContentView: View {
                 documentsDirectory: documentsDirectory
             )
             SteamDiagnosticLog.shared.append(
-                "Workshop prerequisite graph: appID=\(parent.appID), PublishedFileID=\(parent.publishedFileID), discovered=\(graph.orderedItems.count), unresolved=\(graph.unresolvedItems.count), missing=\(resolution.missingItems.count), queued=\(resolution.queuedItems.count), source=\(parent.source.rawValue)."
+                "Workshop prerequisite graph: appID=\(parent.appID), PublishedFileID=\(parent.publishedFileID), discovered=\(graph.orderedItems.count), unresolved=\(graph.unresolvedItems.count), missing=\(resolution.missingItems.count), queued=\(resolution.queuedItems.count), deadlineReached=\(graph.deadlineReached), elapsedMs=\(graphElapsedMilliseconds), source=\(parent.source.rawValue)."
             )
+
+            let graphUnavailableReason: String?
+            if graph.unresolvedItems.isEmpty {
+                graphUnavailableReason = nil
+            } else if graph.deadlineReached {
+                graphUnavailableReason = "前置依赖检查达到 60 秒总时限。已保留已经确认的前置项目；尚未查询的下一层依赖已标为未核实，不能视为没有前置。"
+            } else {
+                graphUnavailableReason = "部分前置项目的下一层依赖清单不可验证。选择继续只会下载已知前置，不能保证与 Steam 的完整“全部订阅”完全一致。"
+            }
 
             prerequisitePrompt = WorkshopPrerequisitePrompt(
                 parent: parent,
@@ -2435,9 +2463,7 @@ struct ContentView: View {
                 queuedItems: resolution.queuedItems,
                 unresolvedItems: graph.unresolvedItems,
                 localAvailabilityVerified: true,
-                unavailableReason: graph.unresolvedItems.isEmpty
-                    ? nil
-                    : "部分前置项目的下一层依赖清单不可验证。选择继续只会下载已知前置，不能保证与 Steam 的完整“全部订阅”完全一致。"
+                unavailableReason: graphUnavailableReason
             )
         } catch {
             prerequisitePrompt = WorkshopPrerequisitePrompt(

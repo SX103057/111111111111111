@@ -4426,6 +4426,14 @@ enum ManifestParserSmokeTests {
             SteamWorkshopBrowseParser.resolvedRequiredWorkshopItems(from: "<html><body>Rate limited</body></html>") == nil,
             "unrecognized HTML must remain unknown"
         )
+        let malformedRequiredItemsPage = """
+        <div class="workshopItemTitle ellipsis">BaseLib</div>
+        <div id="RequiredItems"><a class="requiredItemLink" href="/sharedfiles/filedetails/?id=4444444444">Broken
+        """
+        precondition(
+            SteamWorkshopBrowseParser.resolvedRequiredWorkshopItems(from: malformedRequiredItemsPage) == nil,
+            "a recognized page with an unreadable RequiredItems block must remain unknown, not empty"
+        )
     }
 
     private static func testWorkshopDescriptionBBCodeFormatting() throws {

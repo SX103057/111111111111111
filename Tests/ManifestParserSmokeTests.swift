@@ -1557,9 +1557,14 @@ enum ManifestParserSmokeTests {
             appID: "646570",
             publishedFileID: "3677098410",
             method: .steamPipe,
+            steamBranch: "public-beta",
+            steamManifestID: 1_765_001_000,
             at: Date(timeIntervalSince1970: 100)
         )
         precondition(queued.status == .queued && queued.attempt == 1, "new task was not queued as first attempt")
+        let persistedVersion = try store.load().first { $0.id == queued.id }
+        precondition(persistedVersion?.steamBranch == "public-beta", "selected Steam branch was not persisted")
+        precondition(persistedVersion?.steamManifestID == 1_765_001_000, "selected Steam manifest was not persisted")
 
         let secondQueued = try store.enqueue(
             source: .steamAnonymous,
@@ -2496,6 +2501,16 @@ enum ManifestParserSmokeTests {
         )
         precondition(unmatched.candidates.isEmpty)
         precondition(unmatched.unmatchedSnapshotCount == 1)
+
+        let currentDefaultFallback = SteamWorkshopManifestResolver.resolve(
+            itemInfo: nil,
+            changeHistory: [],
+            depotManifests: [],
+            currentManifestID: 1_765_001_000
+        )
+        precondition(currentDefaultFallback.candidates.count == 1)
+        precondition(currentDefaultFallback.candidates[0].branch == "public")
+        precondition(currentDefaultFallback.candidates[0].source == .currentDefault)
     }
 
     private static func testSteamPICSRequestAndResponseParsing() throws {

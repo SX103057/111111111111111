@@ -204,3 +204,29 @@ CI Run #499 for the preceding RequiredItems retry adjustment succeeded: https://
 - Integration commits: `28aa6cef8c4dc48a14c1c3fc9c47e8f26e74e837` (CM-first source) and `8c98eef4f0f3961ef4a690ea8fe3ee54612cc2ba` (shared UI flow).
 - CI Run #509 for the integrated flow is running: https://github.com/SX103057/111111111111111/actions/runs/47825670474. Do not distribute its IPA until it completes successfully. This is CI validation, not physical iPad acceptance.
 - Image work is paused as user confirmed images are functioning. PR remains Draft/Open/Unmerged; main remains untouched.
+
+
+### Integrated Steam CM prerequisite flow — CI #509 result (2026-12-07)
+
+The integrated prerequisite flow has now passed CI.
+
+- Actions run #509: https://github.com/SX103057/111111111111111/actions/runs/47825670474
+- Tested application SHA: `8c98eef4f0f3961ef4a690ea8fe3ee54612cc2ba`.
+- iOS Release build: success.
+- All 76 smoke tests: passed, including `testSteamCMPublishedFileDetailsParser`, malformed-response rejection, and multi-level expansion.
+- Local HTTP download progress/cancellation integration: passed.
+- Live anonymous Steam CM dependency probe: `3737336234` → `3737335127`; BaseLib `3737335127` → verified empty; target `3847749746` → `3747602295` (RitsuLib).
+- Live Minty RequiredItems probe: parsed one prerequisite, BaseLib `3737335127`; BaseLib RequiredItems parsed as count 0.
+- The optional real Supply Station UGC file-transfer step was skipped (manual opt-in). This run does not claim a new live file transfer.
+- Unsigned IPA artifact #16062063366, 1,319,073 bytes: https://github.com/SX103057/111111111111111/actions/runs/47825670474/artifacts/16062063366
+- Artifact SHA-256: `7c30e5dc490e14de95ff689d4dde9a5e57af17eec8c1cbb17684651d65ad7d7b`.
+- Artifact expires 2026-12-14T13:03:05Z. IPA is unsigned and must be signed before installation.
+
+### Current prerequisite acceptance boundary
+
+- CI and the live Steam CM probe verify that the server-side dependency lookup and parser work for the tested IDs. They do not prove the iPad app's UI progress/status presentation or that the prerequisite download is correctly chained into the selected Mod download on-device.
+- Physical iPad acceptance is now the next step. For item `3847749746`, verify that the app visibly reports RitsuLib `3747602295`, shows progress while checking/downloading prerequisites, and clearly distinguishes prerequisite completion from the main Mod download.
+- Repeat the same Mod download after RitsuLib is already present. The app should still show the prerequisite check result (for example, already present/skipped), rather than silently omitting the check.
+- If the CM request and HTML fallback both fail, the UI must report the prerequisite state as unavailable/unverified, never “no prerequisites.”
+- User confirmed image display is working; image investigation remains paused.
+- PR #2 remains Draft/Open/Unmerged; `main` remains unchanged.

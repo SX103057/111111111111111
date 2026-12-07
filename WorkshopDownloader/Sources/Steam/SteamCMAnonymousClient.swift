@@ -68,6 +68,98 @@ struct SteamCMAnonymousClient: Sendable {
         return requestCode
     }
 
+    /// Retrieves the public Workshop item's declared dependency IDs through Steam CM.
+    /// This avoids relying on the Steam Community HTML page for RequiredItems.
+    func requestWorkshopRequiredItems(
+        publishedFileID: String
+    ) async throws -> [SteamWorkshopRequiredItem] {
+        try Task.checkCancellation()
+        guard let numericID = UInt64(publishedFileID), numericID > 0 else {
+            throw SteamCMProtocolError.malformedProtobuf
+        }
+
+        diagnosticLog("Steam CM Workshop dependencies: requesting PublishedFileID=\(numericID), includechildren=true.")
+        let parentDetails = try await requestPublishedFileDetails(
+            publishedFileIDs: [numericID],
+            includeChildren: true
+        )
+        guard let parent = parentDetails.first(where: { $0.publishedFileID == numericID }),
+              parent.result == 1 else {
+            throw SteamCMProtocolError.malformedProtobuf
+        }
+
+        let childIDs = Array(Set(parent.childPublishedFileIDs.filter { $0 > 0 && $0 != numericID })).sorted()
+        if let declaredCount = parent.declaredChildCount,
+           declaredCount != UInt64(childIDs.count) {
+            diagnosticLog(
+                "Steam CM Workshop dependencies: child count mismatch PublishedFileID=\(numericID), declared=\(declaredCount), returned=\(childIDs.count)."
+            )
+            throw SteamCMProtocolError.malformedProtobuf
+        }
+        guard parent.declaredChildCount != nil || !childIDs.isEmpty else {
+            // Do not interpret a response that omitted both count and children as a
+            // verified empty dependency list.
+            throw SteamCMProtocolError.malformedProtobuf
+        }
+
+        guard !childIDs.isEmpty else {
+            diagnosticLog("Steam CM Workshop dependencies: verified PublishedFileID=\(numericID), count=0.")
+            return []
+        }
+
+        var titlesByID: [UInt64: String] = [:]
+        for start in stride(from: 0, to: childIDs.count, by: 50) {
+            try Task.checkCancellation()
+            let end = min(start + 50, childIDs.count)
+            let chunk = Array(childIDs[start..<end])
+            do {
+                let details = try await requestPublishedFileDetails(
+                    publishedFileIDs: chunk,
+                    includeChildren: false
+                )
+                for detail in details where detail.result == 1 {
+                    if let title = detail.title?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !title.isEmpty {
+                        titlesByID[detail.publishedFileID] = title
+                    }
+                }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                diagnosticLog(
+                    "Steam CM Workshop dependency titles unavailable: parent=\(numericID), chunk=\(start / 50 + 1), error=\(SteamDiagnosticLog.describe(error))."
+                )
+                break
+            }
+        }
+
+        let items = childIDs.map { childID in
+            SteamWorkshopRequiredItem(
+                publishedFileID: String(childID),
+                title: titlesByID[childID] ?? "Workshop \(childID)"
+            )
+        }
+        diagnosticLog("Steam CM Workshop dependencies: verified PublishedFileID=\(numericID), count=\(items.count).")
+        return items
+    }
+
+    private func requestPublishedFileDetails(
+        publishedFileIDs: [UInt64],
+        includeChildren: Bool
+    ) async throws -> [SteamCMPublishedFileDetails] {
+        let validIDs = Array(Set(publishedFileIDs.filter { $0 > 0 })).sorted()
+        guard !validIDs.isEmpty else { return [] }
+        let requestBody = SteamCMMessageBuilder.publishedFileDetailsRequestBody(
+            publishedFileIDs: validIDs,
+            includeChildren: includeChildren
+        )
+        let response = try await performServiceMethod(
+            methodName: "PublishedFile.GetDetails#1",
+            requestBody: requestBody
+        )
+        return try SteamCMPublishedFileDetailsParser.parse(response)
+    }
+
     func requestDepotDecryptionKey(
         appID: UInt32,
         depotID: UInt32

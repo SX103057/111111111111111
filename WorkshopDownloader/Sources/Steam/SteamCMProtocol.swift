@@ -957,7 +957,7 @@ enum SteamCMMessageBuilder {
     ) -> Data {
         SteamProtobufMessage.fieldFixed64(1, publishedFileID)
             + SteamProtobufMessage.fieldVarint(3, 0)
-            + SteamProtobufMessage.fieldVarint(4, UInt64(count.clamped(to: 1...100)))
+            + SteamProtobufMessage.fieldVarint(4, UInt64(min(max(count, 1), 100)))
             + SteamProtobufMessage.fieldInt32(5, language)
     }
 

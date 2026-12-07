@@ -250,6 +250,11 @@ struct SteamWorkshopClient: Sendable {
                     .timedOut, .cannotFindHost, .cannotConnectToHost,
                     .networkConnectionLost, .notConnectedToInternet, .dnsLookupFailed
                 ]
+                if error.code != .cancelled {
+                    SteamDiagnosticLog.shared.append(
+                        "Steam request transport: host=\(request.url?.host ?? "unknown"), urlErrorCode=\(error.code.rawValue), attempt=\(attempt + 1)/\(retryDelays.count + 1), retryBudget=\(retryDelays.count)."
+                    )
+                }
                 guard retryable.contains(error.code), attempt < retryDelays.count else {
                     if error.code == .timedOut { throw SteamWorkshopClientError.networkTimeout }
                     if retryable.contains(error.code) { throw SteamWorkshopClientError.networkUnavailable }

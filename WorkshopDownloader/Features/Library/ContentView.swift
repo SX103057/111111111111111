@@ -2517,10 +2517,6 @@ private struct WorkshopPrerequisiteReviewSheet: View {
                 Button("只下载当前 Mod", action: onCurrentOnly)
                     .frame(maxWidth: .infinity)
                     .buttonStyle(.bordered)
-
-                Button("取消", action: onCancel)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
             }
             .padding(16)
             .background(.bar)
@@ -2529,7 +2525,7 @@ private struct WorkshopPrerequisiteReviewSheet: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("关闭", action: onCancel)
+                Button("取消", action: onCancel)
             }
         }
     }

@@ -80,6 +80,7 @@ struct ContentView: View {
     @State private var latestTaskResultMessage: String?
 
     private let steamClient = SteamWorkshopClient()
+    private let steamCMClient = SteamCMAnonymousClient()
     private let supplyStationClient = SupplyStationAPIClient()
     private let taskExecutor: DownloadTaskExecutor
     private let historyStore = DownloadHistoryStore()
@@ -1888,36 +1889,56 @@ struct ContentView: View {
                     let sortSnapshot = supplyStationSort
                     let pageSnapshot = result.page ?? targetPage
                     Task { @MainActor in
+                        var previews: [String: URL] = [:]
                         do {
-                            let previews = try await steamClient.fetchPreviewURLs(
+                            previews = try await steamClient.fetchPreviewURLs(
                                 appID: numericAppID,
                                 publishedFileIDs: previewFallbackIDs
                             )
-                            guard self.appID.trimmingCharacters(in: .whitespacesAndNewlines) == normalizedAppID,
-                                  self.supplyStationPage == pageSnapshot,
-                                  self.supplyStationQuery == querySnapshot,
-                                  self.supplyStationSort == sortSnapshot else {
-                                return
-                            }
-                            if !previews.isEmpty {
-                                self.supplyStationItems = self.supplyStationItems.map { item in
-                                    guard item.steamPreviewURL == nil,
-                                          let preview = previews[item.publishedFileID] else {
-                                        return item
-                                    }
-                                    var updated = item
-                                    updated.steamPreviewURL = preview
-                                    return updated
-                                }
-                            }
                             SteamDiagnosticLog.shared.append(
-                                "Supply Station preview fallback: requested=" + String(previewFallbackIDs.count) + ", resolved=" + String(previews.count) + "."
+                                "Supply Station preview fallback via Steam Web API: requested=\(previewFallbackIDs.count), resolved=\(previews.count)."
                             )
                         } catch {
                             SteamDiagnosticLog.shared.append(
-                                "Supply Station preview fallback unavailable: " + SteamDiagnosticLog.describe(error) + "."
+                                "Supply Station Steam Web API preview fallback unavailable: \(SteamDiagnosticLog.describe(error)); trying Steam CM."
                             )
                         }
+
+                        if previews.isEmpty {
+                            do {
+                                previews = try await steamCMClient.requestWorkshopPreviewURLs(
+                                    publishedFileIDs: previewFallbackIDs
+                                )
+                                SteamDiagnosticLog.shared.append(
+                                    "Supply Station preview fallback via Steam CM: requested=\(previewFallbackIDs.count), resolved=\(previews.count)."
+                                )
+                            } catch {
+                                SteamDiagnosticLog.shared.append(
+                                    "Supply Station Steam CM preview fallback unavailable: \(SteamDiagnosticLog.describe(error))."
+                                )
+                            }
+                        }
+
+                        guard self.appID.trimmingCharacters(in: .whitespacesAndNewlines) == normalizedAppID,
+                              self.supplyStationPage == pageSnapshot,
+                              self.supplyStationQuery == querySnapshot,
+                              self.supplyStationSort == sortSnapshot else {
+                            return
+                        }
+                        if !previews.isEmpty {
+                            self.supplyStationItems = self.supplyStationItems.map { item in
+                                guard item.steamPreviewURL == nil,
+                                      let preview = previews[item.publishedFileID] else {
+                                    return item
+                                }
+                                var updated = item
+                                updated.steamPreviewURL = preview
+                                return updated
+                            }
+                        }
+                        SteamDiagnosticLog.shared.append(
+                            "Supply Station preview fallback completed: requested=\(previewFallbackIDs.count), resolved=\(previews.count)."
+                        )
                     }
                 }
             }

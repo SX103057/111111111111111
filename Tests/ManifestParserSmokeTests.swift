@@ -185,7 +185,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testManifestZIPRejectsCorruptCRC") { try testManifestZIPRejectsCorruptCRC() }
         try runSmokeTest("testManifestZIPRejectsMultipleEntries") { try testManifestZIPRejectsMultipleEntries() }
 
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, in-flight cancellation, diagnostic redaction and ZIP: 73 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, in-flight cancellation, diagnostic redaction and ZIP: 74 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -941,11 +941,15 @@ enum ManifestParserSmokeTests {
             .appendingPathComponent("WorkshopDownloader-Prerequisites-\(UUID().uuidString)", isDirectory: true)
         let documents = root.appendingPathComponent("Documents", isDirectory: true)
         let installedDirectory = documents.appendingPathComponent("Downloads/InstalledPrerequisite", isDirectory: true)
+        let otherAppDirectory = documents.appendingPathComponent("Downloads/OtherAppPrerequisite", isDirectory: true)
         defer { try? fileManager.removeItem(at: root) }
 
         try fileManager.createDirectory(at: installedDirectory, withIntermediateDirectories: true)
+        try fileManager.createDirectory(at: otherAppDirectory, withIntermediateDirectories: true)
         let installedFile = installedDirectory.appendingPathComponent("mod.json")
+        let otherAppFile = otherAppDirectory.appendingPathComponent("mod.json")
         try Data("installed".utf8).write(to: installedFile)
+        try Data("other app".utf8).write(to: otherAppFile)
 
         let installedHistory = DownloadHistoryEntry(
             id: UUID(),
@@ -960,6 +964,21 @@ enum ManifestParserSmokeTests {
             method: .other,
             relativePaths: ["Downloads/InstalledPrerequisite/mod.json"],
             totalBytes: Int64("installed".utf8.count),
+            completedAt: Date()
+        )
+        let otherAppHistory = DownloadHistoryEntry(
+            id: UUID(),
+            source: .steamAnonymous,
+            sourceItemID: "400",
+            title: "Same Workshop ID, different AppID",
+            gameName: nil,
+            authorName: nil,
+            version: nil,
+            appID: "570",
+            publishedFileID: "400",
+            method: .directFile,
+            relativePaths: ["Downloads/OtherAppPrerequisite/mod.json"],
+            totalBytes: Int64("other app".utf8.count),
             completedAt: Date()
         )
         let queuedTask = DownloadTaskRecord(
@@ -988,12 +1007,12 @@ enum ManifestParserSmokeTests {
         let resolved = DownloadPrerequisiteResolver.resolve(
             requiredItems: required,
             appID: "2868840",
-            historyEntries: [installedHistory],
+            historyEntries: [installedHistory, otherAppHistory],
             taskRecords: [queuedTask],
             documentsDirectory: documents
         )
         precondition(
-            resolved.missingItems.map(\.publishedFileID) == ["300", "400"],
+            resolved.missingItems.map(\.publishedFileID) == ["300"],
             "only items without existing local files or active queued work should be missing"
         )
         precondition(

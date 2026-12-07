@@ -3278,7 +3278,6 @@ private struct SupplyStationPreviewImage: View {
 
     @State private var image: UIImage?
     @State private var isLoading = false
-    @State private var allCandidatesFailed = false
 
     private static let imageSession: URLSession = {
         let configuration = URLSessionConfiguration.default
@@ -3315,15 +3314,12 @@ private struct SupplyStationPreviewImage: View {
     @MainActor
     private func loadCandidates() async {
         image = nil
-        allCandidatesFailed = false
         guard !urls.isEmpty else {
             isLoading = false
             return
         }
 
         isLoading = true
-        defer { isLoading = false }
-
         for (index, url) in urls.enumerated() {
             guard !Task.isCancelled else { return }
             guard let scheme = url.scheme?.lowercased(),
@@ -3355,6 +3351,7 @@ private struct SupplyStationPreviewImage: View {
                 }
 
                 image = decodedImage
+                isLoading = false
                 SteamDiagnosticLog.shared.append(
                     "Supply Station preview loaded: host=\(host), candidate=\(index + 1)/\(urls.count), bytes=\(data.count)."
                 )
@@ -3362,17 +3359,20 @@ private struct SupplyStationPreviewImage: View {
             } catch is CancellationError {
                 return
             } catch let error as URLError {
+                guard !Task.isCancelled else { return }
                 SteamDiagnosticLog.shared.append(
                     "Supply Station preview failed: host=\(host), candidate=\(index + 1)/\(urls.count), urlErrorCode=\(error.code.rawValue)."
                 )
             } catch {
+                guard !Task.isCancelled else { return }
                 SteamDiagnosticLog.shared.append(
                     "Supply Station preview failed: host=\(host), candidate=\(index + 1)/\(urls.count), errorType=\(String(describing: type(of: error)))."
                 )
             }
         }
 
-        allCandidatesFailed = true
+        guard !Task.isCancelled else { return }
+        isLoading = false
     }
 
     private var placeholder: some View {

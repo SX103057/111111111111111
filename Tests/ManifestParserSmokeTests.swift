@@ -1887,6 +1887,60 @@ enum ManifestParserSmokeTests {
         let plansAfterSourceRejection = try store.load()
         precondition(plansAfterSourceRejection == [plan], "invalid parent source damaged existing workflow data")
 
+        do {
+            try store.save([plan, plan])
+            preconditionFailure("prerequisite plan store accepted duplicate workflow identities")
+        } catch PrerequisiteDownloadPlanStoreError.invalidRecord {
+            // Expected.
+        }
+        precondition(try store.load() == [plan], "duplicate workflow IDs damaged existing data")
+
+        let overlappingStatePlan = PersistedPrerequisiteDownloadPlan(
+            id: UUID(),
+            parentSource: plan.parentSource,
+            parentSourceItemID: plan.parentSourceItemID,
+            parentTitle: plan.parentTitle,
+            parentAppID: plan.parentAppID,
+            parentPublishedFileID: plan.parentPublishedFileID,
+            parentMethod: plan.parentMethod,
+            requiredItems: plan.requiredItems,
+            locallyAvailableIDs: ["3737335127"],
+            skippedIDs: [],
+            unresolvedIDs: ["3737335127"],
+            localAvailabilityVerified: true,
+            unavailableReason: nil
+        )
+        do {
+            try store.save([overlappingStatePlan])
+            preconditionFailure("prerequisite plan store accepted contradictory item states")
+        } catch PrerequisiteDownloadPlanStoreError.invalidRecord {
+            // Expected.
+        }
+        precondition(try store.load() == [plan], "contradictory workflow states damaged existing data")
+
+        let unsafeReasonPlan = PersistedPrerequisiteDownloadPlan(
+            id: UUID(),
+            parentSource: plan.parentSource,
+            parentSourceItemID: plan.parentSourceItemID,
+            parentTitle: plan.parentTitle,
+            parentAppID: plan.parentAppID,
+            parentPublishedFileID: plan.parentPublishedFileID,
+            parentMethod: plan.parentMethod,
+            requiredItems: plan.requiredItems,
+            locallyAvailableIDs: plan.locallyAvailableIDs,
+            skippedIDs: plan.skippedIDs,
+            unresolvedIDs: plan.unresolvedIDs,
+            localAvailabilityVerified: plan.localAvailabilityVerified,
+            unavailableReason: "Request failed: https://example.invalid/?token=secret"
+        )
+        do {
+            try store.save([unsafeReasonPlan])
+            preconditionFailure("prerequisite plan store accepted a URL in its persisted reason")
+        } catch PrerequisiteDownloadPlanStoreError.invalidRecord {
+            // Expected.
+        }
+        precondition(try store.load() == [plan], "unsafe workflow reason damaged existing data")
+
         let storeURL = root.appendingPathComponent("prerequisite-download-plans.json")
         try Data("{invalid-json".utf8).write(to: storeURL, options: .atomic)
         do {

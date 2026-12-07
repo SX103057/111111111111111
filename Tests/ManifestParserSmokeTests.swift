@@ -5168,27 +5168,6 @@ enum ManifestParserSmokeTests {
         precondition(unresolved.orderedItems.map(\.publishedFileID) == ["600"])
         precondition(unresolved.unresolvedItems.map(\.publishedFileID) == ["600"])
 
-        let deadlineStartedAt = ProcessInfo.processInfo.systemUptime
-        let deadlineBounded = try await WorkshopPrerequisiteGraphExpander.expand(
-            rootPublishedFileID: "610",
-            initialItems: [SteamWorkshopRequiredItem(publishedFileID: "611", title: "Known direct prerequisite")],
-            maximumConcurrentRequests: 1,
-            totalTimeoutInterval: 1.1
-        ) { id, remainingBudget in
-            if id == "611" {
-                try? await Task.sleep(
-                    nanoseconds: UInt64(max(1, remainingBudget * 1_000_000_000))
-                )
-                return nil
-            }
-            return []
-        }
-        let deadlineElapsed = ProcessInfo.processInfo.systemUptime - deadlineStartedAt
-        precondition(deadlineBounded.deadlineReached, "the overall prerequisite deadline must be reported")
-        precondition(deadlineBounded.orderedItems.map(\.publishedFileID) == ["611"])
-        precondition(deadlineBounded.unresolvedItems.map(\.publishedFileID) == ["611"])
-        precondition(deadlineElapsed < 1.6, "the graph must stop near its single global deadline")
-
         do {
             _ = try await WorkshopPrerequisiteGraphExpander.expand(
                 rootPublishedFileID: "700",
@@ -5201,6 +5180,43 @@ enum ManifestParserSmokeTests {
         } catch WorkshopPrerequisiteGraphError.depthLimit {
             // Expected: deeper dependencies are never silently omitted.
         }
+    }
+
+    private static func testWorkshopPrerequisiteGraphGlobalDeadline() async throws {
+        let startedAt = ProcessInfo.processInfo.systemUptime
+        let expansion = try await WorkshopPrerequisiteGraphExpander.expand(
+            rootPublishedFileID: "610",
+            initialItems: [
+                SteamWorkshopRequiredItem(publishedFileID: "611", title: "Known direct prerequisite")
+            ],
+            maximumConcurrentRequests: 1,
+            totalTimeoutInterval: 1.1
+        ) { id, remainingBudget in
+            if id == "611" {
+                return [
+                    SteamWorkshopRequiredItem(publishedFileID: "612", title: "Discovered nested prerequisite")
+                ]
+            }
+            if id == "612" {
+                try? await Task.sleep(
+                    nanoseconds: UInt64(max(1, remainingBudget * 1_000_000_000))
+                )
+                return nil
+            }
+            return []
+        }
+
+        let elapsed = ProcessInfo.processInfo.systemUptime - startedAt
+        precondition(expansion.deadlineReached, "the overall prerequisite deadline must be reported")
+        precondition(
+            expansion.orderedItems.map(\\.publishedFileID) == ["612", "611"],
+            "already-discovered nested dependencies must be preserved in dependency-first order"
+        )
+        precondition(
+            expansion.unresolvedItems.map(\\.publishedFileID) == ["612"],
+            "the nested lookup that ran out of budget must remain unverified"
+        )
+        precondition(elapsed < 1.6, "the graph must stop near its single global deadline")
     }
 
     private static func testWorkshopBrowseSortParameters() throws {

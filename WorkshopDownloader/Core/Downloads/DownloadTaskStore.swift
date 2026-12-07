@@ -43,11 +43,14 @@ struct DownloadTaskRecord: Identifiable, Codable, Equatable {
     var attempt: Int
     var errorMessage: String?
     var failureKind: DownloadTaskFailureKind? = nil
+    /// Optional, source-qualified Steam version selection. Older task records decode as nil.
+    var steamBranch: String? = nil
+    var steamManifestID: UInt64? = nil
 
     private enum CodingKeys: String, CodingKey {
         case id, queueOrder, source, sourceItemID, title
         case appID, publishedFileID, method, createdAt, updatedAt
-        case status, attempt, errorMessage, failureKind
+        case status, attempt, errorMessage, failureKind, steamBranch, steamManifestID
     }
 }
 
@@ -69,6 +72,8 @@ extension DownloadTaskRecord {
         attempt = try container.decode(Int.self, forKey: .attempt)
         errorMessage = try container.decodeIfPresent(String.self, forKey: .errorMessage)
         failureKind = try container.decodeIfPresent(DownloadTaskFailureKind.self, forKey: .failureKind)
+        steamBranch = try container.decodeIfPresent(String.self, forKey: .steamBranch)
+        steamManifestID = try container.decodeIfPresent(UInt64.self, forKey: .steamManifestID)
     }
 }
 
@@ -178,6 +183,8 @@ struct DownloadTaskStore {
         appID: String? = nil,
         publishedFileID: String? = nil,
         method: DownloadHistoryMethod,
+        steamBranch: String? = nil,
+        steamManifestID: UInt64? = nil,
         at date: Date = Date()
     ) throws -> DownloadTaskRecord {
         var records = try load()
@@ -203,7 +210,9 @@ struct DownloadTaskStore {
             updatedAt: date,
             status: .queued,
             attempt: 1,
-            errorMessage: nil
+            errorMessage: nil,
+            steamBranch: steamBranch,
+            steamManifestID: steamManifestID
         )
         guard Self.isValidRecord(record) else {
             throw DownloadTaskStoreError.invalidRecord
@@ -391,6 +400,11 @@ struct DownloadTaskStore {
                     && record.publishedFileID.flatMap { UInt64($0) } != nil))
             && (record.source != .steamAnonymous
                 || (record.appID != nil && record.publishedFileID != nil))
+            && ((record.steamBranch == nil && record.steamManifestID == nil)
+                || (record.source == .steamAnonymous
+                    && record.method == .steamPipe
+                    && record.steamBranch.map { Self.isValidText($0, maximumBytes: 128) && !Self.containsURL($0) } == true
+                    && record.steamManifestID.map { $0 > 0 } == true))
             && record.attempt >= 1
             && record.queueOrder >= 1
             && (record.errorMessage.map {

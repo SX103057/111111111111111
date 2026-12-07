@@ -261,10 +261,12 @@ struct SupplyStationCatalogItem: Equatable, Identifiable {
     /// All known preview candidates in provider order. If one host is unreachable,
     /// the UI can try the next image URL without changing the item's metadata source.
     var previewURLs: [URL] {
+        var candidates: [URL] = []
+        if let previewURL { candidates.append(previewURL) }
+        candidates.append(contentsOf: imageURLs)
+        if let steamPreviewURL { candidates.append(steamPreviewURL) }
         var seen = Set<URL>()
-        return ([previewURL] + imageURLs + [steamPreviewURL])
-            .compactMap { $0 }
-            .filter { seen.insert($0).inserted }
+        return candidates.filter { seen.insert($0).inserted }
     }
 
     var displayPreviewURL: URL? {

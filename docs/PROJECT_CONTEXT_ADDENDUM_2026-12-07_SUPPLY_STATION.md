@@ -102,3 +102,28 @@ The diagnostic cleanup and RequiredItems request instrumentation are now CI-veri
 - IPA remains unsigned and must be signed before installation.
 
 The workflow tested application commit 6ce16f8. Documentation-only commits after it do not alter application code and are excluded from the iOS workflow by paths-ignore.
+
+## Raw Steam transport error diagnostics CI result — 2026-12-07
+
+A further diagnostic refinement was added after inspecting the physical-device timeout log. The old custom SteamWorkshopClientError code (shown as code=7) replaced the original URLError, so the previous excerpt could not identify the underlying transport failure.
+
+The Steam request retry wrapper now records, before converting the error:
+- Requested host only (never the complete URL or query parameters)
+- Raw URLError code
+- Attempt number and total attempts
+- Configured retry budget
+
+Successful run:
+- Actions run: https://github.com/SX103057/111111111111111/actions/runs/47817961942
+- Tested application SHA: 32d3936b05e8108ee6e26b81b2b66ce800fa3729
+- iOS Release build: success
+- 75 smoke tests: success
+- Local HTTP progress/cancellation integration: success
+- Steam/STS2 and Supply Station public metadata probes: success
+- Manual real Supply Station UGC transfer: skipped (manual opt-in)
+- Unsigned IPA artifact: 16058397148, 1,303,895 bytes
+- Artifact link: https://github.com/SX103057/111111111111111/actions/runs/47817961942/artifacts/16058397148
+- Expiry: 2026-12-14T12:16:01Z
+- IPA requires signing before installation.
+
+The next physical-device check should run the RequiredItems check for PublishedFileID 3851660845 once, then export the diagnostics. Expected Supply Station request instrumentation includes timeoutMs=8000 and maxRetries=0, plus the raw URLSession error code if the request fails.

@@ -4758,6 +4758,29 @@ enum ManifestParserSmokeTests {
         )
         precondition(expanded.unresolvedItems.isEmpty)
 
+        // A later root sibling may also be a prerequisite of an earlier sibling.
+        // The final result must still place that dependency before its dependent.
+        let crossLinked = try await WorkshopPrerequisiteGraphExpander.expand(
+            rootPublishedFileID: "900",
+            initialItems: [
+                SteamWorkshopRequiredItem(publishedFileID: "901", title: "Dependent"),
+                SteamWorkshopRequiredItem(publishedFileID: "902", title: "Shared prerequisite"),
+            ]
+        ) { id in
+            switch id {
+            case "901":
+                return [SteamWorkshopRequiredItem(publishedFileID: "902", title: "Shared prerequisite")]
+            case "902":
+                return []
+            default:
+                return nil
+            }
+        }
+        precondition(
+            crossLinked.orderedItems.map(\.publishedFileID) == ["902", "901"],
+            "cross-linked siblings must retain dependency-first post-order"
+        )
+
         let concurrentExpanded = try await WorkshopPrerequisiteGraphExpander.expand(
             rootPublishedFileID: "800",
             initialItems: [
@@ -4771,7 +4794,7 @@ enum ManifestParserSmokeTests {
             return []
         }
         precondition(
-            concurrentExpanded.orderedItems.map(\\.publishedFileID) == ["801", "802", "803"],
+            concurrentExpanded.orderedItems.map(\.publishedFileID) == ["801", "802", "803"],
             "bounded concurrent metadata fetches must retain deterministic prerequisite order"
         )
 

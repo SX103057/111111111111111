@@ -1003,7 +1003,7 @@ enum SteamDepotFileAssembler {
         guard maximumFileBytes >= 0,
               file.size <= UInt64(maximumFileBytes),
               file.size <= UInt64(Int.max) else {
-            throw SteamDepotManifestError.invalidFile("file exceeds assembly size limit: \\(file.path)")
+            throw SteamDepotManifestError.invalidFile("file exceeds single-file output limit: path=\(file.path), fileBytes=\(file.size), limitBytes=\(maximumFileBytes)")
         }
         guard file.linkTarget == nil else {
             throw SteamDepotManifestError.invalidFile("symbolic links are not assembled as regular files: \\(file.path)")
@@ -1080,7 +1080,7 @@ enum SteamDepotFileAssembler {
         guard maximumFileBytes >= 0,
               file.size <= UInt64(maximumFileBytes),
               file.size <= UInt64(Int.max) else {
-            throw SteamDepotManifestError.invalidFile("file exceeds assembly size limit: \(file.path)")
+            throw SteamDepotManifestError.invalidFile("file exceeds single-file output limit: path=\(file.path), fileBytes=\(file.size), limitBytes=\(maximumFileBytes)")
         }
         guard file.isRegularFile else {
             throw SteamDepotManifestError.invalidFile("manifest entry is not a regular file: \(file.path)")
@@ -1226,7 +1226,7 @@ enum SteamDepotFileWriter {
             }
             if file.isDirectory { continue }
             guard file.size <= UInt64(maximumFileBytes) else {
-                throw SteamDepotManifestError.invalidFile("file exceeds assembly size limit: \(file.path)")
+                throw SteamDepotManifestError.invalidFile("file exceeds single-file output limit: path=\(file.path), fileBytes=\(file.size), limitBytes=\(maximumFileBytes)")
             }
             let (next, overflow) = total.addingReportingOverflow(file.size)
             guard !overflow, next <= maximumTotalOutputBytes else {
@@ -1414,7 +1414,7 @@ enum SteamDepotFileWriter {
     ) throws -> URL {
         let relativePath = try file.safeRelativePath()
         guard maximumFileBytes >= 0, file.size <= UInt64(maximumFileBytes) else {
-            throw SteamDepotManifestError.invalidFile("file exceeds assembly size limit: \(relativePath)")
+            throw SteamDepotManifestError.invalidFile("file exceeds single-file output limit: path=\(relativePath), fileBytes=\(file.size), limitBytes=\(maximumFileBytes)")
         }
         let root = directoryURL.standardizedFileURL
         try ensureDirectory(root, fileManager: fileManager)

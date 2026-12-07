@@ -502,7 +502,7 @@ struct ContentView: View {
 
             ForEach(supplyStationItems) { item in
                 HStack(alignment: .top, spacing: 10) {
-                    SupplyStationPreviewImage(urls: item.previewURLs, contentMode: .fill)
+                    SupplyStationPreviewImage(publishedFileID: item.publishedFileID, urls: item.previewURLs, contentMode: .fill)
                         .frame(width: 76, height: 58)
                         .clipShape(RoundedRectangle(cornerRadius: 8))
 
@@ -640,7 +640,7 @@ struct ContentView: View {
             }
 
             if !item.previewURLs.isEmpty {
-                SupplyStationPreviewImage(urls: item.previewURLs, contentMode: .fit)
+                SupplyStationPreviewImage(publishedFileID: item.publishedFileID, urls: item.previewURLs, contentMode: .fit)
                     .frame(maxHeight: 220)
             }
 
@@ -3282,6 +3282,7 @@ private struct WorkshopPlainTextView: View {
 }
 
 private struct SupplyStationPreviewImage: View {
+    let publishedFileID: String
     let urls: [URL]
     let contentMode: ContentMode
 
@@ -3318,18 +3319,28 @@ private struct SupplyStationPreviewImage: View {
         .task(id: urls.map { $0.absoluteString }) {
             await loadCandidates()
         }
+        .onAppear {
+            SteamDiagnosticLog.shared.append(
+                "Supply Station preview view appeared: PublishedFileID=\(publishedFileID), imagePresent=\(image != nil), candidateCount=\(urls.count)."
+            )
+        }
+        .onChange(of: image != nil) { isPresent in
+            SteamDiagnosticLog.shared.append(
+                "Supply Station preview view state changed: PublishedFileID=\(publishedFileID), imagePresent=\(isPresent)."
+            )
+        }
     }
 
     @MainActor
     private func loadCandidates() async {
         image = nil
         SteamDiagnosticLog.shared.append(
-            "Supply Station preview load started: candidateCount=\(urls.count)."
+            "Supply Station preview load started: PublishedFileID=\(publishedFileID), candidateCount=\(urls.count)."
         )
         guard !urls.isEmpty else {
             isLoading = false
             SteamDiagnosticLog.shared.append(
-                "Supply Station preview unavailable: reason=no_image_candidates."
+                "Supply Station preview unavailable: PublishedFileID=\(publishedFileID), reason=no_image_candidates."
             )
             return
         }
@@ -3360,7 +3371,7 @@ private struct SupplyStationPreviewImage: View {
                       let decodedImage = UIImage(data: data) else {
                     let status = (response as? HTTPURLResponse).map { String($0.statusCode) } ?? "non_http"
                     SteamDiagnosticLog.shared.append(
-                        "Supply Station preview failed: host=\(host), candidate=\(index + 1)/\(urls.count), httpStatus=\(status), reason=invalid_image_response."
+                        "Supply Station preview failed: PublishedFileID=\(publishedFileID), host=\(host), candidate=\(index + 1)/\(urls.count), httpStatus=\(status), reason=invalid_image_response."
                     )
                     continue
                 }
@@ -3368,7 +3379,7 @@ private struct SupplyStationPreviewImage: View {
                 image = decodedImage
                 isLoading = false
                 SteamDiagnosticLog.shared.append(
-                    "Supply Station preview loaded: host=\(host), candidate=\(index + 1)/\(urls.count), bytes=\(data.count)."
+                    "Supply Station preview loaded: PublishedFileID=\(publishedFileID), host=\(host), candidate=\(index + 1)/\(urls.count), bytes=\(data.count)."
                 )
                 return
             } catch is CancellationError {
@@ -3376,12 +3387,12 @@ private struct SupplyStationPreviewImage: View {
             } catch let error as URLError {
                 guard !Task.isCancelled else { return }
                 SteamDiagnosticLog.shared.append(
-                    "Supply Station preview failed: host=\(host), candidate=\(index + 1)/\(urls.count), urlErrorCode=\(error.code.rawValue)."
+                    "Supply Station preview failed: PublishedFileID=\(publishedFileID), host=\(host), candidate=\(index + 1)/\(urls.count), urlErrorCode=\(error.code.rawValue)."
                 )
             } catch {
                 guard !Task.isCancelled else { return }
                 SteamDiagnosticLog.shared.append(
-                    "Supply Station preview failed: host=\(host), candidate=\(index + 1)/\(urls.count), errorType=\(String(describing: type(of: error)))."
+                    "Supply Station preview failed: PublishedFileID=\(publishedFileID), host=\(host), candidate=\(index + 1)/\(urls.count), errorType=\(String(describing: type(of: error)))."
                 )
             }
         }
@@ -3389,7 +3400,7 @@ private struct SupplyStationPreviewImage: View {
         guard !Task.isCancelled else { return }
         isLoading = false
         SteamDiagnosticLog.shared.append(
-            "Supply Station preview exhausted: candidateCount=\(urls.count), result=no_candidate_loaded."
+            "Supply Station preview exhausted: PublishedFileID=\(publishedFileID), candidateCount=\(urls.count), result=no_candidate_loaded."
         )
     }
 

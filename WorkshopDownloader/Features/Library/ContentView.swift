@@ -98,6 +98,7 @@ struct ContentView: View {
                         NavigationStack {
                             prerequisiteReviewSheet(
                                 for: ScrollView { itemCard(item).padding() }
+                                    .id("steam-workshop-detail-\\(item.appID)-\\(item.publishedFileID)")
                             )
                                 .navigationTitle("Steam 工坊条目")
                                 .navigationBarTitleDisplayMode(.inline)
@@ -117,6 +118,7 @@ struct ContentView: View {
                         NavigationStack {
                             prerequisiteReviewSheet(
                                 for: ScrollView { supplyStationItemCard(item).padding() }
+                                    .id("supply-station-detail-\\(item.appID.map(String.init) ?? "unknown")-\\(item.publishedFileID)")
                             )
                                 .navigationTitle("补给站条目")
                                 .navigationBarTitleDisplayMode(.inline)
@@ -608,7 +610,7 @@ struct ContentView: View {
         let itemPrerequisiteKey = item.appID.map { prerequisiteKey(appID: String($0), publishedFileID: item.publishedFileID) } ?? ""
         let isCheckingPrerequisites = !itemPrerequisiteKey.isEmpty && prerequisiteCheckingKey == itemPrerequisiteKey
         let isPreparingPrerequisites = !itemPrerequisiteKey.isEmpty && prerequisitePreparationKey == itemPrerequisiteKey
-        return LazyVStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 12) {
             Text(item.title)
                 .font(.title3.weight(.semibold))
 
@@ -785,7 +787,7 @@ struct ContentView: View {
         let itemPrerequisiteKey = prerequisiteKey(appID: item.appID, publishedFileID: item.publishedFileID)
         let isCheckingPrerequisites = prerequisiteCheckingKey == itemPrerequisiteKey
         let isPreparingPrerequisites = prerequisitePreparationKey == itemPrerequisiteKey
-        return LazyVStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 12) {
             Text(item.title)
                 .font(.title3.weight(.semibold))
 

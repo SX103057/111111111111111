@@ -431,6 +431,13 @@ struct SteamWorkshopClient {
         return result
     }
 
+    /// Reads the public Steam page's explicit RequiredItems block without requiring
+    /// the Steam details API to return a downloadable file descriptor.
+    func fetchRequiredItems(publishedFileID: String) async -> [SteamWorkshopRequiredItem]? {
+        guard UInt64(publishedFileID).map({ $0 > 0 }) == true else { return nil }
+        return await fetchWorkshopPageMetadata(publishedFileID: publishedFileID)?.requiredItems
+    }
+
     private func fetchWorkshopPageMetadata(publishedFileID: String) async -> SteamWorkshopPageMetadata? {
         var components = URLComponents(string: "https://steamcommunity.com/sharedfiles/filedetails/")!
         components.queryItems = [

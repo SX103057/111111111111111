@@ -69,6 +69,61 @@ struct SteamCMAnonymousClient: Sendable {
         return requestCode
     }
 
+    /// Reads the public AuthorSnapshot revision for a Workshop item.
+    /// Snapshot compatibility bounds are retained as metadata; they are not Steam depot branch names.
+    func requestWorkshopAuthorSnapshots(
+        appID: UInt32,
+        publishedFileID: UInt64
+    ) async throws -> SteamCMPublishedFileItemInfo? {
+        try Task.checkCancellation()
+        guard publishedFileID > 0 else {
+            throw SteamCMProtocolError.malformedProtobuf
+        }
+        diagnosticLog(
+            "Steam CM Workshop snapshots: requesting PublishedFileID=\(publishedFileID), revision=AuthorSnapshot."
+        )
+        let body = SteamCMMessageBuilder.publishedFileItemInfoRequestBody(
+            appID: appID,
+            publishedFileID: publishedFileID
+        )
+        let response = try await performServiceMethod(
+            methodName: "PublishedFile.GetItemInfo#1",
+            requestBody: body
+        )
+        let items = try SteamCMPublishedFileVersionParser.parseItemInfo(response)
+        let item = items.first { $0.publishedFileID == publishedFileID }
+        diagnosticLog(
+            "Steam CM Workshop snapshots: itemFound=\(item != nil), authorSnapshotCount=\(item?.authorSnapshots.count ?? 0), PublishedFileID=\(publishedFileID)."
+        )
+        return item
+    }
+
+    /// Reads only saved Workshop change-history snapshots. Ordinary edit history entries
+    /// without a saved manifest are retained by Steam but cannot be used as download candidates.
+    func requestWorkshopChangeHistory(
+        publishedFileID: UInt64,
+        count: UInt32 = 50
+    ) async throws -> [SteamCMPublishedFileChangeSnapshot] {
+        try Task.checkCancellation()
+        guard publishedFileID > 0 else {
+            throw SteamCMProtocolError.malformedProtobuf
+        }
+        let body = SteamCMMessageBuilder.publishedFileChangeHistoryRequestBody(
+            publishedFileID: publishedFileID,
+            count: count
+        )
+        let response = try await performServiceMethod(
+            methodName: "PublishedFile.GetChangeHistory#1",
+            requestBody: body
+        )
+        let entries = try SteamCMPublishedFileVersionParser.parseChangeHistory(response)
+        let savedCount = entries.filter(\.savedSnapshot).count
+        diagnosticLog(
+            "Steam CM Workshop history: PublishedFileID=\(publishedFileID), entries=\(entries.count), savedSnapshots=\(savedCount)."
+        )
+        return entries
+    }
+
     /// Retrieves the public Workshop item's declared dependency IDs through Steam CM.
     /// This avoids relying on the Steam Community HTML page for RequiredItems.
     func requestWorkshopRequiredItems(
@@ -261,6 +316,13 @@ struct SteamCMAnonymousClient: Sendable {
     /// Reads only public AppInfo metadata needed to identify the Workshop depot.
     /// A nil result means a valid AppInfo response omitted workshopdepot or set it to zero.
     func requestWorkshopDepotID(appID: UInt32) async throws -> UInt32? {
+        try await requestWorkshopDepotMetadata(appID: appID).workshopDepotID
+    }
+
+    /// Returns both the Workshop depot identity and its current Steam branch-to-manifest map.
+    /// These AppInfo manifest IDs are the authority for deciding which app branch can authorize
+    /// a particular Workshop snapshot.
+    func requestWorkshopDepotMetadata(appID: UInt32) async throws -> SteamAppInfoMetadata {
         try Task.checkCancellation()
         let servers = try await loadCMServers()
         guard !servers.isEmpty else {
@@ -281,13 +343,13 @@ struct SteamCMAnonymousClient: Sendable {
                 let depotID = metadata.workshopDepotID
                 let freeToDownload = metadata.freeToDownload.map { String($0) } ?? "missing"
                 diagnosticLog(
-                    "Steam public AppInfo metadata: appID=\(appID), workshopdepot=\(depotID.map { String($0) } ?? "missing"), common.FreeToDownload=\(freeToDownload)."
+                    "Steam public AppInfo metadata: appID=\(appID), workshopdepot=\(depotID.map { String($0) } ?? "missing"), workshopBranchManifestCount=\(metadata.workshopDepotManifests.count), common.FreeToDownload=\(freeToDownload)."
                 )
                 diagnosticLog(
                     depotID.map { "Steam public AppInfo resolved workshopdepot=\($0)." }
                         ?? "Steam public AppInfo contains no nonzero workshopdepot; use consumer_app_id fallback."
                 )
-                return depotID
+                return metadata
             } catch is CancellationError {
                 throw CancellationError()
             } catch let error as SteamCMProtocolError {

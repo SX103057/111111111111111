@@ -290,3 +290,73 @@ The first implementation is on feat/pics-workshop-depot-integrated only; PR #2 r
 - The Cat Station Android implementation uses an in-app Steam username/password flow with Steam Guard and stores a Refresh Token. It is a useful protocol reference but does not meet our privacy preference; do not copy its credential-entry UI or collect passwords, Guard codes, browser cookies, or Steam session tokens.
 - Steam OpenID can establish the user's Steam identity but does not itself prove STS2 ownership or authorize SteamPipe UGC content. The ownership-check publisher API requires a publisher-authorized Steamworks key; our app does not own STS2 and must not assume it can obtain one.
 - Keep anonymous Steam CM/SteamPipe as the current path. Revisit account sign-in only after a supported official browser-based authorization path and a real end-to-end proof that it grants the required Workshop download entitlement. No Steam login UI or credential storage has been added.
+
+
+### Corrections and results after Cat Station review — 2026-12-07
+
+The earlier note above that calls Supply Station #517 a pending independent descriptor investigation is superseded by the isolated follow-up probes below. User explicitly asked that the intermittent 502 be treated as a temporary provider issue; do not redesign the downloader around that incident.
+
+- CI #532 completed successfully: https://github.com/SX103057/111111111111111/actions/runs/47855874367
+- Application commit in #532: 9d2274f133acb1086bdd3045af5c8de4b4cd9028; iOS Release build passed; 77 smoke tests passed; local HTTP progress/cancel integration passed.
+- The independent Supply Station catalog probe succeeded (30 items). The independent descriptor probe for PublishedFileID 3847749746 succeeded and returned a UGC descriptor with Manifest/depot identity and 8 CDN endpoints. The earlier #517 502 did not reach the descriptor endpoint because the test first failed during catalog lookup.
+- Anonymous Steam CM browse/AppInfo remained available, but the live STS2 Manifest authorization probe returned EResult 15 AccessDenied for all five eligible UGC samples. This is an explicit authorization result, not evidence of a transport outage. The app must never bypass it with an unauthenticated CDN request.
+- The optional real Supply Station UGC file-transfer probe in #532 was skipped; CI success does not equal a new live full-file download.
+- User asked to treat #517's 502 as temporary. No special source fallback or architecture change was added solely due to that transient error.
+
+### Steam Workshop branch/Manifest resolution — implemented, awaiting newest CI
+
+- The version selector is now wired to the real Steam download task: it resolves AuthorSnapshot first, uses saved change history only if there are no author snapshots, maps snapshot Manifest IDs against PICS AppInfo's current Workshop Depot branch table, and separately labels the author's game compatibility range.
+- hcontent_file remains an explicit public current-default fallback when no verified snapshot candidate is available. It is not represented as a matched snapshot.
+- The selected branch and Manifest ID are persisted into the task ledger, used for the actual GetManifestRequestCode call and retry, and written into completion history. Queue de-duplication treats different branch/Manifest selections as different SteamPipe tasks.
+- CI #532 validated the then-current branch/Manifest resolver with 77 smoke tests. It did not include the subsequent QR authentication work and did not physically test the version selector on iPad.
+
+### Steam QR sign-in — privacy-first implementation on feature branch
+
+The user agreed that Steam authentication and Cat Station API integration could be considered, and left the trade-offs to the assistant.
+
+Decision:
+- Use the official Steam Mobile QR confirmation flow, not Cat Station's in-app password/Steam Guard entry flow.
+- Never collect Steam passwords, Steam Guard codes, browser cookies, steamLoginSecure, or session cookies in this app.
+- The QR challenge is rendered locally with CoreImage. The challenge URL is validated as HTTPS on recognized Steam domains before a QR is rendered. Steam can rotate the challenge URL; the UI updates the QR when a new URL is returned.
+- The BeginAuthSessionViaQR and PollAuthSessionStatus requests use Steam's non-authenticated CM service message (EMsg 9804, ServiceMethodCallFromClientNonAuthed); this is not an anonymous Steam game-content session.
+- After the user confirms on Steam Mobile, the returned Refresh Token is used as CMsgClientLogon.access_token, matching the SteamKit QR sample. The code first verifies an authenticated CM logon and obtains SteamID64 before publishing the account session to the app.
+- The user is not automatically sent to QR login. They must explicitly tap Settings → Steam account → “Use official Steam QR login”.
+- By default the Refresh Token is held in memory only. “Remember on this device” is opt-in and stores the account name, SteamID64, and Refresh Token in iOS Keychain with kSecAttrAccessibleWhenUnlockedThisDeviceOnly. The app exposes a local clear/logout action; it does not claim to revoke the Steam token on Valve's servers.
+- When a session exists, Steam CM manifest authorization, CDN auth-token requests, and depot key requests use that account session. Without a session, the previous anonymous path continues. Steam's authorization result remains decisive; EResult 15 must stop the download and must not trigger an unauthenticated fallback.
+- The login UI clarifies that signing in does not prove STS2 ownership and does not guarantee authorization for every Workshop item. The Steam manifest authorization check is performed per requested content.
+- Request/response bodies and token values are not logged. Existing diagnostic redaction includes refresh/access tokens. Keychain persistence failures do not publish a half-saved account session; sign-out reports Keychain deletion failure rather than claiming success.
+
+Protocol references checked:
+- SteamKit QR sample: SteamAuthentication.cs, QrAuthSession.cs, AuthSession.cs, and Samples/001_AuthenticationWithQrCode/Program.cs.
+- QR Begin request fields: device_details (field 3) and website_id (field 4); device details carry friendly name, platform and OS. The implementation now matches this shape rather than redundantly filling top-level legacy fields.
+- Poll response fields: new_client_id (1), new_challenge_url (2), refresh_token (3), access_token (4), account_name (6). The implementation updates client ID and challenge URL, and uses the Refresh Token for CM login as the SteamKit example does.
+- First token-based ClientLogon uses SteamKit's zero-account/zero-instance Individual SteamID placeholder until Steam returns the real SteamID in LogonResponse. The implementation was corrected to match the reference.
+- EMsg ServiceMethodCallFromClientNonAuthed is 9804, confirmed in SteamKit's generated EMsg enum.
+
+Implementation commits for QR auth, session handling and UI include:
+fffd45da900085a7bf871c074d4b813ce7a0822d,
+fc6ed4fc934d92dd928a5efbfc962037d9d27a6d,
+013b365b947e398fbb065c86a0109490055a6f42,
+f86197bc2e55ec08c484b195679bc19380982ef9,
+f4b2573632f8753cdc4f7b2577113009e128bc03,
+7848c4a4c3d1559c2c731f79a2aabc29de6172bd,
+97b23d70505d7defc146f6ea44091512a1cc1680,
+546ef2ca28bb5a23c0ca736dbf4ef2d9d9c433c5,
+32e43fa318414cd6ebd03e18c27f28a2b1b462b0,
+2c55592e79be84cda60ddb2670c0ce67518af3cf,
+894d60ac752557eb6890505117ea4e9be803382c,
+57a4a0eec91db92ff7f5807083c9195cb4040da6,
+5c7158a24661d9bfed7e581b348a063c62019c4d,
+22936486426ab3c540e83b7fff9d77a7eb18200e,
+a63f8f9c686d067320680b8c48fbd98c18904732,
+3d78df29cec99fa9d669bddc08ec11466aa02671.
+
+- The QR protocol smoke test was added as test #78. The latest feature branch head before this documentation-only commit is 3d78df29cec99fa9d669bddc08ec11466aa02671; CI Run #550 is queued: https://github.com/SX103057/111111111111111/actions/runs/47861711987.
+- Do not claim QR login works end-to-end or distribute a new QR-enabled IPA until the newest CI build/test run passes. No real user QR login or physical iPad scan has been performed. CI protocol fixtures cannot prove the live Steam auth endpoints will accept the login transaction.
+- Keep PR #2 Draft/Open/Unmerged; main remains unchanged.
+
+### Cat Station API integration decision
+
+- Do not integrate Cat Station API as a Workshop file source. The APK's actual download action is delegated to the native downloader; the catalogue API only enriches listing/detail metadata and does not establish file authenticity or entitlement.
+- A future read-only metadata adapter for preview images, creator profile, comments, or statistics can be assessed separately. It must remain optional, identify its source and timestamp, and never overwrite Steam PublishedFileID, file URL/UGC Manifest, branch match, or download-source provenance.
+- No Cat Station API code or new third-party service dependency has been added to this feature branch.

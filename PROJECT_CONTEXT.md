@@ -1886,3 +1886,13 @@ This addendum supersedes earlier statements above that described prerequisite ha
 - Actions Run #477: <https://github.com/SX103057/111111111111111/actions/runs/47805058567>, currently in progress at the time of this note. Do not hand the build to the user or mark the scroll fix CI-validated until the run passes.
 - This is a layout-level mitigation, not physical confirmation. After CI passes, install the new IPA and test long Steam details and Supply Station details by scrolling through the middle repeatedly, including while any other download task updates. Confirm that the scroll position remains stable and that the “前置检查” sheet still opens normally.
 - PR #2 remains Draft/Open/Unmerged; main is unchanged.
+
+
+### Follow-up — detail scroll fix passed Run #477
+
+- Detail scroll fix code commit `925c35f0fe01c779891ff2cb8bab1dbd3a12a535` completed Actions Run #477 successfully: <https://github.com/SX103057/111111111111111/actions/runs/47805058567> (run ID `47805058567`, completed 2026-12-07T10:58:35Z).
+- Generic iOS Release build succeeded; all 75 smoke tests passed; local HTTP direct-download progress/cancellation/status/bounded-response checks passed; all scheduled live metadata/authorization diagnostic probes completed successfully.
+- The manual selected-item Supply Station UGC transfer step was skipped by design because Run #477 was a push event; this run does not claim a new real file transfer.
+- Unsigned IPA artifact: ID `16053462138`, name `WorkshopDownloader-unsigned-IPA`, size 1,277,137 bytes, uploaded artifact ZIP SHA-256 `05a75a281ee149cc7b23ae2b09555d6ba5735faabdb3039d1e70151362518edc`, expires `2026-12-14T10:58:30Z`. Download URL: <https://github.com/SX103057/111111111111111/actions/runs/47805058567/artifacts/16053462138>. Unsigned; it must be signed before iPad installation.
+- The code change is CI-validated, but scroll position has not yet been physically confirmed on iPad. User acceptance should test both Steam and Supply Station detail sheets, repeatedly scrolling through long descriptions and checking that a same-item task/progress state refresh does not jump the view to the top. Also confirm the prerequisite review sheet still presents normally.
+- Current app code after Run #477 has not changed; subsequent commit `8760f12532324e027b9183a0c47c6c40f4edf54d` only documents this CI result. PR #2 remains Draft/Open/Unmerged; `main` remains unchanged.

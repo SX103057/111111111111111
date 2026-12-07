@@ -1862,3 +1862,15 @@ This addendum supersedes earlier statements above that described prerequisite ha
 - This validates the preceding code's bounded live file-transfer path; it does not test the new large-file limits, which are still pending CI and iPad retest.
 
 - PR #2 remains Draft/Open/Unmerged. main remains unchanged. Do not merge before the large-file fix passes CI and the same large item is retried successfully on the device.
+
+
+### Follow-up — large-file fix passed Run #475
+
+- Application-code commit `857506d904a1e3ed3e06f339e6e86364bee0984b` completed Actions Run #475 successfully: <https://github.com/SX103057/111111111111111/actions/runs/47800459733> (run ID `47800459733`, completed 2026-12-07T10:30:40Z).
+- Confirmed successful steps: generic iOS Release build; all 75 smoke tests; local HTTP direct-download progress/cancellation/status/bounded-response integration; Steam directory/PICS/anonymous-CM and STS2 browse/RequiredItems probes; Supply Station catalog/detail/descriptor probes; unsigned IPA package/upload.
+- Regression coverage `testDiskBackedDepotWriter` passed, including acceptance of a 300 MiB manifest file under a 2 GiB aggregate output allowance, rejection under the old 256 MiB per-file bound, disk-budget arithmetic, one-byte-insufficient capacity and overflow rejection.
+- Logs show the storage-preflight code executed in the CI UGC mock/live probe path and emitted the expected fields. This validates the code path on GitHub's macOS runner, not the actual available-space result on the user's iPad.
+- The optional selected-item real Supply Station UGC transfer step was `skipped` on Run #475 (push event/manual opt-in). The run proves the new code builds/tests and the descriptor probe works; it does not prove a full real UGC file transfer at the new larger limits.
+- New unsigned IPA artifact: ID `16050529948`, name `WorkshopDownloader-unsigned-IPA`, size 1,276,968 bytes, uploaded artifact ZIP SHA-256 `43948c9b2c4ef0438b5bad896c71ada666122f551598e5e1130ec434869065c3`, expires `2026-12-14T10:30:35Z`. Download URL: <https://github.com/SX103057/111111111111111/actions/runs/47800459733/artifacts/16050529948>. Unsigned; it must be signed before iPad installation.
+- Latest application-code fix is CI-validated. The same large item `3829924471` has not yet been retried on the physical iPad. That device test is still required before calling the original issue closed.
+- When the user retries item `3829924471`, inspect the storage-preflight values (`largestFileBytes`, `totalOutputBytes`, `decodedChunkBytes`, `availableBytes`, `requiredWithReserveBytes`), then chunk progress, final file assembly and per-file SHA-1. If the preflight rejects the item, use the measured manifest and capacity values to decide the next change; do not blindly raise bounds.

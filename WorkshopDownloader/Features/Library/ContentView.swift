@@ -1882,7 +1882,7 @@ struct ContentView: View {
                 // Fetch Steam preview URLs for the whole page in the background.
                 // They are appended after Supply Station image candidates, so a broken
                 // Supply Station image host can fall back without replacing provider data.
-                let previewFallbackIDs = result.items.map(\\.publishedFileID)
+                let previewFallbackIDs = result.items.map(\.publishedFileID)
                 if !previewFallbackIDs.isEmpty {
                     let querySnapshot = supplyStationQuery
                     let sortSnapshot = supplyStationSort

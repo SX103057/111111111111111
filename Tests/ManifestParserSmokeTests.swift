@@ -3367,6 +3367,11 @@ enum ManifestParserSmokeTests {
             throw SteamWorkshopClientError.invalidResponse
         }
         print("LIVE STS2 Minty prerequisite verified: BaseLib PublishedFileID=\(expectedBaseLibID).")
+        let baseLibRequired = await client.fetchRequiredItems(publishedFileID: expectedBaseLibID)
+        print("LIVE STS2 BaseLib RequiredItems: state=\(baseLibRequired == nil ? "unavailable" : "parsed"), count=\(baseLibRequired?.count ?? 0).")
+        guard baseLibRequired != nil, baseLibRequired?.isEmpty == true else {
+            throw SteamWorkshopClientError.invalidResponse
+        }
     }
 
     private static func runLivePICSAppInfoProbe() async throws {
@@ -4401,12 +4406,26 @@ enum ManifestParserSmokeTests {
 
         let classContainer = """
         <div class="RequiredItems">
-          <a class="requiredItemLink" href="/sharedfiles/filedetails/?id=4444444444"><span>Nested</span> Library</a>
+          <a href="/sharedfiles/filedetails/?id=4444444444" class="requiredItemLink"><span>Nested</span> Library</a>
         </div>
         """
         let classRequirements = SteamWorkshopBrowseParser.requiredWorkshopItems(from: classContainer)
         precondition(classRequirements?.first?.publishedFileID == "4444444444")
         precondition(classRequirements?.first?.title == "Nested Library")
+
+        let baseLibPage = """
+        <div class="workshopItemTitle ellipsis">BaseLib</div>
+        <div class="workshopItemDescription">BaseLib</div>
+        """
+        precondition(SteamWorkshopBrowseParser.isRecognizableWorkshopItemPage(baseLibPage))
+        precondition(
+            SteamWorkshopBrowseParser.resolvedRequiredWorkshopItems(from: baseLibPage)?.isEmpty == true,
+            "a recognized BaseLib page without RequiredItems should be an empty dependency list"
+        )
+        precondition(
+            SteamWorkshopBrowseParser.resolvedRequiredWorkshopItems(from: "<html><body>Rate limited</body></html>") == nil,
+            "unrecognized HTML must remain unknown"
+        )
     }
 
     private static func testWorkshopDescriptionBBCodeFormatting() throws {

@@ -230,7 +230,10 @@ struct SteamWorkshopClient {
         return result
     }
 
-    private func responseWithRetry(_ request: URLRequest) async throws -> (Data, URLResponse) {
+    private func responseWithRetry(
+        _ request: URLRequest,
+        maximumBytes: Int? = nil
+    ) async throws -> (Data, URLResponse) {
         let retryDelays: [UInt64] = [2]
         var attempt = 0
         while true {
@@ -238,7 +241,7 @@ struct SteamWorkshopClient {
                 return try await SteamContentDirectoryClient.boundedResponse(
                     for: request,
                     using: session,
-                    maximumBytes: maximumResponseBytes,
+                    maximumBytes: max(1, maximumBytes ?? maximumResponseBytes),
                     tooLarge: SteamWorkshopClientError.responseTooLarge
                 )
             } catch let error as URLError {
@@ -473,7 +476,7 @@ struct SteamWorkshopClient {
         request.setValue("Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
 
         do {
-            let (data, response) = try await responseWithRetry(request)
+            let (data, response) = try await responseWithRetry(request, maximumBytes: 5 * 1024 * 1024)
             guard let http = response as? HTTPURLResponse,
                   (200..<300).contains(http.statusCode),
                   let html = String(data: data, encoding: .utf8) else {
@@ -482,7 +485,7 @@ struct SteamWorkshopClient {
             }
 
             let description = SteamWorkshopBrowseParser.localizedPageDescription(from: html)
-            let requiredItems = SteamWorkshopBrowseParser.requiredWorkshopItems(
+            let requiredItems = SteamWorkshopBrowseParser.resolvedRequiredWorkshopItems(
                 from: html,
                 excludingPublishedFileID: publishedFileID
             )
@@ -490,7 +493,7 @@ struct SteamWorkshopClient {
             let descriptionCharacters = description?.count ?? 0
             let containsHan = description?.range(of: #"\p{Han}"#, options: .regularExpression) != nil
             SteamDiagnosticLog.shared.append(
-                "Workshop item page: PublishedFileID=\(publishedFileID), descriptionCharacters=\(descriptionCharacters), containsHan=\(containsHan), requiredItems=\(requirementCount)."
+                "Workshop item page: PublishedFileID=\(publishedFileID), responseBytes=\(data.count), descriptionCharacters=\(descriptionCharacters), containsHan=\(containsHan), requiredItems=\(requirementCount)."
             )
             return SteamWorkshopPageMetadata(
                 localizedDescription: description,
@@ -706,6 +709,28 @@ enum SteamWorkshopBrowseParser {
     /// Parses only the Steam page's explicit RequiredItems block.
     /// nil means no verifiable block was available; [] means the block was present
     /// but exposed no valid Workshop item IDs.
+    static func isRecognizableWorkshopItemPage(_ html: String) -> Bool {
+        guard html.utf8.count <= 5 * 1024 * 1024 else { return false }
+        let titlePattern = #"(?is)<(?:div|h1|h2)\b[^>]*class\s*=\s*["'][^"']*\bworkshopItemTitle\b[^"']*["'][^>]*>"#
+        return firstMatch(titlePattern, in: html) != nil
+            || html.range(of: #"(?is)\bg_rgDetailsData\b"#, options: .regularExpression) != nil
+    }
+
+    /// A recognized item page without a RequiredItems block has no declared dependencies.
+    /// Unknown or error HTML remains nil.
+    static func resolvedRequiredWorkshopItems(
+        from html: String,
+        excludingPublishedFileID: String? = nil
+    ) -> [SteamWorkshopRequiredItem]? {
+        if let parsed = requiredWorkshopItems(
+            from: html,
+            excludingPublishedFileID: excludingPublishedFileID
+        ) {
+            return parsed
+        }
+        return isRecognizableWorkshopItemPage(html) ? [] : nil
+    }
+
     static func requiredWorkshopItems(
         from html: String,
         excludingPublishedFileID: String? = nil
@@ -745,7 +770,7 @@ enum SteamWorkshopBrowseParser {
         let section = String(html[openingRange.upperBound..<contentEnd])
         guard section.utf8.count <= 64 * 1024 else { return nil }
 
-        let anchorPattern = #"(?is)<a\b([^>]*)\bhref\s*=\s*["']([^"']+)["'][^>]*>(.*?)</a\s*>"#
+        let anchorPattern = #"(?is)<a\b([^>]*)>(.*?)</a\s*>"#
         let requiredItemPattern = #"(?is)<div\b(?=[^>]*\bclass\s*=\s*["'][^"']*\brequiredItem\b)[^>]*>(.*?)</div\s*>"#
         guard let anchorRegex = try? NSRegularExpression(pattern: anchorPattern),
               let requiredItemRegex = try? NSRegularExpression(pattern: requiredItemPattern) else {
@@ -761,10 +786,9 @@ enum SteamWorkshopBrowseParser {
         var result: [SteamWorkshopRequiredItem] = []
 
         for anchor in anchors.prefix(1000) {
-            guard anchor.numberOfRanges >= 4,
+            guard anchor.numberOfRanges >= 3,
                   let attributesRange = Range(anchor.range(at: 1), in: section),
-                  let hrefRange = Range(anchor.range(at: 2), in: section),
-                  let bodyRange = Range(anchor.range(at: 3), in: section) else {
+                  let bodyRange = Range(anchor.range(at: 2), in: section) else {
                 continue
             }
 
@@ -773,7 +797,13 @@ enum SteamWorkshopBrowseParser {
                 of: #"(?i)\bclass\s*=\s*["'][^"']*\brequiredItem[\w-]*"#,
                 options: .regularExpression
             ) != nil
-            let decodedHref = decodeHTML(String(section[hrefRange]))
+            guard let href = firstCapture(
+                #"(?is)\bhref\s*=\s*["']([^"']+)["']"#,
+                in: anchorAttributes
+            ) else {
+                continue
+            }
+            let decodedHref = decodeHTML(href)
             guard let url = URL(string: decodedHref, relativeTo: baseURL)?.absoluteURL,
                   url.scheme?.lowercased() == "https",
                   let host = url.host?.lowercased(),

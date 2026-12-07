@@ -127,3 +127,30 @@ Successful run:
 - IPA requires signing before installation.
 
 The next physical-device check should run the RequiredItems check for PublishedFileID 3851660845 once, then export the diagnostics. Expected Supply Station request instrumentation includes timeoutMs=8000 and maxRetries=0, plus the raw URLSession error code if the request fails.
+
+
+## Second physical iPad network check and bounded retry adjustment — 2026-12-07
+
+User supplied a second real-device excerpt for Supply Station item PublishedFileID `3847749746` (AppID `2868840`).
+
+### What the excerpt proves
+
+- The root Steam Community RequiredItems request was configured with `timeoutMs=8000` and `maxRetries=0`.
+- The transport log identified `host=steamcommunity.com`, raw `urlErrorCode=-1001` (URLSession timeout), `attempt=1/1`, and `retryBudget=0`.
+- The request ended after `elapsedMs=8028`, consistent with the configured 8-second timeout. The prerequisite result was correctly marked unavailable, not empty.
+- During the separate Supply Station download, `api.steampowered.com` also produced transient `-1001` transport timeouts at `attempt=1/2`, followed by the configured 2-second retry. The supplied excerpt does not show a second-attempt failure for those requests, while UGC chunk processing continued.
+- Supply Station descriptor validation and manifest preparation succeeded: 89 manifest entries, 1,100 unique chunks. Storage preflight passed with 10,556,862,464 available bytes and 2,810,475,492 bytes required including reserve. The excerpt stops at chunk 61/1,100, so this particular download must not be described as completed.
+
+### Code adjustment on the feature branch
+
+The zero-retry policy for Supply Station RequiredItems was too aggressive for the observed transient Steam timeouts. Commit `92d0c344a75f52cc20e3bbc115a2713f85324e14` changes both the root lookup and nested dependency-page lookups to retain the 8-second per-attempt timeout but allow one retry after 2 seconds.
+
+- Expected request diagnostic: `maxRetries=1`; a first transient timeout should show `attempt=1/2, retryBudget=1` and the 2-second retry message.
+- A second timeout still returns unavailable; it is never interpreted as an empty RequiredItems block.
+- Worst-case latency for a failed individual page lookup rises from about 8 seconds to about 18 seconds. This is an intentional tradeoff to recover from one transient timeout without returning to the previous 25-second-plus-retry policy.
+- The data source remains Steam Community page metadata. No third-party proxy, unverified Supply Station dependency endpoint, or credential relay was introduced.
+
+CI for application commit `92d0c344a75f52cc20e3bbc115a2713f85324e14` is running as Actions run #499:
+https://github.com/SX103057/111111111111111/actions/runs/47820188296
+
+The retry adjustment is not yet CI-verified or physically re-tested. Do not claim it fixes the Steam Community connectivity issue until CI succeeds and a physical-device test confirms either a successful retry or a correctly reported second failure.

@@ -1961,6 +1961,7 @@ struct ContentView: View {
         let resolution = DownloadPrerequisiteResolver.resolve(
             requiredItems: requiredItems,
             appID: parent.appID,
+            source: parent.source,
             historyEntries: downloadHistory,
             taskRecords: downloadTasks,
             documentsDirectory: documentsDirectory
@@ -2028,6 +2029,7 @@ struct ContentView: View {
                 let initialResolution = DownloadPrerequisiteResolver.resolve(
                     requiredItems: prompt.requiredItems,
                     appID: prompt.parent.appID,
+            source: prompt.parent.source,
                     historyEntries: downloadHistory,
                     taskRecords: downloadTasks,
                     documentsDirectory: documentsDirectory
@@ -2043,6 +2045,7 @@ struct ContentView: View {
                 let latestResolution = DownloadPrerequisiteResolver.resolve(
                     requiredItems: prompt.requiredItems,
                     appID: prompt.parent.appID,
+            source: prompt.parent.source,
                     historyEntries: downloadHistory,
                     taskRecords: downloadTasks,
                     documentsDirectory: documentsDirectory
@@ -2067,7 +2070,15 @@ struct ContentView: View {
                     ? "前置 Mod 已在本地或队列中；当前 Mod 已加入下载队列。"
                     : "已按顺序加入 \(latestResolution.missingItems.count) 个缺失前置 Mod，随后下载当前 Mod。"
             } catch {
-                statusMessage = "前置 Mod 下载任务准备失败；当前 Mod 尚未加入队列：\(error.localizedDescription)"
+                let reason = "所选下载来源无法准备其中一个前置 Mod。当前 Mod 尚未加入队列。\n\(error.localizedDescription)"
+                prerequisitePrompt = WorkshopPrerequisitePrompt(
+                    parent: prompt.parent,
+                    requiredItems: prompt.requiredItems,
+                    missingItems: prompt.missingItems,
+                    queuedItems: prompt.queuedItems,
+                    unavailableReason: reason
+                )
+                statusMessage = "前置 Mod 下载任务准备失败；当前 Mod 尚未加入队列。"
                 SteamDiagnosticLog.shared.append(
                     "Workshop prerequisite queue preparation failed: appID=\(prompt.parent.appID), PublishedFileID=\(prompt.parent.publishedFileID), error=\(SteamDiagnosticLog.describe(error))."
                 )
@@ -2082,6 +2093,15 @@ struct ContentView: View {
     ) async throws -> PreparedWorkshopDownload {
         switch parent.source {
         case .supplyStation:
+            guard let appID = UInt32(parent.appID), appID > 0 else {
+                throw WorkshopPrerequisitePreparationError.unsupportedSource
+            }
+            // Validate the prerequisite against the selected provider before queueing it.
+            // A Steam RequiredItems ID alone does not prove Supply Station hosts this item.
+            _ = try await supplyStationClient.fetchDescriptor(
+                appID: appID,
+                publishedFileID: required.publishedFileID
+            )
             return PreparedWorkshopDownload(
                 source: .supplyStation,
                 sourceItemID: required.publishedFileID,

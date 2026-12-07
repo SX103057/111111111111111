@@ -495,19 +495,55 @@ struct SteamWorkshopClient: Sendable {
     /// the Steam details API to return a downloadable file descriptor.
     func fetchRequiredItems(
         publishedFileID: String,
-        timeoutInterval: TimeInterval = 25,
-        retryDelays: [UInt64] = [2]
+        timeoutInterval: TimeInterval = 15,
+        retryDelays: [UInt64] = [2],
+        totalTimeoutInterval: TimeInterval = 30
     ) async -> [SteamWorkshopRequiredItem]? {
         guard UInt64(publishedFileID).map({ $0 > 0 }) == true else { return nil }
 
         let startedAt = Date()
-        let timeoutMilliseconds = max(0, Int((timeoutInterval * 1_000).rounded()))
-        let cmTimeoutInterval = min(max(timeoutInterval, 1), 15)
-        let cmTimeoutMilliseconds = max(0, Int((cmTimeoutInterval * 1_000).rounded()))
+        let totalBudget = min(max(totalTimeoutInterval, 1), 60)
+        let totalBudgetMilliseconds = max(0, Int((totalBudget * 1_000).rounded()))
+        let cmTimeout = min(max(totalBudget * 0.4, 3), 12)
         SteamDiagnosticLog.shared.append(
-            "Workshop RequiredItems: requesting PublishedFileID=\(publishedFileID), preferredSource=steamCM, cmTotalBudgetMs=\(cmTimeoutMilliseconds), htmlTimeoutMs=\(timeoutMilliseconds), htmlMaxRetries=\(retryDelays.count)."
+            "Workshop RequiredItems: requesting PublishedFileID=\(publishedFileID), preferredSource=steamCM, totalBudgetMs=\(totalBudgetMilliseconds), cmBudgetMs=\(Int(cmTimeout * 1_000)), htmlAttemptTimeoutMs=\(Int(timeoutInterval * 1_000)), htmlMaxRetries=\(retryDelays.count)."
         )
 
+        do {
+            let result = try await withLookupTimeout(seconds: totalBudget) {
+                await self.fetchRequiredItemsWithinBudget(
+                    publishedFileID: publishedFileID,
+                    htmlTimeoutInterval: timeoutInterval,
+                    retryDelays: retryDelays,
+                    cmTimeoutInterval: cmTimeout,
+                    startedAt: startedAt
+                )
+            }
+            let elapsedMilliseconds = max(0, Int(Date().timeIntervalSince(startedAt) * 1_000))
+            if result == nil {
+                SteamDiagnosticLog.shared.append(
+                    "Workshop RequiredItems: unavailable PublishedFileID=\(publishedFileID), elapsedMs=\(elapsedMilliseconds), totalBudgetMs=\(totalBudgetMilliseconds)."
+                )
+            }
+            return result
+        } catch is CancellationError {
+            return nil
+        } catch {
+            let elapsedMilliseconds = max(0, Int(Date().timeIntervalSince(startedAt) * 1_000))
+            SteamDiagnosticLog.shared.append(
+                "Workshop RequiredItems: total lookup deadline reached PublishedFileID=\(publishedFileID), elapsedMs=\(elapsedMilliseconds), totalBudgetMs=\(totalBudgetMilliseconds), result=unavailable."
+            )
+            return nil
+        }
+    }
+
+    private func fetchRequiredItemsWithinBudget(
+        publishedFileID: String,
+        htmlTimeoutInterval: TimeInterval,
+        retryDelays: [UInt64],
+        cmTimeoutInterval: TimeInterval,
+        startedAt: Date
+    ) async -> [SteamWorkshopRequiredItem]? {
         do {
             let cmClient = SteamCMAnonymousClient()
             let requiredItems = try await withLookupTimeout(seconds: cmTimeoutInterval) {
@@ -531,7 +567,7 @@ struct SteamWorkshopClient: Sendable {
         guard !Task.isCancelled else { return nil }
         guard let metadata = await fetchWorkshopPageMetadata(
             publishedFileID: publishedFileID,
-            timeoutInterval: timeoutInterval,
+            timeoutInterval: htmlTimeoutInterval,
             retryDelays: retryDelays
         ) else {
             let elapsedMilliseconds = max(0, Int(Date().timeIntervalSince(startedAt) * 1_000))

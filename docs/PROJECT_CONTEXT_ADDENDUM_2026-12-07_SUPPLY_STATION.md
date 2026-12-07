@@ -395,3 +395,10 @@ The user has asked to pause the broader Steam QR/Cat Station/integrity-audit wor
 - Steam CM preview requests now use the same cancellation-aware total-deadline helper as RequiredItems requests, with a 12-second default ceiling, so display-only fallback cannot hang indefinitely across multiple CM hosts.
 - The detail sheet's Steam CM preview fallback also uses this bounded helper.
 - These changes still require a successful CI run and physical iPad acceptance; they do not yet prove that every item exposes a public Steam preview or that all image hosts are reachable from the user's network.
+
+### RequiredItems end-to-end deadline correction
+
+- A second timing review identified that the preceding commit bounded the Steam CM phase but left the Steam Community fallback outside that phase's deadline. With the HTML request retry, worst-case total lookup time could still be much longer than intended.
+- `fetchRequiredItems` now wraps the complete sequence (Steam CM first, then Steam Community HTML fallback) in one cancellation-aware total deadline.
+- The CM phase receives at most 40% of the total budget, capped at 12 seconds, leaving time for the HTML fallback. Supply Station parent and nested dependency lookups use a 25-second total budget; Steam-source lookups use 35 seconds. The HTML per-attempt timeouts and one configured retry remain bounded by the outer deadline.
+- When the overall deadline expires, the result is unavailable/unverified (`nil`), never a verified empty list. Logs include total budget and elapsed time.

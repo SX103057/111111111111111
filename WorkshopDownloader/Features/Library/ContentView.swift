@@ -2339,11 +2339,13 @@ struct ContentView: View {
         if let requiredItems {
             resolvedRequiredItems = requiredItems
         } else {
-            let timeout: TimeInterval = parent.source == .supplyStation ? 15 : 25
+            let htmlTimeout: TimeInterval = parent.source == .supplyStation ? 15 : 25
+            let totalTimeout: TimeInterval = parent.source == .supplyStation ? 25 : 35
             resolvedRequiredItems = await steamClient.fetchRequiredItems(
                 publishedFileID: parent.publishedFileID,
-                timeoutInterval: timeout,
-                retryDelays: [2]
+                timeoutInterval: htmlTimeout,
+                retryDelays: [2],
+                totalTimeoutInterval: totalTimeout
             )
         }
         guard let requiredItems = resolvedRequiredItems else {
@@ -2397,7 +2399,8 @@ struct ContentView: View {
         do {
             let prerequisiteClient = steamClient
             let useFastPrerequisiteTimeout = parent.source == .supplyStation
-            let prerequisiteTimeout: TimeInterval = useFastPrerequisiteTimeout ? 15 : 25
+            let prerequisiteHTMLTimeout: TimeInterval = useFastPrerequisiteTimeout ? 15 : 25
+            let prerequisiteTotalTimeout: TimeInterval = useFastPrerequisiteTimeout ? 25 : 35
             let prerequisiteRetryDelays: [UInt64] = [2]
             let graph = try await WorkshopPrerequisiteGraphExpander.expand(
                 rootPublishedFileID: parent.publishedFileID,
@@ -2408,8 +2411,9 @@ struct ContentView: View {
             ) { dependencyID in
                 await prerequisiteClient.fetchRequiredItems(
                     publishedFileID: dependencyID,
-                    timeoutInterval: prerequisiteTimeout,
-                    retryDelays: prerequisiteRetryDelays
+                    timeoutInterval: prerequisiteHTMLTimeout,
+                    retryDelays: prerequisiteRetryDelays,
+                    totalTimeoutInterval: prerequisiteTotalTimeout
                 )
             }
             let resolution = DownloadPrerequisiteResolver.resolve(

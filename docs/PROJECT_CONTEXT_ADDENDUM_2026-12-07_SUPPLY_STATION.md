@@ -62,3 +62,26 @@ https://github.com/SX103057/111111111111111/actions/runs/47814317232
 - Confirm details open immediately even if detail enrichment is unreachable.
 - Confirm a genuine empty RequiredItems response differs from timeout/unavailable status.
 - Do not claim the mainland connectivity problem is solved until these tests are performed.
+
+## Physical iPad log evidence — 2026-12-07
+
+User tested Supply Station item 3851660845 for AppID 2868840 and provided the following diagnostic output:
+
+- Preview fallback returned requested=30, resolved=30 from Steam for the page; Supply Station fallback aggregation likewise reported requested=30, resolved=30.
+- Loaded preview images in the supplied excerpt succeeded from images.steamusercontent.com; there were no preview failure entries in the supplied excerpt. This confirms the tested image path worked in that session, not that every image host/network is universally reachable.
+- Steam Community item-page lookup timed out for 3851660845; prerequisite status was correctly recorded as unavailable. It must not be represented as an empty RequiredItems list.
+- The user then proceeded with the Supply Station UGC download. Descriptor validation succeeded (8 endpoints; 5 usable HTTPS endpoints; 3 rejected). Manifest parsed as 4 files / 53 unique chunks.
+- Storage preflight passed: available bytes 11,370,508,288; required including reserve 640,119,176; total output 51,624,132 bytes; largest file 51,610,624 bytes.
+- All 53 chunks were decoded and integrity-checked. File assembly completed and the download logged savedFiles=4.
+
+### Interpretation
+
+This is a successful physical-device Supply Station UGC download, not just a CI probe. The tested device/network could reach the Supply Station descriptor and CDN path sufficiently to download the selected item. The observed remaining failure is Steam Community prerequisite metadata access. The log excerpt does not prove whether the Steam Community timeout was caused by DNS, TLS, packet loss, route quality, or a Steam-side response; the previous SteamDiagnosticLog.describe string was pasted with mojibake in the error description, so the exact low-level cause remains unknown.
+
+### Diagnostic follow-up changes (feature branch, pending new CI)
+
+- Stop writing the literal "No diagnostic events recorded yet." placeholder into the log file when Settings is opened.
+- If an older build already wrote that marker, remove the leading marker on the next real log append.
+- Show "暂无诊断日志" in Settings when no log file exists.
+- Add exact per-request timeoutMs, maxRetries, elapsedMs, and verified/unavailable status to each RequiredItems lookup.
+- Correct the generic Steam timeout message so it no longer claims that every request was retried. Supply Station prerequisite checks use an 8-second timeout and zero retries; Steam-source checks retain their existing timeout/retry policy.

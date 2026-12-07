@@ -1600,3 +1600,27 @@
 - Latest online authorization evidence remains: 6 STS2 items requested, 5 eligible for Manifest lookup, 0 granted, 5 returned EResult=15 (AccessDenied). The Steam anonymous route was not bypassed.
 - Device acceptance remains outstanding. On a signed iPad build, test (1) one missing prerequisite, (2) multiple missing prerequisites, (3) a complete existing local prerequisite, (4) stale/missing files, (5) already-queued prerequisite, (6) same PublishedFileID under a different AppID, (7) same AppID/PublishedFileID from a different source, (8) unavailable RequiredItems metadata, and (9) Supply Station descriptor rejection. Confirm the parent only enters the queue after all prerequisite preflight succeeds and only after user confirmation.
 - PR #2 remains Draft/Open and unmerged. Do not merge until iPad device acceptance and review are complete.
+
+
+## 2026-12-07 — Provider-aware prerequisite prompts, Run #437
+
+- Commits after Run #435:
+  - `1e9fdfe46da9af3253d61297433175ba2e6c911f`: Supply Station prerequisite task titles now use the title from the identity-validated Supply Station descriptor (falling back to the Steam RequiredItems title only if the provider title is empty). The prompt and status wording explicitly name the currently selected provider.
+  - `76514f538900bdcae2cd9dea40eb0cb11fd93ece`: expanded `testDownloadPrerequisiteResolver` with a positive Supply Station case: a complete same-source local file satisfies the prerequisite, and a same-source queued task is recognized as queued.
+- Run #437 (Actions ID `47754658518`) on exact commit `76514f538900bdcae2cd9dea40eb0cb11fd93ece` completed **success**. Generic iOS arm64 Release build, all 74 smoke tests, local HTTP download progress/cancellation test, Steam content-directory/PICS/anonymous-CM probes, STS2 Manifest authorization and Workshop browse probes, Supply Station catalog/detail/descriptor probes, and unsigned IPA package/upload passed. The manual workflow_dispatch-only live UGC transfer step was **skipped** on this ordinary push; this run does not establish a new live CDN transfer.
+- `testDownloadPrerequisiteResolver` passed and covers:
+  - Same-source local history with all files present satisfies a prerequisite.
+  - Stale history with missing files does not satisfy it.
+  - Same AppID + PublishedFileID from another source does not satisfy it.
+  - Same PublishedFileID under another AppID does not satisfy it.
+  - Same-source queued tasks are recognized; other-source queued tasks are not.
+  - Duplicate RequiredItems IDs are deduplicated.
+- Final download behavior:
+  - Read the Steam page's explicit RequiredItems list before adding the selected item to the queue. An explicitly empty list allows the current item; unavailable HTML/RequiredItems metadata is an unknown state and prompts rather than being treated as no dependencies.
+  - Local availability is determined from this app's completed download history, matching provider + AppID + PublishedFileID, and checking that every recorded file still exists. This does **not** verify that a Mod is installed or enabled inside the game.
+  - The user must explicitly choose to queue missing prerequisites; alternatives are to download only the current item or cancel. The parent task is queued after prerequisite tasks, using the existing sequential FIFO queue.
+  - Steam prerequisites are resolved through the Steam source and assigned the available direct-file or SteamPipe method. Supply Station prerequisites must each pass the Supply Station descriptor's AppID/PublishedFileID validation before queue insertion. No source switching occurs.
+  - If preflight cannot prepare a prerequisite, no prerequisite or parent task is added by that preflight; the user receives a second choice to download only the current item or cancel.
+- Run #437 unsigned IPA artifact ID `16031063155`, 1,155,567 bytes, expires `2026-12-14T05:17:09Z`. The artifact is unsigned and has not been installed or tested on a physical iPad. No SHA-256 was provided by the artifact metadata endpoint.
+- Remaining acceptance: install a user-signed build on iPad and test one/multiple missing prerequisites; an already-downloaded same-source prerequisite; stale/missing files; queued same-source prerequisite; same identity from another AppID/provider; unavailable RequiredItems metadata; and a Supply Station descriptor rejection. Verify prerequisite tasks precede the parent, the parent is not queued on failed preflight, and the prompt offers only-current/cancel as appropriate.
+- PR #2 remains Draft/Open and unmerged. Do not merge until signed iPad acceptance and code review are complete.

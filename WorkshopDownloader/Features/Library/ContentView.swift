@@ -1369,10 +1369,12 @@ struct ContentView: View {
             downloadTasks = try taskStore.recoverAfterRelaunch()
             taskStoreError = nil
             reconcileCompletedTasksWithHistory()
-            loadPrerequisiteDownloadPlans()
         } catch {
             taskStoreError = error.localizedDescription
         }
+        // Workflow snapshots are independent of the task ledger: a damaged task
+        // file must not prevent otherwise valid prerequisite plans from restoring.
+        loadPrerequisiteDownloadPlans()
     }
 
     /// Completed history is the source of truth for completed-download status.

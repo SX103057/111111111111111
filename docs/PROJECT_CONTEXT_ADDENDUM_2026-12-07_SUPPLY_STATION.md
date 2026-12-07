@@ -409,3 +409,10 @@ The user has asked to pause the broader Steam QR/Cat Station/integrity-audit wor
 - The failing assertion compared the protobuf-decoded negative iOS EOSType int32 as a 32-bit unsigned integer. The production `fieldInt32` encoder correctly sign-extends negative int32 values to the protobuf varint representation; the assertion was comparing it using the wrong integer width/sign.
 - The test now truncates the decoded varint back to `Int32` and compares that signed value to `iosUnknownOSType`. The production QR request encoding is unchanged.
 - This run did not execute all smoke tests, live probes, or IPA packaging because the smoke-test process stopped at that assertion. A fresh run is required after the test correction.
+
+### CI Run #554 — Manifest AccessDenied wording assertion
+
+- Run #554 for commit `c5c864f40b4136401df3b8f99086982a3211150b` completed with failure. The iOS Release build passed, and `testSteamQRCodeAuthenticationProtocol` passed after the signed-int32 assertion correction.
+- The smoke-test executable then stopped in `testManifestAccessDeniedMessage` at the old wording assertion. The test still required phrases from an earlier user-facing message (`访问授权限制` and `暂不可通过匿名 SteamPipe 下载`), while the current production message correctly explains that Steam rejected the current session, that this is not a network/parsing error, that no unauthorized CDN fallback will be attempted, and that a Steam account with the relevant game access may retry.
+- The correction updates only the smoke-test expectations to cover the current user-facing semantics. It does not change runtime authorization handling or weaken the rule against unauthorized CDN fallback.
+- Because the smoke-test process stopped here, direct-download progress/cancellation tests, live Steam/Supply Station probes, and unsigned IPA packaging were skipped in this run. A fresh CI run is required to validate the remaining stages.

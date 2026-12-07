@@ -5229,11 +5229,12 @@ enum ManifestParserSmokeTests {
             nil
         )
         let message = error.localizedDescription
+        precondition(message.contains("Steam 拒绝了当前会话对该工坊 Manifest 的授权"))
         precondition(message.contains("AccessDenied"))
-        precondition(message.contains("匿名 Manifest 授权请求"))
-        precondition(message.contains("访问授权限制"))
+        precondition(message.contains("不是网络或解析错误"))
         precondition(message.contains("不会尝试未授权的 CDN 回退"))
-        precondition(message.contains("暂不可通过匿名 SteamPipe 下载"))
+        precondition(message.contains("拥有相应游戏权限的 Steam 账号重新尝试"))
+        precondition(message.contains("应以 Steam 的授权结果为准"))
         precondition(error.blocksUnauthenticatedManifestFallback)
         precondition(error.isManifestAccessDenied, "exact manifest AccessDenied was not classified")
         precondition(

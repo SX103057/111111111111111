@@ -2528,7 +2528,9 @@ enum ManifestParserSmokeTests {
         precondition(SteamProtobufMessage.firstVarint(2, in: deviceFields) == 1)
         precondition(
             SteamProtobufMessage.firstVarint(3, in: deviceFields)
-                == UInt64(UInt32(bitPattern: SteamCMMessageBuilder.iosUnknownOSType))
+                .map { Int32(truncatingIfNeeded: $0) }
+                == SteamCMMessageBuilder.iosUnknownOSType,
+            "negative EOSType int32 must be decoded with its signed 32-bit value after protobuf sign extension"
         )
 
         let challengeURL = "https://s.team/q/test-challenge"

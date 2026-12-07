@@ -402,3 +402,10 @@ The user has asked to pause the broader Steam QR/Cat Station/integrity-audit wor
 - `fetchRequiredItems` now wraps the complete sequence (Steam CM first, then Steam Community HTML fallback) in one cancellation-aware total deadline.
 - The CM phase receives at most 40% of the total budget, capped at 12 seconds, leaving time for the HTML fallback. Supply Station parent and nested dependency lookups use a 25-second total budget; Steam-source lookups use 35 seconds. The HTML per-attempt timeouts and one configured retry remain bounded by the outer deadline.
 - When the overall deadline expires, the result is unavailable/unverified (`nil`), never a verified empty list. Logs include total budget and elapsed time.
+
+### CI Run #553 — QR protocol smoke-test assertion correction
+
+- Run #553 retry attempt 2 successfully compiled the iOS Release application, then failed in the smoke-test executable at `testSteamQRCodeAuthenticationProtocol`, before later tests could run.
+- The failing assertion compared the protobuf-decoded negative iOS EOSType int32 as a 32-bit unsigned integer. The production `fieldInt32` encoder correctly sign-extends negative int32 values to the protobuf varint representation; the assertion was comparing it using the wrong integer width/sign.
+- The test now truncates the decoded varint back to `Int32` and compares that signed value to `iosUnknownOSType`. The production QR request encoding is unchanged.
+- This run did not execute all smoke tests, live probes, or IPA packaging because the smoke-test process stopped at that assertion. A fresh run is required after the test correction.

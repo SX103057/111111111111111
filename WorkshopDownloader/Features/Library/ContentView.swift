@@ -1879,10 +1879,11 @@ struct ContentView: View {
             if result.items.isEmpty {
                 supplyStationError = "补给站这一页没有返回可显示的条目。"
             } else {
-                let missingPreviewIDs = result.items
-                    .filter { $0.previewURL == nil && $0.imageURLs.isEmpty }
-                    .map { $0.publishedFileID }
-                if !missingPreviewIDs.isEmpty {
+                // Fetch Steam preview URLs for the whole page in the background.
+                // They are appended after Supply Station image candidates, so a broken
+                // Supply Station image host can fall back without replacing provider data.
+                let previewFallbackIDs = result.items.map(\\.publishedFileID)
+                if !previewFallbackIDs.isEmpty {
                     let querySnapshot = supplyStationQuery
                     let sortSnapshot = supplyStationSort
                     let pageSnapshot = result.page ?? targetPage
@@ -1890,7 +1891,7 @@ struct ContentView: View {
                         do {
                             let previews = try await steamClient.fetchPreviewURLs(
                                 appID: numericAppID,
-                                publishedFileIDs: missingPreviewIDs
+                                publishedFileIDs: previewFallbackIDs
                             )
                             guard self.appID.trimmingCharacters(in: .whitespacesAndNewlines) == normalizedAppID,
                                   self.supplyStationPage == pageSnapshot,
@@ -1900,8 +1901,7 @@ struct ContentView: View {
                             }
                             if !previews.isEmpty {
                                 self.supplyStationItems = self.supplyStationItems.map { item in
-                                    guard item.previewURL == nil,
-                                          item.imageURLs.isEmpty,
+                                    guard item.steamPreviewURL == nil,
                                           let preview = previews[item.publishedFileID] else {
                                         return item
                                     }
@@ -1911,7 +1911,7 @@ struct ContentView: View {
                                 }
                             }
                             SteamDiagnosticLog.shared.append(
-                                "Supply Station preview fallback: missing=" + String(missingPreviewIDs.count) + ", resolved=" + String(previews.count) + "."
+                                "Supply Station preview fallback: requested=" + String(previewFallbackIDs.count) + ", resolved=" + String(previews.count) + "."
                             )
                         } catch {
                             SteamDiagnosticLog.shared.append(
@@ -1962,24 +1962,23 @@ struct ContentView: View {
             supplyStationDetails = detail
             supplyStationDetailError = nil
 
-            // Preview fallback is display-only and must not hold up the detail sheet.
-            if detail.previewURLs.isEmpty {
-                let publishedFileID = detail.publishedFileID
-                Task { @MainActor in
-                    guard let previews = try? await steamClient.fetchPreviewURLs(
-                        appID: expectedAppID,
-                        publishedFileIDs: [publishedFileID]
-                    ), let preview = previews[publishedFileID] else {
-                        return
-                    }
-                    guard var activeDetail = supplyStationDetails,
-                          activeDetail.appID == expectedAppID,
-                          activeDetail.publishedFileID == publishedFileID else {
-                        return
-                    }
-                    activeDetail.steamPreviewURL = preview
-                    supplyStationDetails = activeDetail
+            // Always fetch the original Steam preview as a last-resort candidate,
+            // even when the Supply Station provided image URLs that may be unreachable.
+            let publishedFileID = detail.publishedFileID
+            Task { @MainActor in
+                guard let previews = try? await steamClient.fetchPreviewURLs(
+                    appID: expectedAppID,
+                    publishedFileIDs: [publishedFileID]
+                ), let preview = previews[publishedFileID] else {
+                    return
                 }
+                guard var activeDetail = supplyStationDetails,
+                      activeDetail.appID == expectedAppID,
+                      activeDetail.publishedFileID == publishedFileID else {
+                    return
+                }
+                activeDetail.steamPreviewURL = preview
+                supplyStationDetails = activeDetail
             }
         } catch {
             guard supplyStationDetails?.appID == expectedAppID,

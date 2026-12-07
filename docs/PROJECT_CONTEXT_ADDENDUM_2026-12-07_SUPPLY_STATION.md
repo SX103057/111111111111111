@@ -85,3 +85,20 @@ This is a successful physical-device Supply Station UGC download, not just a CI 
 - Show "暂无诊断日志" in Settings when no log file exists.
 - Add exact per-request timeoutMs, maxRetries, elapsedMs, and verified/unavailable status to each RequiredItems lookup.
 - Correct the generic Steam timeout message so it no longer claims that every request was retried. Supply Station prerequisite checks use an 8-second timeout and zero retries; Steam-source checks retain their existing timeout/retry policy.
+
+## Diagnostic follow-up CI result — 2026-12-07
+
+The diagnostic cleanup and RequiredItems request instrumentation are now CI-verified.
+
+- Successful Actions run: #497 — https://github.com/SX103057/111111111111111/actions/runs/47817368699
+- Tested application commit: 6ce16f8e98b43be2183835da035b617abfd8c04c
+- iOS Release build: success.
+- All 75 smoke tests: success, including the new tests for removing the stale empty-log placeholder.
+- Local HTTP download progress/cancellation integration: success.
+- Steam content directory, PICS, anonymous CM, STS2 authorization/browse, Minty RequiredItems, Supply Station catalog/detail/descriptor probes: success.
+- Manual real Supply Station UGC transfer step: skipped (manual opt-in).
+- New unsigned IPA artifact: 16059540778, 1,304,093 bytes; expires 2026-12-14T12:12:37Z.
+- Artifact link: https://github.com/SX103057/111111111111111/actions/runs/47817368699/artifacts/16059540778
+- IPA remains unsigned and must be signed before installation.
+
+The workflow tested application commit 6ce16f8. Documentation-only commits after it do not alter application code and are excluded from the iOS workflow by paths-ignore.

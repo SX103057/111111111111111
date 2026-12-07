@@ -1057,6 +1057,23 @@ enum ManifestParserSmokeTests {
             "an already queued prerequisite must not be queued twice"
         )
 
+        let supplyStationResolution = DownloadPrerequisiteResolver.resolve(
+            requiredItems: [required[5], required[6]],
+            appID: "2868840",
+            source: .supplyStation,
+            historyEntries: [otherSourceHistory],
+            taskRecords: [otherSourceQueuedTask],
+            documentsDirectory: documents
+        )
+        precondition(
+            supplyStationResolution.missingItems.isEmpty,
+            "a prerequisite downloaded from the selected source should be satisfied"
+        )
+        precondition(
+            supplyStationResolution.queuedItems.map(\.publishedFileID) == ["600"],
+            "a prerequisite queued from the selected source should be recognized as queued"
+        )
+
         let missingFile = DownloadPrerequisiteResolver.resolve(
             requiredItems: [required[0]],
             appID: "2868840",

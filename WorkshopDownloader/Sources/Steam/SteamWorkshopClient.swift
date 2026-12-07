@@ -472,10 +472,27 @@ struct SteamWorkshopClient: Sendable {
         let startedAt = Date()
         let timeoutMilliseconds = max(0, Int((timeoutInterval * 1_000).rounded()))
         SteamDiagnosticLog.shared.append(
-            "Workshop RequiredItems: requesting PublishedFileID=\(publishedFileID), timeoutMs=\(timeoutMilliseconds), maxRetries=\(retryDelays.count)."
+            "Workshop RequiredItems: requesting PublishedFileID=\(publishedFileID), preferredSource=steamCM, htmlTimeoutMs=\(timeoutMilliseconds), htmlMaxRetries=\(retryDelays.count)."
         )
 
-        // A failed/timeout response remains "unavailable"; it is never interpreted as no prerequisites.
+        do {
+            let requiredItems = try await SteamCMAnonymousClient().requestWorkshopRequiredItems(
+                publishedFileID: publishedFileID
+            )
+            let elapsedMilliseconds = max(0, Int(Date().timeIntervalSince(startedAt) * 1_000))
+            SteamDiagnosticLog.shared.append(
+                "Workshop RequiredItems: verified source=steamCM, PublishedFileID=\(publishedFileID), count=\(requiredItems.count), elapsedMs=\(elapsedMilliseconds)."
+            )
+            return requiredItems
+        } catch is CancellationError {
+            return nil
+        } catch {
+            SteamDiagnosticLog.shared.append(
+                "Workshop RequiredItems: Steam CM unavailable PublishedFileID=\(publishedFileID), error=\(SteamDiagnosticLog.describe(error)); falling back to Steam Community HTML."
+            )
+        }
+
+        guard !Task.isCancelled else { return nil }
         guard let metadata = await fetchWorkshopPageMetadata(
             publishedFileID: publishedFileID,
             timeoutInterval: timeoutInterval,
@@ -483,7 +500,7 @@ struct SteamWorkshopClient: Sendable {
         ) else {
             let elapsedMilliseconds = max(0, Int(Date().timeIntervalSince(startedAt) * 1_000))
             SteamDiagnosticLog.shared.append(
-                "Workshop RequiredItems: page unavailable PublishedFileID=\(publishedFileID), elapsedMs=\(elapsedMilliseconds)."
+                "Workshop RequiredItems: all sources unavailable PublishedFileID=\(publishedFileID), elapsedMs=\(elapsedMilliseconds)."
             )
             return nil
         }
@@ -491,12 +508,12 @@ struct SteamWorkshopClient: Sendable {
         let elapsedMilliseconds = max(0, Int(Date().timeIntervalSince(startedAt) * 1_000))
         guard let requiredItems = metadata.requiredItems else {
             SteamDiagnosticLog.shared.append(
-                "Workshop RequiredItems: page loaded but RequiredItems block unavailable PublishedFileID=\(publishedFileID), elapsedMs=\(elapsedMilliseconds)."
+                "Workshop RequiredItems: HTML loaded but RequiredItems block unavailable PublishedFileID=\(publishedFileID), elapsedMs=\(elapsedMilliseconds)."
             )
             return nil
         }
         SteamDiagnosticLog.shared.append(
-            "Workshop RequiredItems: verified PublishedFileID=\(publishedFileID), count=\(requiredItems.count), elapsedMs=\(elapsedMilliseconds)."
+            "Workshop RequiredItems: verified source=steamCommunityHTML, PublishedFileID=\(publishedFileID), count=\(requiredItems.count), elapsedMs=\(elapsedMilliseconds)."
         )
         return requiredItems
     }

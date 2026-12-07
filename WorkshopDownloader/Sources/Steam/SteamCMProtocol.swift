@@ -293,6 +293,7 @@ enum SteamCMPublishedFileVersionParser {
 enum SteamWorkshopManifestCandidateSource: String, Equatable, Sendable {
     case authorSnapshot
     case savedChangeHistory
+    case currentDefault
 }
 
 struct SteamWorkshopManifestCandidate: Identifiable, Equatable, Sendable {
@@ -332,7 +333,8 @@ enum SteamWorkshopManifestResolver {
     static func resolve(
         itemInfo: SteamCMPublishedFileItemInfo?,
         changeHistory: [SteamCMPublishedFileChangeSnapshot],
-        depotManifests: [SteamAppInfoDepotManifest]
+        depotManifests: [SteamAppInfoDepotManifest],
+        currentManifestID: UInt64? = nil
     ) -> SteamWorkshopManifestResolution {
         let authorSnapshots = itemInfo?.authorSnapshots ?? []
         let usesHistory = authorSnapshots.isEmpty
@@ -384,6 +386,25 @@ enum SteamWorkshopManifestResolver {
                     compatibilityMaximum: snapshot.maximum
                 )
                 candidatesByID[candidate.id] = candidate
+            }
+        }
+
+        // Preserve the existing public/hcontent_file route as an explicitly labelled
+        // fallback. It is never presented as an author snapshot or a branch match.
+        if let currentManifestID, currentManifestID > 0 {
+            let alreadyResolvedPublic = candidatesByID.values.contains {
+                $0.branch == "public" && $0.manifestID == currentManifestID
+            }
+            if !alreadyResolvedPublic {
+                let fallback = SteamWorkshopManifestCandidate(
+                    branch: "public",
+                    manifestID: currentManifestID,
+                    source: .currentDefault,
+                    timestampEpochSeconds: 0,
+                    compatibilityMinimum: "",
+                    compatibilityMaximum: ""
+                )
+                candidatesByID[fallback.id] = fallback
             }
         }
 

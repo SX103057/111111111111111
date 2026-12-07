@@ -24,9 +24,17 @@ enum SteamAppInfoParserError: LocalizedError {
     }
 }
 
-struct SteamAppInfoMetadata {
+struct SteamAppInfoDepotManifest: Equatable, Sendable {
+    let branch: String
+    let manifestID: UInt64
+}
+
+struct SteamAppInfoMetadata: Equatable, Sendable {
     let workshopDepotID: UInt32?
     let freeToDownload: Bool?
+    /// Steam's actual branch-to-manifest mapping for the Workshop depot.
+    /// This is deliberately separate from Workshop author snapshot compatibility bounds.
+    let workshopDepotManifests: [SteamAppInfoDepotManifest]
 }
 
 enum SteamAppInfoParser {
@@ -69,6 +77,7 @@ enum SteamAppInfoParser {
         }
 
         var workshopDepotID: UInt32?
+        var workshopDepotManifests: [SteamAppInfoDepotManifest] = []
         if let depotsNode = appInfoValues["depots"] {
             guard case .object(let depots) = depotsNode else {
                 throw SteamAppInfoParserError.malformedKeyValues
@@ -79,6 +88,35 @@ enum SteamAppInfoParser {
                     throw SteamAppInfoParserError.malformedKeyValues
                 }
                 workshopDepotID = value == 0 ? nil : value
+            }
+
+            // AppInfo exposes the current manifest for each real Steam branch at:
+            // depots/<workshopDepotID>/manifests/<branch>/gid.
+            // Never infer this branch name from a Workshop item's game_branch_min/max.
+            if let workshopDepotID,
+               let workshopDepotNode = depots[String(workshopDepotID)] {
+                guard case .object(let workshopDepot) = workshopDepotNode else {
+                    throw SteamAppInfoParserError.malformedKeyValues
+                }
+                if let manifestsNode = workshopDepot["manifests"] {
+                    guard case .object(let manifests) = manifestsNode else {
+                        throw SteamAppInfoParserError.malformedKeyValues
+                    }
+                    for branch in manifests.keys.sorted() {
+                        guard let manifestNode = manifests[branch],
+                              case .object(let manifestInfo) = manifestNode else {
+                            throw SteamAppInfoParserError.malformedKeyValues
+                        }
+                        guard case .scalar(let rawManifestID)? = manifestInfo["gid"],
+                              let manifestID = UInt64(rawManifestID),
+                              manifestID > 0 else {
+                            continue
+                        }
+                        workshopDepotManifests.append(
+                            SteamAppInfoDepotManifest(branch: branch, manifestID: manifestID)
+                        )
+                    }
+                }
             }
         }
 
@@ -101,7 +139,8 @@ enum SteamAppInfoParser {
 
         return SteamAppInfoMetadata(
             workshopDepotID: workshopDepotID,
-            freeToDownload: freeToDownload
+            freeToDownload: freeToDownload,
+            workshopDepotManifests: workshopDepotManifests
         )
     }
 

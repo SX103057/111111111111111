@@ -3360,36 +3360,6 @@ enum ManifestParserSmokeTests {
         let parentID = "3737336234"
         let expectedBaseLibID = "3737335127"
 
-        // Capture only a short public markup window around RequiredItems so a
-        // live parser failure can be diagnosed from CI without dumping the
-        // entire Workshop description or unrelated page content.
-        var pageComponents = URLComponents(string: "https://steamcommunity.com/sharedfiles/filedetails/")!
-        pageComponents.queryItems = [
-            URLQueryItem(name: "id", value: parentID),
-            URLQueryItem(name: "l", value: "schinese")
-        ]
-        if let pageURL = pageComponents.url {
-            var pageRequest = URLRequest(url: pageURL, timeoutInterval: 25)
-            pageRequest.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
-            pageRequest.setValue("Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
-            do {
-                let (pageData, pageResponse) = try await URLSession.shared.data(for: pageRequest)
-                let pageHTML = String(data: pageData, encoding: .utf8) ?? ""
-                let statusCode = (pageResponse as? HTTPURLResponse)?.statusCode ?? -1
-                FileHandle.standardError.write(Data("LIVE STS2 Minty raw page: http=\(statusCode), bytes=\(pageData.count), hasRequiredItemsToken=\(pageHTML.range(of: "RequiredItems", options: .caseInsensitive) != nil).\\n".utf8))
-                if let marker = pageHTML.range(of: "RequiredItems", options: .caseInsensitive) {
-                    let lower = pageHTML.index(marker.lowerBound, offsetBy: -min(300, pageHTML.distance(from: pageHTML.startIndex, to: marker.lowerBound)))
-                    let upper = pageHTML.index(marker.upperBound, offsetBy: min(2200, pageHTML.distance(from: marker.upperBound, to: pageHTML.endIndex)))
-                    let snippet = pageHTML[lower..<upper]
-                        .replacingOccurrences(of: "\\r", with: " ")
-                        .replacingOccurrences(of: "\\n", with: " ")
-                    FileHandle.standardError.write(Data(("LIVE STS2 Minty RequiredItems markup: " + snippet + "\\n").utf8))
-                }
-            } catch {
-                FileHandle.standardError.write(Data("LIVE STS2 Minty raw page request failed: \\(error.localizedDescription)\\n".utf8))
-            }
-        }
-
         let required = await client.fetchRequiredItems(publishedFileID: parentID)
         let ids = required?.map(\.publishedFileID) ?? []
         let parentDiagnostic = "LIVE STS2 Minty RequiredItems: parent=\(parentID), state=\(required == nil ? "unavailable" : "parsed"), count=\(ids.count), ids=\(ids.joined(separator: "," )).\n"
@@ -4473,6 +4443,22 @@ enum ManifestParserSmokeTests {
         )
         precondition(containerRequirements?.map(\.publishedFileID) == ["3737335127"])
         precondition(containerRequirements?.first?.title == "BaseLib")
+
+        // The live Minty Spire 2 page uses /workshop/filedetails, not
+        // /sharedfiles/filedetails, for its required BaseLib link.
+        let mintyLiveMarkup = """
+        <div class="requiredItemsContainer" id="RequiredItems">
+          <a href="https://steamcommunity.com/workshop/filedetails/?id=3737335127" target="_blank">
+            <div class="requiredItem">BaseLib</div>
+          </a>
+        </div>
+        """
+        let mintyLiveRequirements = SteamWorkshopBrowseParser.requiredWorkshopItems(
+            from: mintyLiveMarkup,
+            excludingPublishedFileID: "3737336234"
+        )
+        precondition(mintyLiveRequirements?.map(\.publishedFileID) == ["3737335127"])
+        precondition(mintyLiveRequirements?.first?.title == "BaseLib")
 
         let baseLibPage = """
         <div class="workshopItemTitle ellipsis">BaseLib</div>

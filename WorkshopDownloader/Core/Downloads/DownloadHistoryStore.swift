@@ -266,7 +266,7 @@ enum WorkshopPrerequisiteGraphExpander {
         maximumDepth: Int = 8,
         maximumItems: Int = 100,
         maximumConcurrentRequests: Int = 4,
-        fetchRequiredItems: @Sendable (String) async -> [SteamWorkshopRequiredItem]?
+        fetchRequiredItems: @escaping @Sendable (String) async -> [SteamWorkshopRequiredItem]?
     ) async throws -> WorkshopPrerequisiteGraphExpansion {
         var visited: Set<String> = []
         if let rootID = UInt64(rootPublishedFileID), rootID > 0 { visited.insert(String(rootID)) }

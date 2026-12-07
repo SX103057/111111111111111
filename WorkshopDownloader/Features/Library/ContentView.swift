@@ -2880,7 +2880,11 @@ private struct WorkshopPrerequisiteDownloadPlanView: View {
 
     private var hasFailedPrerequisite: Bool {
         plan.requiredItems.contains { item in
-            guard let task = latestTask(for: item.publishedFileID) else { return false }
+            guard !plan.locallyAvailableIDs.contains(item.publishedFileID),
+                  !plan.skippedIDs.contains(item.publishedFileID),
+                  let task = latestTask(for: item.publishedFileID) else {
+                return false
+            }
             return task.status == .failed || task.status == .cancelled || task.status == .interrupted
         }
     }
@@ -2912,13 +2916,13 @@ private struct WorkshopPrerequisiteDownloadPlanView: View {
         if !isParent && plan.locallyAvailableIDs.contains(publishedFileID) {
             return ("此前已下载，文件存在", "checkmark.circle.fill", .green, task)
         }
+        if !isParent && plan.skippedIDs.contains(publishedFileID) {
+            return ("本次选择跳过", "minus.circle", .secondary, nil)
+        }
+        if !isParent && plan.unresolvedIDs.contains(publishedFileID) && task == nil {
+            return ("状态未核实", "questionmark.circle", .orange, nil)
+        }
         guard let task else {
-            if !isParent && plan.skippedIDs.contains(publishedFileID) {
-                return ("本次选择跳过", "minus.circle", .secondary, nil)
-            }
-            if !isParent && plan.unresolvedIDs.contains(publishedFileID) {
-                return ("状态未核实", "questionmark.circle", .orange, nil)
-            }
             return (
                 isParent ? "尚未加入队列" : (plan.localAvailabilityVerified ? "尚未加入队列" : "状态未核实"),
                 "clock",

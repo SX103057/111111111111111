@@ -719,6 +719,43 @@ struct ContentView: View {
                 }
             }
 
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Steam 页面声明的前置 Mod")
+                    .font(.headline)
+                if let requiredItems = item.requiredItems {
+                    if requiredItems.isEmpty {
+                        Text("Steam 页面未列出明确的必需 Workshop 项目。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(requiredItems) { requiredItem in
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(requiredItem.title)
+                                        .font(.subheadline)
+                                    Text("PublishedFileID \(requiredItem.publishedFileID)")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .textSelection(.enabled)
+                                }
+                                Spacer(minLength: 8)
+                                if let url = URL(string: "https://steamcommunity.com/sharedfiles/filedetails/?id=\(requiredItem.publishedFileID)") {
+                                    Link("查看", destination: url)
+                                        .font(.caption)
+                                }
+                            }
+                        }
+                        Text("以上是 Steam 页面明确列出的前置 Mod。下载器不会自动下载这些项目。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text("无法从 Steam 页面读取前置项目清单；不能据此断定没有依赖。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             if let fileSize = item.fileSize, fileSize > 0 {
                 LabeledContent("文件大小", value: ByteCountFormatter.string(fromByteCount: fileSize, countStyle: .file))
             }

@@ -45,6 +45,7 @@ struct SteamWorkshopItemDetails: Identifiable {
     let hcontentFile: String?
     let consumerAppID: UInt32?
     let timeUpdated: Int64?
+    let requiredItems: [SteamWorkshopRequiredItem]?
 
     /// Steam's hcontent_file is the manifest identifier, not the depot identifier.
     var manifestID: UInt64? {
@@ -53,6 +54,17 @@ struct SteamWorkshopItemDetails: Identifiable {
     }
 }
 
+struct SteamWorkshopRequiredItem: Identifiable, Equatable {
+    let publishedFileID: String
+    let title: String
+
+    var id: String { publishedFileID }
+}
+
+private struct SteamWorkshopPageMetadata {
+    let localizedDescription: String?
+    let requiredItems: [SteamWorkshopRequiredItem]?
+}
 
 struct SteamWorkshopBrowseMetrics: Equatable {
     let lifetimeSubscriptions: Int64?
@@ -300,6 +312,7 @@ struct SteamWorkshopClient {
         let rawFileName = stringValue(item["filename"]) ?? ""
         let lastPathComponent = URL(fileURLWithPath: rawFileName).lastPathComponent
         let fileName = lastPathComponent.isEmpty ? "Workshop-\(normalizedFileID).bin" : lastPathComponent
+        let pageMetadata = await fetchWorkshopPageMetadata(publishedFileID: normalizedFileID)
 
         return SteamWorkshopItemDetails(
             appID: normalizedAppID,
@@ -309,16 +322,15 @@ struct SteamWorkshopClient {
             summary: SteamWorkshopBrowseParser.localizedDescription(
                 apiDescription: stringValue(item["description"]) ?? "",
                 browseDescription: preferredSummary,
-                localizedPageDescription: await fetchLocalizedWorkshopPageDescription(
-                    publishedFileID: normalizedFileID
-                )
+                localizedPageDescription: pageMetadata?.localizedDescription
             ),
             fileURL: resolvedFileURL,
             previewURL: previewURL,
             fileSize: int64Value(item["file_size"]),
             hcontentFile: stringValue(item["hcontent_file"]),
             consumerAppID: uint32Value(item["consumer_app_id"]),
-            timeUpdated: int64Value(item["time_updated"])
+            timeUpdated: int64Value(item["time_updated"]),
+            requiredItems: pageMetadata?.requiredItems
         )
     }
 
@@ -419,7 +431,7 @@ struct SteamWorkshopClient {
         return result
     }
 
-    private func fetchLocalizedWorkshopPageDescription(publishedFileID: String) async -> String? {
+    private func fetchWorkshopPageMetadata(publishedFileID: String) async -> SteamWorkshopPageMetadata? {
         var components = URLComponents(string: "https://steamcommunity.com/sharedfiles/filedetails/")!
         components.queryItems = [
             URLQueryItem(name: "id", value: publishedFileID),
@@ -437,17 +449,28 @@ struct SteamWorkshopClient {
             let (data, response) = try await responseWithRetry(request)
             guard let http = response as? HTTPURLResponse,
                   (200..<300).contains(http.statusCode),
-                  let html = String(data: data, encoding: .utf8),
-                  let description = SteamWorkshopBrowseParser.localizedPageDescription(from: html),
-                  !description.isEmpty else {
-                SteamDiagnosticLog.shared.append("Workshop localized page: no usable description for PublishedFileID=\(publishedFileID).")
+                  let html = String(data: data, encoding: .utf8) else {
+                SteamDiagnosticLog.shared.append("Workshop item page: no usable HTML for PublishedFileID=\(publishedFileID).")
                 return nil
             }
-            let containsHan = description.range(of: #"\p{Han}"#, options: .regularExpression) != nil
-            SteamDiagnosticLog.shared.append("Workshop localized page: description loaded for PublishedFileID=\(publishedFileID), characters=\(description.count), containsHan=\(containsHan).")
-            return description
+
+            let description = SteamWorkshopBrowseParser.localizedPageDescription(from: html)
+            let requiredItems = SteamWorkshopBrowseParser.requiredWorkshopItems(
+                from: html,
+                excludingPublishedFileID: publishedFileID
+            )
+            let requirementCount = requiredItems.map { String($0.count) } ?? "unavailable"
+            let descriptionCharacters = description?.count ?? 0
+            let containsHan = description?.range(of: #"\p{Han}"#, options: .regularExpression) != nil
+            SteamDiagnosticLog.shared.append(
+                "Workshop item page: PublishedFileID=\(publishedFileID), descriptionCharacters=\(descriptionCharacters), containsHan=\(containsHan), requiredItems=\(requirementCount)."
+            )
+            return SteamWorkshopPageMetadata(
+                localizedDescription: description,
+                requiredItems: requiredItems
+            )
         } catch {
-            SteamDiagnosticLog.shared.append("Workshop localized page: request failed for PublishedFileID=\(publishedFileID), error=\(SteamDiagnosticLog.describe(error)).")
+            SteamDiagnosticLog.shared.append("Workshop item page: request failed for PublishedFileID=\(publishedFileID), error=\(SteamDiagnosticLog.describe(error)).")
             return nil
         }
     }
@@ -651,6 +674,111 @@ enum SteamWorkshopBrowseParser {
 
         // If Steam has no Chinese translation, keep the fullest original text.
         return pageText.isEmpty ? (apiText.isEmpty ? browseText : apiText) : pageText
+    }
+
+    /// Parses only the Steam page's explicit RequiredItems block.
+    /// nil means no verifiable block was available; [] means the block was present
+    /// but exposed no valid Workshop item IDs.
+    static func requiredWorkshopItems(
+        from html: String,
+        excludingPublishedFileID: String? = nil
+    ) -> [SteamWorkshopRequiredItem]? {
+        guard html.utf8.count <= 2 * 1024 * 1024 else { return nil }
+
+        let openingPattern = #"(?is)<div\b(?=[^>]*\bid\s*=\s*["']RequiredItems["'])[^>]*>"#
+        guard let openingRegex = try? NSRegularExpression(pattern: openingPattern),
+              let opening = openingRegex.firstMatch(
+                in: html,
+                range: NSRange(html.startIndex..., in: html)
+              ),
+              let openingRange = Range(opening.range, in: html),
+              let divRegex = try? NSRegularExpression(pattern: #"(?is)</?div\b[^>]*>"#) else {
+            return nil
+        }
+
+        let searchRange = NSRange(openingRange.upperBound..<html.endIndex, in: html)
+        let tags = divRegex.matches(in: html, range: searchRange)
+        var depth = 1
+        var contentEnd: String.Index?
+        for tag in tags {
+            guard let tagRange = Range(tag.range, in: html) else { continue }
+            let token = String(html[tagRange]).lowercased()
+            if token.hasPrefix("</div") {
+                depth -= 1
+                if depth == 0 {
+                    contentEnd = tagRange.lowerBound
+                    break
+                }
+            } else {
+                depth += 1
+            }
+        }
+        guard let contentEnd else { return nil }
+
+        let section = String(html[openingRange.upperBound..<contentEnd])
+        guard section.utf8.count <= 64 * 1024 else { return nil }
+
+        let anchorPattern = #"(?is)<a\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>(.*?)</a\s*>"#
+        let requiredItemPattern = #"(?is)<div\b(?=[^>]*\bclass\s*=\s*["'][^"']*\brequiredItem\b)[^>]*>(.*?)</div\s*>"#
+        guard let anchorRegex = try? NSRegularExpression(pattern: anchorPattern),
+              let requiredItemRegex = try? NSRegularExpression(pattern: requiredItemPattern) else {
+            return nil
+        }
+
+        let baseURL = URL(string: "https://steamcommunity.com")!
+        let anchors = anchorRegex.matches(
+            in: section,
+            range: NSRange(section.startIndex..., in: section)
+        )
+        var seen = Set<String>()
+        var result: [SteamWorkshopRequiredItem] = []
+
+        for anchor in anchors.prefix(1000) {
+            guard anchor.numberOfRanges >= 3,
+                  let hrefRange = Range(anchor.range(at: 1), in: section),
+                  let bodyRange = Range(anchor.range(at: 2), in: section) else {
+                continue
+            }
+
+            let decodedHref = decodeHTML(String(section[hrefRange]))
+            guard let url = URL(string: decodedHref, relativeTo: baseURL)?.absoluteURL,
+                  url.scheme?.lowercased() == "https",
+                  let host = url.host?.lowercased(),
+                  host == "steamcommunity.com" || host == "www.steamcommunity.com",
+                  url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) == "sharedfiles/filedetails",
+                  let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+                  let rawID = components.queryItems?.first(where: { $0.name == "id" })?.value,
+                  let numericID = UInt64(rawID),
+                  numericID > 0 else {
+                continue
+            }
+
+            let publishedFileID = String(numericID)
+            if let excludingPublishedFileID,
+               UInt64(excludingPublishedFileID) == numericID {
+                continue
+            }
+
+            let anchorBody = String(section[bodyRange])
+            guard let itemMatch = requiredItemRegex.firstMatch(
+                in: anchorBody,
+                range: NSRange(anchorBody.startIndex..., in: anchorBody)
+            ), let titleRange = Range(itemMatch.range(at: 1), in: anchorBody) else {
+                continue
+            }
+
+            let title = plainTextDescription(String(anchorBody[titleRange]))
+            guard seen.insert(publishedFileID).inserted else { continue }
+
+            result.append(
+                SteamWorkshopRequiredItem(
+                    publishedFileID: publishedFileID,
+                    title: title.isEmpty ? "Workshop \(publishedFileID)" : title
+                )
+            )
+            if result.count >= 100 { break }
+        }
+        return result
     }
 
     static func localizedPageDescription(from html: String) -> String? {

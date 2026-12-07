@@ -136,6 +136,7 @@ enum ManifestParserSmokeTests {
         try await runAsyncSmokeTest("testSteamHandlerRejectsInvalidTasksBeforeNetwork") { try await testSteamHandlerRejectsInvalidTasksBeforeNetwork() }
         try runSmokeTest("testDownloadTaskExecutionErrors") { try testDownloadTaskExecutionErrors() }
         try runSmokeTest("testWorkshopLocalizedDescriptionFallback") { try testWorkshopLocalizedDescriptionFallback() }
+        try runSmokeTest("testWorkshopRequiredItemsParser") { try testWorkshopRequiredItemsParser() }
         try runSmokeTest("testSteamWorkshopItemInputParsing") { try testSteamWorkshopItemInputParsing() }
         try runSmokeTest("testSteamAppInfoWorkshopDepotParser") { try testSteamAppInfoWorkshopDepotParser() }
         try runSmokeTest("testSteamPICSRequestAndResponseParsing") { try testSteamPICSRequestAndResponseParsing() }
@@ -183,7 +184,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testManifestZIPRejectsCorruptCRC") { try testManifestZIPRejectsCorruptCRC() }
         try runSmokeTest("testManifestZIPRejectsMultipleEntries") { try testManifestZIPRejectsMultipleEntries() }
 
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, in-flight cancellation, diagnostic redaction and ZIP: 72 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Workshop browse parser/sort, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, in-flight cancellation, diagnostic redaction and ZIP: 73 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -4152,6 +4153,56 @@ enum ManifestParserSmokeTests {
         precondition(extractedPage?.contains("第一段 & 第二段") == true)
         precondition(extractedPage?.contains("完整内容") == true)
         precondition(extractedPage?.contains("下一行") == true)
+    }
+
+    private static func testWorkshopRequiredItemsParser() throws {
+        let html = """
+        <div id="RequiredItems">
+          <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3737335127">
+            <div class="requiredItem">BaseLib</div>
+          </a>
+          <a href="/sharedfiles/filedetails/?id=3747602295&amp;l=schinese">
+            <div class="requiredItem"><span>RitsuLib</span> &amp; Tools</div>
+          </a>
+          <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3747602295">
+            <div class="requiredItem">Duplicate entry</div>
+          </a>
+          <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=9999999999">
+            <span>Not marked as a required item</span>
+          </a>
+        </div>
+        <div id="OtherWorkshopItems">
+          <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=8888888888">
+            <div class="requiredItem">Unrelated creator item</div>
+          </a>
+        </div>
+        """
+
+        let items = SteamWorkshopBrowseParser.requiredWorkshopItems(
+            from: html,
+            excludingPublishedFileID: "1111111111"
+        )
+        precondition(items?.count == 2, "only unique links inside RequiredItems should be returned")
+        precondition(items?[0].publishedFileID == "3737335127", "first required Workshop ID was parsed incorrectly")
+        precondition(items?[0].title == "BaseLib", "first required Workshop title was parsed incorrectly")
+        precondition(items?[1].publishedFileID == "3747602295", "relative required Workshop URL was not resolved")
+        precondition(items?[1].title == "RitsuLib & Tools", "HTML entities in required item titles were not decoded")
+
+        let excludingSelf = SteamWorkshopBrowseParser.requiredWorkshopItems(
+            from: html,
+            excludingPublishedFileID: "3737335127"
+        )
+        precondition(excludingSelf?.count == 1, "the current Workshop item must not be listed as its own requirement")
+
+        let noSection = SteamWorkshopBrowseParser.requiredWorkshopItems(
+            from: "<div class=\"workshopItemDescription\">No requirements block</div>"
+        )
+        precondition(noSection == nil, "missing RequiredItems block must remain unknown, not mean no dependencies")
+
+        let emptySection = SteamWorkshopBrowseParser.requiredWorkshopItems(
+            from: "<div id=\"RequiredItems\"></div>"
+        )
+        precondition(emptySection?.isEmpty == true, "an explicit empty RequiredItems block should return an empty list")
     }
 
     private static func testWorkshopDescriptionBBCodeFormatting() throws {

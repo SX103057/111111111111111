@@ -3361,17 +3361,35 @@ enum ManifestParserSmokeTests {
         let expectedBaseLibID = "3737335127"
         let required = await client.fetchRequiredItems(publishedFileID: parentID)
         let ids = required?.map(\.publishedFileID) ?? []
-        print("LIVE STS2 Minty RequiredItems: parent=\(parentID), status=\(required == nil ? "unavailable" : "parsed"), count=\(ids.count), ids=\(ids.joined(separator: "," )).")
-        guard let required,
-              required.contains(where: { $0.publishedFileID == expectedBaseLibID }) else {
-            throw SteamWorkshopClientError.invalidResponse
+        let parentDiagnostic = "LIVE STS2 Minty RequiredItems: parent=\(parentID), state=\(required == nil ? "unavailable" : "parsed"), count=\(ids.count), ids=\(ids.joined(separator: "," )).\n"
+        FileHandle.standardError.write(Data(parentDiagnostic.utf8))
+        guard let required else {
+            throw NSError(
+                domain: "MintyRequiredItemsProbe",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "Minty Spire 2 RequiredItems page unavailable or unrecognized"]
+            )
         }
-        print("LIVE STS2 Minty prerequisite verified: BaseLib PublishedFileID=\(expectedBaseLibID).")
+        guard required.contains(where: { $0.publishedFileID == expectedBaseLibID }) else {
+            throw NSError(
+                domain: "MintyRequiredItemsProbe",
+                code: 2,
+                userInfo: [NSLocalizedDescriptionKey: "Minty RequiredItems did not include expected BaseLib PublishedFileID \(expectedBaseLibID)"]
+            )
+        }
+        FileHandle.standardError.write(Data("LIVE STS2 Minty prerequisite verified: BaseLib PublishedFileID=\(expectedBaseLibID).\n".utf8))
+
         let baseLibRequired = await client.fetchRequiredItems(publishedFileID: expectedBaseLibID)
-        print("LIVE STS2 BaseLib RequiredItems: state=\(baseLibRequired == nil ? "unavailable" : "parsed"), count=\(baseLibRequired?.count ?? 0).")
+        let baseLibDiagnostic = "LIVE STS2 BaseLib RequiredItems: state=\(baseLibRequired == nil ? "unavailable" : "parsed"), count=\(baseLibRequired?.count ?? 0).\n"
+        FileHandle.standardError.write(Data(baseLibDiagnostic.utf8))
         guard baseLibRequired != nil, baseLibRequired?.isEmpty == true else {
-            throw SteamWorkshopClientError.invalidResponse
+            throw NSError(
+                domain: "MintyRequiredItemsProbe",
+                code: 3,
+                userInfo: [NSLocalizedDescriptionKey: "BaseLib page did not return a verifiable empty RequiredItems list"]
+            )
         }
+        FileHandle.standardError.write(Data("LIVE STS2 BaseLib has no declared RequiredItems.\n".utf8))
     }
 
     private static func runLivePICSAppInfoProbe() async throws {

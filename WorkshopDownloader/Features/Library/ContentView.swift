@@ -44,6 +44,7 @@ struct ContentView: View {
     @State private var supplyStationHasNextPage = false
     @State private var isBrowsingSupplyStation = false
     @State private var supplyStationError: String?
+    @State private var supplyStationResultsAreStale = false
     @State private var supplyStationDetails: SupplyStationCatalogItem?
     @State private var isLookingUpSupplyStation = false
     @State private var supplyStationDetailError: String?
@@ -227,6 +228,7 @@ struct ContentView: View {
                             supplyStationPage = 1
                             supplyStationHasNextPage = false
                             supplyStationError = nil
+                            supplyStationResultsAreStale = false
                             itemDetails = nil
                             supplyStationDetails = nil
                         }
@@ -437,9 +439,16 @@ struct ContentView: View {
                 }
 
                 if discoverySource == .supplyStation, let supplyStationError {
-                    Text(supplyStationError)
-                        .font(.footnote)
-                        .foregroundStyle(.red)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(supplyStationError)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                        Button("重试") {
+                            Task { await searchSupplyStation(reset: true) }
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(isBrowsingSupplyStation)
+                    }
                 }
 
                 if discoverySource == .supplyStation && !supplyStationItems.isEmpty {
@@ -495,7 +504,9 @@ struct ContentView: View {
     private var supplyStationResultsSection: some View {
         LazyVStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("补给站结果 · 第 \(supplyStationPage) 页")
+                Text(supplyStationResultsAreStale
+                    ? "上次成功结果 · 第 \(supplyStationPage) 页（本次请求失败）"
+                    : "补给站结果 · 第 \(supplyStationPage) 页")
                     .font(.headline)
                 Spacer()
                 if isBrowsingSupplyStation { ProgressView() }
@@ -1857,8 +1868,9 @@ struct ContentView: View {
             supplyStationError = "AppID 或页码无效。"
             return
         }
-        if targetPage == 1 {
-            supplyStationItems = []
+        // Keep the last successful page visible until the replacement request succeeds.
+        // A transient 502 must not erase already loaded catalog data.
+        if targetPage == 1 && supplyStationItems.isEmpty {
             supplyStationPage = 1
             supplyStationHasNextPage = false
         }
@@ -1877,6 +1889,7 @@ struct ContentView: View {
             supplyStationItems = result.items
             supplyStationPage = result.page ?? targetPage
             supplyStationHasNextPage = result.hasNextPage
+            supplyStationResultsAreStale = false
             if result.items.isEmpty {
                 supplyStationError = "补给站这一页没有返回可显示的条目。"
             } else {
@@ -1943,6 +1956,7 @@ struct ContentView: View {
                 }
             }
         } catch {
+            supplyStationResultsAreStale = !supplyStationItems.isEmpty
             supplyStationError = "补给站目录请求失败：\(error.localizedDescription)"
             SteamDiagnosticLog.shared.append("Supply Station catalog failed: \(SteamDiagnosticLog.describe(error)).")
         }

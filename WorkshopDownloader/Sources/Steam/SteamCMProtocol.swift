@@ -297,7 +297,12 @@ enum SteamCMWorkshopQueryParser {
 
         let boundedPageSize = max(1, pageSize)
         let hasNextPage = !nextCursor.isEmpty || total > page * boundedPageSize
-        return SteamWorkshopBrowsePage(items: items, page: page, hasNextPage: hasNextPage)
+        return SteamWorkshopBrowsePage(
+            items: items,
+            page: page,
+            hasNextPage: hasNextPage,
+            nextCursor: nextCursor.isEmpty ? nil : nextCursor
+        )
     }
 
     private static func validatedPreviewURL(_ value: String) -> URL? {
@@ -1376,6 +1381,7 @@ enum SteamCMMessageBuilder {
         page: UInt32,
         queryType: UInt32,
         days: UInt32?,
+        cursor: String? = nil,
         pageSize: UInt32 = 30
     ) -> Data {
         var body = Data()
@@ -1384,6 +1390,9 @@ enum SteamCMMessageBuilder {
         body.append(SteamProtobufMessage.fieldVarint(3, UInt64(min(max(pageSize, 1), 30))))
         body.append(SteamProtobufMessage.fieldVarint(4, UInt64(creatorAppID)))
         body.append(SteamProtobufMessage.fieldVarint(5, UInt64(appID)))
+        if let cursor, !cursor.isEmpty {
+            body.append(SteamProtobufMessage.fieldString(39, cursor))
+        }
         body.append(SteamProtobufMessage.fieldString(11, query))
         body.append(SteamProtobufMessage.fieldVarint(12, 18)) // Items_ReadyToUse
         if let days {

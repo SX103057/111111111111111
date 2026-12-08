@@ -383,7 +383,8 @@ struct SteamCMAnonymousClient: Sendable {
         appID: UInt32,
         query: String,
         page: Int,
-        sort: SteamWorkshopBrowseSort
+        sort: SteamWorkshopBrowseSort,
+        cursor: String? = nil
     ) async throws -> SteamWorkshopBrowsePage {
         let normalizedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let effectiveSort = normalizedQuery.isEmpty && sort == .searchRelevance
@@ -399,10 +400,11 @@ struct SteamCMAnonymousClient: Sendable {
             query: normalizedQuery,
             page: UInt32(page),
             queryType: effectiveSort.unifiedQueryType,
-            days: effectiveSort.unifiedTrendDays
+            days: effectiveSort.unifiedTrendDays,
+            cursor: cursor
         )
         diagnosticLog(
-            "Steam CM Workshop browse: QueryFiles request appID=\(appID), page=\(page), sort=\(effectiveSort.rawValue), queryLength=\(normalizedQuery.utf8.count)."
+            "Steam CM Workshop browse: QueryFiles request appID=\(appID), page=\(page), cursorPresent=\(cursor != nil), sort=\(effectiveSort.rawValue), queryLength=\(normalizedQuery.utf8.count)."
         )
         let response = try await performServiceMethod(
             methodName: "PublishedFile.QueryFiles#1",

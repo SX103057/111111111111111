@@ -124,6 +124,7 @@ struct ContentView: View {
     @State private var browseItems: [SteamWorkshopBrowseItem] = []
     @State private var browsePage = 1
     @State private var browseHasNextPage = false
+    @State private var browseCursorsByPage: [Int: String] = [1: "*"]
     @State private var isBrowsing = false
     @State private var browseError: String?
 
@@ -395,6 +396,7 @@ struct ContentView: View {
                             browseItems = []
                             browsePage = 1
                             browseHasNextPage = false
+                            browseCursorsByPage = [1: "*"]
                             browseError = nil
                             supplyStationItems = []
                             supplyStationPage = 1
@@ -2058,6 +2060,7 @@ struct ContentView: View {
             browseItems = []
             browsePage = 1
             browseHasNextPage = false
+            browseCursorsByPage = [1: "*"]
         }
         isBrowsing = true
         browseError = nil
@@ -2067,12 +2070,18 @@ struct ContentView: View {
                 appID: normalizedAppID,
                 query: browseQuery.trimmingCharacters(in: .whitespacesAndNewlines),
                 page: targetPage,
-                sort: browseSort
+                sort: browseSort,
+                cursor: browseCursorsByPage[targetPage]
             )
             // A page is a separate result set. Keep the server ranking intact.
             browseItems = result.items
             browsePage = result.page
             browseHasNextPage = result.hasNextPage
+            if let nextCursor = result.nextCursor, !nextCursor.isEmpty {
+                browseCursorsByPage[targetPage + 1] = nextCursor
+            } else {
+                browseCursorsByPage.removeValue(forKey: targetPage + 1)
+            }
             if result.items.isEmpty {
                 browseError = "这一页没有解析到公开条目。Steam 页面结构或网络响应可能已变化；可改用工坊链接或 ID 查询。"
             }

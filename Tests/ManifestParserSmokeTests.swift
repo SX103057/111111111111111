@@ -4722,6 +4722,7 @@ enum ManifestParserSmokeTests {
             page: 2,
             queryType: SteamWorkshopBrowseSort.searchRelevance.unifiedQueryType,
             days: nil,
+            cursor: "*",
             pageSize: 30
         )
         let requestFields = try SteamProtobufMessage.decode(request)
@@ -4732,6 +4733,7 @@ enum ManifestParserSmokeTests {
         precondition(SteamProtobufMessage.firstVarint(5, in: requestFields) == 2868840)
         precondition(SteamProtobufMessage.firstString(11, in: requestFields) == "Minty Spire 2")
         precondition(SteamProtobufMessage.firstVarint(12, in: requestFields) == 18)
+        precondition(SteamProtobufMessage.firstString(39, in: requestFields) == "*")
         precondition(SteamProtobufMessage.firstVarint(33, in: requestFields) == 6)
         precondition(SteamProtobufMessage.firstVarint(18, in: requestFields) == 1)
         precondition(SteamProtobufMessage.firstVarint(20, in: requestFields) == 1)
@@ -4745,7 +4747,10 @@ enum ManifestParserSmokeTests {
         precondition(SteamWorkshopBrowseSort.mostSubscribed.unifiedQueryType == 9)
         precondition(SteamWorkshopBrowseSort.mostRecent.unifiedQueryType == 1)
         precondition(SteamWorkshopBrowseSort.recentlyUpdated.unifiedQueryType == 21)
-        precondition(SteamWorkshopBrowseSort.trending30Days.unifiedTrendDays == 30)
+        precondition(SteamWorkshopBrowseSort.mostPopularToday.unifiedTrendDays == 1)
+        precondition(SteamWorkshopBrowseSort.trending7Days.unifiedTrendDays == 7)
+        precondition(!SteamWorkshopBrowseSort.trending30Days.supportsUnifiedQuery)
+        precondition(!SteamWorkshopBrowseSort.mostPopularYear.supportsUnifiedQuery)
 
         let previewURL = "https://images.steamusercontent.com/ugc/preview.jpg"
         let detail = SteamProtobufMessage.fieldVarint(1, 1)
@@ -4783,6 +4788,7 @@ enum ManifestParserSmokeTests {
         precondition(page.items[0].metrics?.lifetimeSubscriptions == 1234)
         precondition(page.items[0].metrics?.lifetimeFavorited == 56)
         precondition(page.items[0].metrics?.views == 7890)
+        precondition(page.nextCursor == "next-cursor")
     }
 
     private static func testSteamCMServiceConnectionCandidates() throws {

@@ -88,6 +88,19 @@ struct SteamWorkshopBrowsePage {
     let items: [SteamWorkshopBrowseItem]
     let page: Int
     let hasNextPage: Bool
+    let nextCursor: String?
+
+    init(
+        items: [SteamWorkshopBrowseItem],
+        page: Int,
+        hasNextPage: Bool,
+        nextCursor: String? = nil
+    ) {
+        self.items = items
+        self.page = page
+        self.hasNextPage = hasNextPage
+        self.nextCursor = nextCursor
+    }
 }
 
 enum WorkshopOutputDirectoryName {
@@ -146,13 +159,20 @@ enum SteamWorkshopBrowseSort: String, CaseIterable, Identifiable {
         }
     }
 
+    var supportsUnifiedQuery: Bool {
+        switch self {
+        case .trending30Days, .mostPopularYear:
+            return false
+        default:
+            return true
+        }
+    }
+
     var unifiedTrendDays: UInt32? {
         switch self {
         case .mostPopularToday: return 1
         case .trending7Days, .searchRelevance: return 7
-        case .trending30Days: return 30
-        case .mostPopularYear: return 365
-        case .topRated, .mostSubscribed, .mostRecent, .recentlyUpdated:
+        case .trending30Days, .mostPopularYear, .topRated, .mostSubscribed, .mostRecent, .recentlyUpdated:
             return nil
         }
     }
@@ -201,7 +221,8 @@ struct SteamWorkshopClient: Sendable {
         appID: String,
         query: String,
         page: Int = 1,
-        sort: SteamWorkshopBrowseSort = .trending7Days
+        sort: SteamWorkshopBrowseSort = .trending7Days,
+        cursor: String? = nil
     ) async throws -> SteamWorkshopBrowsePage {
         let normalizedAppID = appID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard UInt32(normalizedAppID) != nil, page > 0 else {
@@ -213,24 +234,31 @@ struct SteamWorkshopClient: Sendable {
             : sort
 
         // Prefer Steam's Unified PublishedFile.QueryFiles service over parsing
-        // Steam Community HTML. This uses the app's direct CM WSS route and the
-        // same HK-first endpoint affinity as prerequisite/detail lookups.
-        do {
-            let cmPage = try await SteamCMAnonymousClient().requestWorkshopBrowse(
-                appID: UInt32(normalizedAppID)!,
-                query: normalizedQuery,
-                page: page,
-                sort: effectiveSort
-            )
+        // Steam Community HTML when this sort can be represented without changing
+        // its meaning. Trend queries support only one or seven days.
+        if effectiveSort.supportsUnifiedQuery {
+            do {
+                let cmPage = try await SteamCMAnonymousClient().requestWorkshopBrowse(
+                    appID: UInt32(normalizedAppID)!,
+                    query: normalizedQuery,
+                    page: page,
+                    sort: effectiveSort,
+                    cursor: cursor ?? (page == 1 ? "*" : nil)
+                )
+                SteamDiagnosticLog.shared.append(
+                    "Workshop browse: direct Steam CM QueryFiles succeeded, items=\(cmPage.items.count), page=\(cmPage.page), hasNextPage=\(cmPage.hasNextPage), cursorAvailable=\(cmPage.nextCursor != nil), sort=\(effectiveSort.rawValue)."
+                )
+                return cmPage
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                SteamDiagnosticLog.shared.append(
+                    "Workshop browse: direct Steam CM QueryFiles unavailable; falling back to Steam Community HTML: \(SteamDiagnosticLog.describe(error))."
+                )
+            }
+        } else {
             SteamDiagnosticLog.shared.append(
-                "Workshop browse: direct Steam CM QueryFiles succeeded, items=\(cmPage.items.count), page=\(cmPage.page), hasNextPage=\(cmPage.hasNextPage), sort=\(effectiveSort.rawValue)."
-            )
-            return cmPage
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch {
-            SteamDiagnosticLog.shared.append(
-                "Workshop browse: direct Steam CM QueryFiles unavailable; falling back to Steam Community HTML: \(SteamDiagnosticLog.describe(error))."
+                "Workshop browse: using Steam Community HTML because the selected trend window is not supported by QueryFiles (sort=\(effectiveSort.rawValue))."
             )
         }
 

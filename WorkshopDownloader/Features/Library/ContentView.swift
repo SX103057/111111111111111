@@ -26,6 +26,96 @@ private extension SupplyStationCatalogSort {
     }
 }
 
+/// UITextField-backed search input that preserves the IME's marked-text composition.
+/// SwiftUI can otherwise overwrite a provisional first pinyin character during view updates.
+private struct IMETextField: UIViewRepresentable {
+    @Binding var text: String
+    let placeholder: String
+    let isEnabled: Bool
+    let returnKeyType: UIReturnKeyType
+    let onSubmit: () -> Void
+
+    init(
+        text: Binding<String>,
+        placeholder: String,
+        isEnabled: Bool,
+        returnKeyType: UIReturnKeyType = .default,
+        onSubmit: @escaping () -> Void = {}
+    ) {
+        self._text = text
+        self.placeholder = placeholder
+        self.isEnabled = isEnabled
+        self.returnKeyType = returnKeyType
+        self.onSubmit = onSubmit
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    func makeUIView(context: Context) -> UITextField {
+        let textField = UITextField(frame: .zero)
+        textField.borderStyle = .roundedRect
+        textField.font = UIFont.preferredFont(forTextStyle: .body)
+        textField.placeholder = placeholder
+        textField.accessibilityLabel = placeholder
+        textField.autocapitalizationType = .none
+        textField.returnKeyType = returnKeyType
+        textField.isEnabled = isEnabled
+        textField.delegate = context.coordinator
+        textField.addTarget(
+            context.coordinator,
+            action: #selector(Coordinator.textDidChange(_:)),
+            for: .editingChanged
+        )
+        textField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return textField
+    }
+
+    func updateUIView(_ uiView: UITextField, context: Context) {
+        context.coordinator.parent = self
+        if uiView.placeholder != placeholder {
+            uiView.placeholder = placeholder
+        }
+        if uiView.accessibilityLabel != placeholder {
+            uiView.accessibilityLabel = placeholder
+        }
+        if uiView.isEnabled != isEnabled {
+            uiView.isEnabled = isEnabled
+        }
+        if uiView.returnKeyType != returnKeyType {
+            uiView.returnKeyType = returnKeyType
+        }
+
+        // Never replace provisional Pinyin/Japanese/Korean composition text.
+        // The binding can update continuously, but UIKit owns the marked range
+        // until the input method commits its candidate.
+        if uiView.text != text && uiView.markedTextRange == nil {
+            uiView.text = text
+        }
+    }
+
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        var parent: IMETextField
+
+        init(_ parent: IMETextField) {
+            self.parent = parent
+        }
+
+        @objc func textDidChange(_ textField: UITextField) {
+            let updatedText = textField.text ?? ""
+            if parent.text != updatedText {
+                parent.text = updatedText
+            }
+        }
+
+        func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+            parent.onSubmit()
+            return true
+        }
+    }
+}
+
 struct ContentView: View {
     @State private var appID = "2868840"
     @State private var publishedFileID = ""
@@ -335,16 +425,17 @@ struct ContentView: View {
                             .foregroundStyle(.secondary)
 
                         HStack(spacing: 8) {
-                            TextField("搜索 Steam 公开工坊条目", text: $browseQuery)
-                                .textFieldStyle(.roundedBorder)
-                                .submitLabel(.search)
-                                .disabled(isBrowsing)
-                                .onSubmit {
-                                    if !browseItems.isEmpty {
-                                        withAnimation { scrollProxy.scrollTo("steam-workshop-results-top", anchor: .top) }
-                                    }
-                                    Task { await searchWorkshop(page: 1) }
+                            IMETextField(
+                                text: $browseQuery,
+                                placeholder: "搜索 Steam 公开工坊条目",
+                                isEnabled: !isBrowsing,
+                                returnKeyType: .search
+                            ) {
+                                if !browseItems.isEmpty {
+                                    withAnimation { scrollProxy.scrollTo("steam-workshop-results-top", anchor: .top) }
                                 }
+                                Task { await searchWorkshop(page: 1) }
+                            }
                             Button {
                                 if !browseItems.isEmpty {
                                     withAnimation { scrollProxy.scrollTo("steam-workshop-results-top", anchor: .top) }
@@ -372,11 +463,14 @@ struct ContentView: View {
                         }
 
                         HStack(spacing: 8) {
-                            TextField("搜索补给站目录", text: $supplyStationQuery)
-                                .textFieldStyle(.roundedBorder)
-                                .submitLabel(.search)
-                                .disabled(isBrowsingSupplyStation)
-                                .onSubmit { Task { await searchSupplyStation(reset: true) } }
+                            IMETextField(
+                                text: $supplyStationQuery,
+                                placeholder: "搜索补给站目录",
+                                isEnabled: !isBrowsingSupplyStation,
+                                returnKeyType: .search
+                            ) {
+                                Task { await searchSupplyStation(reset: true) }
+                            }
                             Button {
                                 Task { await searchSupplyStation(reset: true) }
                             } label: {

@@ -1,6 +1,30 @@
 import Foundation
 import Security
 
+
+/// Keeps the most recently successful public Workshop CM endpoint for this app run.
+/// The cache contains only a public server hostname; it never stores account data.
+private actor SteamCMWorkshopEndpointAffinity {
+    static let shared = SteamCMWorkshopEndpointAffinity()
+
+    private var preferredEndpoint: String?
+
+    func endpoint() -> String? {
+        preferredEndpoint
+    }
+
+    func recordSuccess(_ endpoint: String) {
+        preferredEndpoint = endpoint
+    }
+
+    func clearIfMatches(_ endpoint: String) {
+        guard preferredEndpoint?.caseInsensitiveCompare(endpoint) == .orderedSame else {
+            return
+        }
+        preferredEndpoint = nil
+    }
+}
+
 private struct SteamCMDirectoryEnvelope: Decodable {
     let response: SteamCMDirectoryResponse
 }
@@ -1081,8 +1105,17 @@ struct SteamCMAnonymousClient: Sendable {
         guard !boundedCandidates.isEmpty else {
             throw SteamCMProtocolError.noCMServers
         }
+        let previouslySuccessfulEndpoint = await SteamCMWorkshopEndpointAffinity.shared.endpoint()
+        boundedCandidates = Self.prioritizeSuccessfulEndpoint(
+            previouslySuccessfulEndpoint,
+            among: boundedCandidates,
+            maximum: maximumAttempts
+        )
+        if let previouslySuccessfulEndpoint {
+            diagnosticLog("CM Workshop metadata: trying last successful endpoint first: \(previouslySuccessfulEndpoint).")
+        }
         diagnosticLog(
-            "CM Workshop metadata candidates: directoryEndpoints=\(servers.count), attempts=\(boundedCandidates.count), portPreference=443, perAttemptDeadlineMs=\(Int(candidateDeadline * 1_000))."
+            "CM Workshop metadata candidates: directoryEndpoints=\(servers.count), attempts=\(boundedCandidates.count), portPreference=443, stickyEndpoint=\(previouslySuccessfulEndpoint != nil), perAttemptDeadlineMs=\(Int(candidateDeadline * 1_000))."
         )
 
         var failures = [String]()
@@ -1090,7 +1123,7 @@ struct SteamCMAnonymousClient: Sendable {
             try Task.checkCancellation()
             do {
                 diagnosticLog("CM Workshop metadata candidate \(index + 1): connecting.")
-                return try await withServiceAttemptTimeout(seconds: candidateDeadline) {
+                let response = try await withServiceAttemptTimeout(seconds: candidateDeadline) {
                     try await self.performServiceMethod(
                         methodName: methodName,
                         requestBody: requestBody,
@@ -1099,10 +1132,14 @@ struct SteamCMAnonymousClient: Sendable {
                         requestTimeoutInterval: candidateTimeout
                     )
                 }
+                await SteamCMWorkshopEndpointAffinity.shared.recordSuccess(endpoint)
+                diagnosticLog("CM Workshop metadata candidate \(index + 1): saved as preferred endpoint for subsequent lookups.")
+                return response
             } catch is CancellationError {
                 throw CancellationError()
             } catch let error as SteamCMProtocolError {
                 if Task.isCancelled { throw CancellationError() }
+                await SteamCMWorkshopEndpointAffinity.shared.clearIfMatches(endpoint)
                 switch error {
                 case .anonymousLogonRejected, .authenticatedLogonRejected, .serviceMethodRejected,
                      .manifestRequestCodeUnavailable, .invalidAuthToken:
@@ -1114,6 +1151,7 @@ struct SteamCMAnonymousClient: Sendable {
                 }
             } catch {
                 if Task.isCancelled { throw CancellationError() }
+                await SteamCMWorkshopEndpointAffinity.shared.clearIfMatches(endpoint)
                 let detail = SteamDiagnosticLog.describe(error)
                 failures.append("candidate \(index + 1): \(detail)")
                 diagnosticLog("CM Workshop metadata candidate \(index + 1) failed: \(detail)")
@@ -1145,7 +1183,34 @@ struct SteamCMAnonymousClient: Sendable {
         }
     }
 
-    /// Keeps Steam's directory-provided endpoints first, then retries the same trusted
+    /// Keeps Steam's directory-provided endpoints first, then retries the same trusted    static func prioritizeSuccessfulEndpoint(
+        _ preferred: String?,
+        among candidates: [String],
+        maximum: Int
+    ) -> [String] {
+        let limit = max(0, maximum)
+        guard limit > 0 else { return [] }
+
+        var prioritized = [String]()
+        var seen = Set<String>()
+        if let preferred {
+            let value = preferred.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !value.isEmpty, seen.insert(value.lowercased()).inserted {
+                prioritized.append(value)
+            }
+        }
+        for candidate in candidates {
+            let value = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !value.isEmpty, seen.insert(value.lowercased()).inserted else {
+                continue
+            }
+            prioritized.append(value)
+            if prioritized.count >= limit { break }
+        }
+        return Array(prioritized.prefix(limit))
+    }
+
+
     /// hosts on the standard secure WebSocket port. Some CM hosts reject their listed
     /// regional port from certain networks while accepting WSS on 443.
     static func serviceConnectionCandidates(

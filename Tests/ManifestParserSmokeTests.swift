@@ -4728,6 +4728,27 @@ enum ManifestParserSmokeTests {
             "cmp2-tyo3.steamserver.net:27020",
             "cmp3-hkg1.steamserver.net:27025"
         ], "Workshop metadata should try secure port 443 across hosts before alternate CM ports")
+        let remembered = SteamCMAnonymousClient.prioritizeSuccessfulEndpoint(
+            "cmp2-hkg1.steamserver.net:443",
+            among: secureFirst,
+            maximum: 3
+        )
+        precondition(remembered == [
+            "cmp2-hkg1.steamserver.net:443",
+            "cmp1-hkg1.steamserver.net:443",
+            "cmp3-hkg1.steamserver.net:443"
+        ], "The most recently successful endpoint should be tried first")
+        let rememberedOutsideCurrentDirectory = SteamCMAnonymousClient.prioritizeSuccessfulEndpoint(
+            "cmp3-hkg1.steamserver.net:27025",
+            among: secureFirst,
+            maximum: 3
+        )
+        precondition(rememberedOutsideCurrentDirectory == [
+            "cmp3-hkg1.steamserver.net:27025",
+            "cmp2-tyo3.steamserver.net:443",
+            "cmp1-hkg1.steamserver.net:443"
+        ], "A successful endpoint should remain usable when absent from the refreshed directory")
+
     }
 
     private static func testSteamCMPacketRoundTripAndAnonymousFields() throws {

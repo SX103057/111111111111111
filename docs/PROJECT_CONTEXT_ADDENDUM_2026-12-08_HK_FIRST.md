@@ -34,3 +34,18 @@ Current application-code commit: `611526c643e622a30879f80ef71d1f6ff37ae7f4`.
 - On the physical iPad, test: (1) prerequisite queries now try HK first and fall back normally; (2) the Pinyin/IME first-character fix; and (3) actual SteamPipe CDN download using the app's own Steam account session where available.
 - Maintain the HTTPS-only rule for Manifest Request Codes and CDN Auth Tokens. No global ATS relaxation and no authenticated HTTP CDN fallback.
 - CI's anonymous `EResult=15` probe is not proof that a logged-in Steam session is denied; only test the authenticated route using the user's locally stored app session. Respect Steam's authorization decisions if the signed-in account is still denied.
+
+## CI result — Run #571 succeeded
+
+- GitHub Actions Run #571: `48101110589`, URL https://github.com/SX103057/q7m4v9c2-n8x5p1r6/actions/runs/48101110589.
+- Result: `success`, completed 2026-12-08T16:07:40Z UTC, tested application-code SHA `611526c643e622a30879f80ef71d1f6ff37ae7f4`. The branch head subsequently advanced to `ee64a86...` only to add this documentation; no application source changed after the tested SHA.
+- Generic iOS Release build succeeded.
+- All 79 smoke tests passed, including the newly added HK-first and no-HK fallback assertions.
+- Local HTTP direct-download progress, cancellation, status, response-size and bounded-response integration tests passed.
+- Steam directory/PICS and anonymous CM probes completed. Public STS2 Workshop browse/sort probes succeeded (9/9 sort modes, 8 distinct top-10 orders).
+- Live Steam CM RequiredItems probes confirmed Minty `3737336234` → BaseLib `3737335127`, with BaseLib RequiredItems empty; target `3847749746` resolved RitsuLib `3747602295`.
+- Anonymous Manifest Request Code authorization sample: 5 eligible items, 0 granted, 5 AccessDenied (`EResult=15`). This is an anonymous runner probe only. It does not establish whether an authenticated Steam account session in the app can download the same item; test that separately using the locally stored Steam session and respect Steam's response.
+- Supply Station catalog probe returned 30 items and totalCount 6633. Detail for `3851660845` matched identity and had no preview image in that response. Descriptor for `3847749746` matched identity and exposed UGC manifest/depot information; no direct URL.
+- Manual real Supply Station UGC transfer remained skipped. No real SteamPipe file transfer was validated by this run.
+- New unsigned IPA artifact: ID `16185608096`, size 1,517,614 bytes, artifact ZIP SHA-256 `150b1c9e068a75ead41942a7d5a02e59c02150ba4b8078cf047276f2ceed8670`, expires 2026-12-15T16:07:31Z. Download URL: https://github.com/SX103057/q7m4v9c2-n8x5p1r6/actions/runs/48101110589/artifacts/16185608096. It is unsigned and must be signed before iPad installation.
+- Physical iPad acceptance remains outstanding: verify Hong Kong is actually selected first on the user's Steam CM directory, confirm automatic fallback, test Chinese Pinyin composition, and verify real authenticated SteamPipe download. CI-runner endpoint ordering is not a substitute for the user's network/device result.

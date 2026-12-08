@@ -999,11 +999,11 @@ struct ContentView: View {
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("Steam 页面声明的前置 Mod")
+                Text("Steam 声明的前置 Mod")
                     .font(.headline)
                 if let requiredItems = item.requiredItems {
                     if requiredItems.isEmpty {
-                        Text("Steam 页面未列出明确的必需 Workshop 项目。")
+                        Text("Steam 当前未列出明确的必需 Workshop 项目。")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     } else {
@@ -1029,7 +1029,7 @@ struct ContentView: View {
                             .foregroundStyle(.secondary)
                     }
                 } else {
-                    Text("无法从 Steam 页面读取前置项目清单；不能据此断定没有依赖。")
+                    Text("尚未读取。开始下载前会优先通过 Steam CM 检查；无法验证时不会当作没有前置。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

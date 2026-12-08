@@ -393,6 +393,7 @@ struct SteamCMAnonymousClient: Sendable {
         guard appID > 0, (1...1_000).contains(page) else {
             throw SteamCMProtocolError.malformedProtobuf
         }
+        let effectiveCursor = cursor ?? (page == 1 ? "*" : nil)
 
         let requestBody = SteamCMMessageBuilder.publishedFileQueryFilesRequestBody(
             appID: appID,
@@ -401,10 +402,10 @@ struct SteamCMAnonymousClient: Sendable {
             page: UInt32(page),
             queryType: effectiveSort.unifiedQueryType,
             days: effectiveSort.unifiedTrendDays,
-            cursor: cursor
+            cursor: effectiveCursor
         )
         diagnosticLog(
-            "Steam CM Workshop browse: QueryFiles request appID=\(appID), page=\(page), cursorPresent=\(cursor != nil), sort=\(effectiveSort.rawValue), queryLength=\(normalizedQuery.utf8.count)."
+            "Steam CM Workshop browse: QueryFiles request appID=\(appID), page=\(page), cursorPresent=\(effectiveCursor != nil), sort=\(effectiveSort.rawValue), queryLength=\(normalizedQuery.utf8.count)."
         )
         let response = try await performServiceMethod(
             methodName: "PublishedFile.QueryFiles#1",

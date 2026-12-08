@@ -1126,6 +1126,55 @@ struct SteamCMAnonymousClient: Sendable {
         let maximumAttempts = 3
         let preferredEndpointMaxAge: TimeInterval = 180
 
+        // A fresh measured winner is more useful than a directory response when
+        // the directory API itself is slow or unreachable. Try it first; refresh
+        // the directory only when the affinity is stale or its service request fails.
+        if let preferredEndpoint = await SteamCMWorkshopEndpointAffinity.shared.endpointIfFresh(
+            maxAge: preferredEndpointMaxAge
+        ) {
+            diagnosticLog("CM Workshop metadata: trying cached measured endpoint before directory refresh: \(preferredEndpoint).")
+            let startedAt = ProcessInfo.processInfo.systemUptime
+            do {
+                let response = try await withServiceAttemptTimeout(seconds: candidateDeadline) {
+                    try await self.performServiceMethod(
+                        methodName: methodName,
+                        requestBody: requestBody,
+                        endpoint: preferredEndpoint,
+                        candidateNumber: 1,
+                        requestTimeoutInterval: candidateTimeout
+                    )
+                }
+                let elapsed = Int(((ProcessInfo.processInfo.systemUptime - startedAt) * 1_000).rounded())
+                await SteamCMWorkshopEndpointAffinity.shared.recordSuccess(preferredEndpoint)
+                diagnosticLog(
+                    "CM Workshop metadata: reused measured endpoint=\(preferredEndpoint), serviceLatencyMs=\(elapsed)."
+                )
+                return response
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let error as SteamCMProtocolError {
+                if Task.isCancelled { throw CancellationError() }
+                switch error {
+                case .anonymousLogonRejected, .authenticatedLogonRejected, .serviceMethodRejected,
+                     .manifestRequestCodeUnavailable, .invalidAuthToken:
+                    throw error
+                default:
+                    await SteamCMWorkshopEndpointAffinity.shared.clearIfMatches(preferredEndpoint)
+                    diagnosticLog(
+                        "CM Workshop metadata: measured endpoint failed; clearing affinity and refreshing directory: \(SteamDiagnosticLog.describe(error))."
+                    )
+                }
+            } catch {
+                if Task.isCancelled { throw CancellationError() }
+                await SteamCMWorkshopEndpointAffinity.shared.clearIfMatches(preferredEndpoint)
+                diagnosticLog(
+                    "CM Workshop metadata: measured endpoint failed; clearing affinity and refreshing directory: \(SteamDiagnosticLog.describe(error))."
+                )
+            }
+        }
+
+        // Cold start, expired affinity, or a failed cached endpoint: discover
+        // current candidates and race real Steam service responses across them.
         let servers: [String]
         do {
             servers = try await loadCMServers(timeoutInterval: directoryTimeout)
@@ -1169,53 +1218,6 @@ struct SteamCMAnonymousClient: Sendable {
         diagnosticLog(
             "CM Workshop metadata candidates: directoryEndpoints=\(servers.count), attempts=\(boundedCandidates.count), selection=measured-parallel-service-response, portPreference=443, fixedRegionPreference=false."
         )
-
-        // A recently measured endpoint avoids opening multiple sockets for every
-        // item. It is only a short-lived affinity: after three minutes, compare
-        // the current directory candidates again.
-        if let preferredEndpoint = await SteamCMWorkshopEndpointAffinity.shared.endpointIfFresh(
-            maxAge: preferredEndpointMaxAge
-        ) {
-            diagnosticLog("CM Workshop metadata: trying recently measured endpoint first: \(preferredEndpoint).")
-            let startedAt = ProcessInfo.processInfo.systemUptime
-            do {
-                let response = try await withServiceAttemptTimeout(seconds: candidateDeadline) {
-                    try await self.performServiceMethod(
-                        methodName: methodName,
-                        requestBody: requestBody,
-                        endpoint: preferredEndpoint,
-                        candidateNumber: 1,
-                        requestTimeoutInterval: candidateTimeout
-                    )
-                }
-                let elapsed = Int(((ProcessInfo.processInfo.systemUptime - startedAt) * 1_000).rounded())
-                await SteamCMWorkshopEndpointAffinity.shared.recordSuccess(preferredEndpoint)
-                diagnosticLog(
-                    "CM Workshop metadata: reused measured endpoint=\(preferredEndpoint), serviceLatencyMs=\(elapsed)."
-                )
-                return response
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch let error as SteamCMProtocolError {
-                if Task.isCancelled { throw CancellationError() }
-                switch error {
-                case .anonymousLogonRejected, .authenticatedLogonRejected, .serviceMethodRejected,
-                     .manifestRequestCodeUnavailable, .invalidAuthToken:
-                    throw error
-                default:
-                    await SteamCMWorkshopEndpointAffinity.shared.clearIfMatches(preferredEndpoint)
-                    diagnosticLog(
-                        "CM Workshop metadata: measured endpoint failed; clearing affinity and reselecting: \(SteamDiagnosticLog.describe(error))."
-                    )
-                }
-            } catch {
-                if Task.isCancelled { throw CancellationError() }
-                await SteamCMWorkshopEndpointAffinity.shared.clearIfMatches(preferredEndpoint)
-                diagnosticLog(
-                    "CM Workshop metadata: measured endpoint failed; clearing affinity and reselecting: \(SteamDiagnosticLog.describe(error))."
-                )
-            }
-        }
 
         return try await raceWorkshopMetadataCandidates(
             methodName: methodName,

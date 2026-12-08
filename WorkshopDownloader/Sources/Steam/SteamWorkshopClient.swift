@@ -567,11 +567,34 @@ struct SteamWorkshopClient: Sendable {
         }
 
         guard !Task.isCancelled else { return nil }
-        guard let metadata = await fetchWorkshopPageMetadata(
-            publishedFileID: publishedFileID,
-            timeoutInterval: htmlTimeoutInterval,
-            retryDelays: retryDelays
-        ) else {
+
+        // The URLRequest timeout applies to each attempt, not to the full retry
+        // sequence. Bound the entire HTML fallback separately so an unreachable
+        // Steam Community route cannot consume the parent prerequisite deadline.
+        let htmlFallbackRequestTimeout = min(max(htmlTimeoutInterval, 1), 10)
+        let htmlFallbackTotalBudget = htmlFallbackRequestTimeout + 0.5
+        SteamDiagnosticLog.shared.append(
+            "Workshop RequiredItems: Steam Community HTML fallback budgetMs=\(Int(htmlFallbackTotalBudget * 1_000)), requestTimeoutMs=\(Int(htmlFallbackRequestTimeout * 1_000)), retryCount=\(retryDelays.count)."
+        )
+
+        let metadata: SteamWorkshopPageMetadata?
+        do {
+            metadata = try await withLookupTimeout(seconds: htmlFallbackTotalBudget) {
+                await self.fetchWorkshopPageMetadata(
+                    publishedFileID: publishedFileID,
+                    timeoutInterval: htmlFallbackRequestTimeout,
+                    retryDelays: retryDelays
+                )
+            }
+        } catch {
+            let elapsedMilliseconds = max(0, Int(Date().timeIntervalSince(startedAt) * 1_000))
+            SteamDiagnosticLog.shared.append(
+                "Workshop RequiredItems: Steam Community HTML fallback deadline reached PublishedFileID=\(publishedFileID), elapsedMs=\(elapsedMilliseconds), fallbackBudgetMs=\(Int(htmlFallbackTotalBudget * 1_000))."
+            )
+            return nil
+        }
+
+        guard let metadata else {
             let elapsedMilliseconds = max(0, Int(Date().timeIntervalSince(startedAt) * 1_000))
             SteamDiagnosticLog.shared.append(
                 "Workshop RequiredItems: all sources unavailable PublishedFileID=\(publishedFileID), elapsedMs=\(elapsedMilliseconds)."

@@ -4735,9 +4735,9 @@ enum ManifestParserSmokeTests {
         )
         precondition(remembered == [
             "cmp2-hkg1.steamserver.net:443",
-            "cmp1-hkg1.steamserver.net:443",
-            "cmp3-hkg1.steamserver.net:443"
-        ], "The most recently successful endpoint should be tried first")
+            "cmp2-tyo3.steamserver.net:443",
+            "cmp1-hkg1.steamserver.net:443"
+        ], "The most recently successful endpoint should be tried first, followed by current candidates")
         let rememberedOutsideCurrentDirectory = SteamCMAnonymousClient.prioritizeSuccessfulEndpoint(
             "cmp3-hkg1.steamserver.net:27025",
             among: secureFirst,

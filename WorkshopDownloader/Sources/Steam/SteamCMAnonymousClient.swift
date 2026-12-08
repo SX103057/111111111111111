@@ -1139,12 +1139,12 @@ struct SteamCMAnonymousClient: Sendable {
                 throw CancellationError()
             } catch let error as SteamCMProtocolError {
                 if Task.isCancelled { throw CancellationError() }
-                await SteamCMWorkshopEndpointAffinity.shared.clearIfMatches(endpoint)
                 switch error {
                 case .anonymousLogonRejected, .authenticatedLogonRejected, .serviceMethodRejected,
                      .manifestRequestCodeUnavailable, .invalidAuthToken:
                     throw error
                 default:
+                    await SteamCMWorkshopEndpointAffinity.shared.clearIfMatches(endpoint)
                     let detail = SteamDiagnosticLog.describe(error)
                     failures.append("candidate \(index + 1): \(detail)")
                     diagnosticLog("CM Workshop metadata candidate \(index + 1) failed: \(detail)")
@@ -1211,10 +1211,7 @@ struct SteamCMAnonymousClient: Sendable {
     }
 
 
-    /// hosts on the standard secure WebSocket port. Some CM hosts reject their listed
-    /// regional port from certain networks while accepting WSS on 443.
-    /// Keeps Steam's directory-provided endpoints first, then retries the same trusted
-    /// hosts on the standard secure WebSocket port when requested.
+    /// Builds valid WebSocket candidates and optionally prefers secure port 443.
     static func serviceConnectionCandidates(
         from endpoints: [String],
         maximumPrimary: Int = 5,

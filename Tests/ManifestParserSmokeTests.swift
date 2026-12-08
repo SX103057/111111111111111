@@ -4749,6 +4749,28 @@ enum ManifestParserSmokeTests {
             "cmp1-hkg1.steamserver.net:443"
         ], "A successful endpoint should remain usable when absent from the refreshed directory")
 
+        let hongKongPreferred = SteamCMAnonymousClient.prioritizeHongKongEndpoint(in: [
+            "cmp1-tyo3.steamserver.net:443",
+            "cmp2-hkg1.steamserver.net:443",
+            "cmp3-sgp1.steamserver.net:443",
+            "cmp4-hkg2.steamserver.net:443"
+        ])
+        precondition(hongKongPreferred == [
+            "cmp2-hkg1.steamserver.net:443",
+            "cmp1-tyo3.steamserver.net:443",
+            "cmp3-sgp1.steamserver.net:443",
+            "cmp4-hkg2.steamserver.net:443"
+        ], "Use one Hong Kong CM endpoint first while preserving the remaining Steam directory fallback order")
+
+        let noHongKongCandidate = [
+            "cmp1-tyo3.steamserver.net:443",
+            "cmp2-sgp1.steamserver.net:443"
+        ]
+        precondition(
+            SteamCMAnonymousClient.prioritizeHongKongEndpoint(in: noHongKongCandidate) == noHongKongCandidate,
+            "Keep Steam's directory order when no Hong Kong endpoint is available"
+        )
+
     }
 
     private static func testSteamCMPacketRoundTripAndAnonymousFields() throws {

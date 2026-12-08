@@ -365,7 +365,7 @@ struct SteamCMAnonymousClient: Sendable {
         let response = try await performServiceMethod(
             methodName: "PublishedFile.GetDetails#1",
             requestBody: requestBody,
-            preferLastResortEndpoint: true
+            preferResponsiveEndpoints: true
         )
         return try SteamCMPublishedFileDetailsParser.parse(response)
     }
@@ -943,51 +943,14 @@ struct SteamCMAnonymousClient: Sendable {
         methodName: String,
         requestBody: Data,
         nonAuthenticated: Bool = false,
-        preferLastResortEndpoint: Bool = false
+        preferResponsiveEndpoints: Bool = false
     ) async throws -> Data {
         try Task.checkCancellation()
-        var attemptFailures: [String] = []
-        var attemptedEndpoints = Set<String>()
-
-        // Public Workshop metadata is non-sensitive. Try the previously verified
-        // anonymous CM endpoint first so a blocked api.steampowered.com directory
-        // request cannot consume the entire metadata lookup budget.
-        if preferLastResortEndpoint {
-            let preferredCandidates = Self.serviceConnectionCandidates(
-                from: Self.lastResortCMServers,
-                maximumPrimary: maximumCMServers
+        if preferResponsiveEndpoints {
+            return try await performWorkshopMetadataServiceMethod(
+                methodName: methodName,
+                requestBody: requestBody
             )
-            for (index, endpoint) in preferredCandidates.enumerated() {
-                try Task.checkCancellation()
-                attemptedEndpoints.insert(endpoint.lowercased())
-                do {
-                    diagnosticLog("CM Workshop metadata preferred candidate \(index + 1): connecting before directory lookup.")
-                    return try await performServiceMethod(
-                        methodName: methodName,
-                        requestBody: requestBody,
-                        endpoint: endpoint,
-                        candidateNumber: index + 1
-                    )
-                } catch is CancellationError {
-                    throw CancellationError()
-                } catch let error as SteamCMProtocolError {
-                    if Task.isCancelled { throw CancellationError() }
-                    switch error {
-                    case .anonymousLogonRejected, .authenticatedLogonRejected, .serviceMethodRejected,
-                         .manifestRequestCodeUnavailable, .invalidAuthToken:
-                        throw error
-                    default:
-                        let detail = SteamDiagnosticLog.describe(error)
-                        attemptFailures.append("preferred candidate \(index + 1): \(detail)")
-                        diagnosticLog("CM Workshop metadata preferred candidate \(index + 1) failed: \(detail)")
-                    }
-                } catch {
-                    if Task.isCancelled { throw CancellationError() }
-                    let detail = SteamDiagnosticLog.describe(error)
-                    attemptFailures.append("preferred candidate \(index + 1): \(detail)")
-                    diagnosticLog("CM Workshop metadata preferred candidate \(index + 1) failed: \(detail)")
-                }
-            }
         }
 
         let servers: [String]
@@ -1012,18 +975,18 @@ struct SteamCMAnonymousClient: Sendable {
         let candidates = Self.serviceConnectionCandidates(
             from: resolvedServers,
             maximumPrimary: maximumCMServers
-        ).filter { !attemptedEndpoints.contains($0.lowercased()) }
-        diagnosticLog("CM endpoint source resolved \(resolvedServers.count) WebSocket endpoints; probing \(candidates.count) remaining candidates.")
+        )
+        diagnosticLog("CM endpoint source resolved \(resolvedServers.count) WebSocket endpoints; probing \(candidates.count) candidates.")
+        var attemptFailures = [String]()
         for (index, endpoint) in candidates.enumerated() {
             try Task.checkCancellation()
-            let candidateNumber = attemptedEndpoints.count + index + 1
             do {
-                diagnosticLog("CM candidate \(candidateNumber): connecting.")
+                diagnosticLog("CM candidate \(index + 1): connecting.")
                 return try await performServiceMethod(
                     methodName: methodName,
                     requestBody: requestBody,
                     endpoint: endpoint,
-                    candidateNumber: candidateNumber
+                    candidateNumber: index + 1
                 )
             } catch is CancellationError {
                 throw CancellationError()
@@ -1035,14 +998,14 @@ struct SteamCMAnonymousClient: Sendable {
                     throw error
                 default:
                     let detail = SteamDiagnosticLog.describe(error)
-                    attemptFailures.append("attempt \(candidateNumber): \(detail)")
-                    diagnosticLog("CM candidate \(candidateNumber) failed: \(detail)")
+                    attemptFailures.append("attempt \(index + 1): \(detail)")
+                    diagnosticLog("CM candidate \(index + 1) failed: \(detail)")
                 }
             } catch {
                 if Task.isCancelled { throw CancellationError() }
                 let detail = SteamDiagnosticLog.describe(error)
-                attemptFailures.append("attempt \(candidateNumber): \(detail)")
-                diagnosticLog("CM candidate \(candidateNumber) failed: \(detail)")
+                attemptFailures.append("attempt \(index + 1): \(detail)")
+                diagnosticLog("CM candidate \(index + 1) failed: \(detail)")
             }
         }
 
@@ -1052,17 +1015,162 @@ struct SteamCMAnonymousClient: Sendable {
         throw SteamCMProtocolError.noCMServers
     }
 
+    /// Workshop metadata is public and non-sensitive. Use the device's current CM
+    /// directory first, prefer secure port 443, and bound each endpoint attempt so
+    /// one unreachable host cannot consume the entire prerequisite lookup budget.
+    private func performWorkshopMetadataServiceMethod(
+        methodName: String,
+        requestBody: Data
+    ) async throws -> Data {
+        let directoryTimeout: TimeInterval = 3
+        let candidateTimeout: TimeInterval = 4
+        let candidateDeadline: TimeInterval = 4.5
+        let maximumAttempts = 3
+
+        let servers: [String]
+        do {
+            servers = try await loadCMServers(timeoutInterval: directoryTimeout)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            diagnosticLog(
+                "CM Workshop metadata directory unavailable; using fallback candidates: \(SteamDiagnosticLog.describe(error))."
+            )
+            servers = []
+        }
+
+        let sourceServers = servers.isEmpty ? Self.lastResortCMServers : servers
+        var candidates = Self.serviceConnectionCandidates(
+            from: sourceServers,
+            maximumPrimary: maximumCMServers,
+            preferSecurePort: true
+        )
+        if !servers.isEmpty {
+            for endpoint in Self.serviceConnectionCandidates(
+                from: Self.lastResortCMServers,
+                maximumPrimary: maximumCMServers,
+                preferSecurePort: true
+            ) where !candidates.contains(where: { $0.caseInsensitiveCompare(endpoint) == .orderedSame }) {
+                candidates.append(endpoint)
+            }
+        }
+
+        let boundedCandidates = Array(candidates.prefix(maximumAttempts))
+        guard !boundedCandidates.isEmpty else {
+            throw SteamCMProtocolError.noCMServers
+        }
+        diagnosticLog(
+            "CM Workshop metadata candidates: directoryEndpoints=\(servers.count), attempts=\(boundedCandidates.count), portPreference=443, perAttemptDeadlineMs=\(Int(candidateDeadline * 1_000))."
+        )
+
+        var failures = [String]()
+        for (index, endpoint) in boundedCandidates.enumerated() {
+            try Task.checkCancellation()
+            do {
+                diagnosticLog("CM Workshop metadata candidate \(index + 1): connecting.")
+                return try await withServiceAttemptTimeout(seconds: candidateDeadline) {
+                    try await self.performServiceMethod(
+                        methodName: methodName,
+                        requestBody: requestBody,
+                        endpoint: endpoint,
+                        candidateNumber: index + 1,
+                        requestTimeoutInterval: candidateTimeout
+                    )
+                }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let error as SteamCMProtocolError {
+                if Task.isCancelled { throw CancellationError() }
+                switch error {
+                case .anonymousLogonRejected, .authenticatedLogonRejected, .serviceMethodRejected,
+                     .manifestRequestCodeUnavailable, .invalidAuthToken:
+                    throw error
+                default:
+                    let detail = SteamDiagnosticLog.describe(error)
+                    failures.append("candidate \(index + 1): \(detail)")
+                    diagnosticLog("CM Workshop metadata candidate \(index + 1) failed: \(detail)")
+                }
+            } catch {
+                if Task.isCancelled { throw CancellationError() }
+                let detail = SteamDiagnosticLog.describe(error)
+                failures.append("candidate \(index + 1): \(detail)")
+                diagnosticLog("CM Workshop metadata candidate \(index + 1) failed: \(detail)")
+            }
+        }
+
+        throw SteamCMProtocolError.cmAttemptsFailed(failures)
+    }
+
+    private func withServiceAttemptTimeout<T: Sendable>(
+        seconds: TimeInterval,
+        operation: @escaping @Sendable () async throws -> T
+    ) async throws -> T {
+        let boundedSeconds = min(max(seconds, 0.1), 30)
+        let nanoseconds = UInt64((boundedSeconds * 1_000_000_000).rounded(.up))
+        return try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask {
+                try await operation()
+            }
+            group.addTask {
+                try await Task.sleep(nanoseconds: nanoseconds)
+                throw SteamCMProtocolError.requestTimedOut
+            }
+            defer { group.cancelAll() }
+            guard let result = try await group.next() else {
+                throw SteamCMProtocolError.requestTimedOut
+            }
+            return result
+        }
+    }
+
     /// Keeps Steam's directory-provided endpoints first, then retries the same trusted
     /// hosts on the standard secure WebSocket port. Some CM hosts reject their listed
     /// regional port from certain networks while accepting WSS on 443.
     static func serviceConnectionCandidates(
         from endpoints: [String],
-        maximumPrimary: Int = 5
+        maximumPrimary: Int = 5,
+        preferSecurePort: Bool = false
     ) -> [String] {
         let primary = Array(endpoints.prefix(max(0, maximumPrimary)))
+        if preferSecurePort {
+            var secureCandidates = [String]()
+            var alternateCandidates = [String]()
+            var secureSeen = Set<String>()
+            var alternateSeen = Set<String>()
+
+            for endpoint in primary {
+                guard let components = URLComponents(string: "wss://\(endpoint)/cmsocket/"),
+                      components.scheme == "wss",
+                      let host = components.host,
+                      !host.isEmpty,
+                      components.user == nil,
+                      components.password == nil,
+                      components.query == nil,
+                      components.fragment == nil,
+                      components.path == "/cmsocket/" else {
+                    continue
+                }
+
+                let normalizedHost = host.contains(":") ? "[\(host)]" : host
+                if components.port == 443 || components.port == nil {
+                    if secureSeen.insert(endpoint.lowercased()).inserted {
+                        secureCandidates.append(endpoint)
+                    }
+                } else {
+                    let secureEndpoint = "\(normalizedHost):443"
+                    if secureSeen.insert(secureEndpoint.lowercased()).inserted {
+                        secureCandidates.append(secureEndpoint)
+                    }
+                    if alternateSeen.insert(endpoint.lowercased()).inserted {
+                        alternateCandidates.append(endpoint)
+                    }
+                }
+            }
+            return secureCandidates + alternateCandidates
+        }
+
         var candidates = primary
         var seen = Set(primary.map { $0.lowercased() })
-
         for endpoint in primary {
             guard let components = URLComponents(string: "wss://\(endpoint)/cmsocket/"),
                   components.scheme == "wss",
@@ -1086,7 +1194,9 @@ struct SteamCMAnonymousClient: Sendable {
         return candidates
     }
 
-    private func loadCMServers() async throws -> [String] {
+    private func loadCMServers(
+        timeoutInterval: TimeInterval = serviceRequestTimeout
+    ) async throws -> [String] {
         diagnosticLog("CM directory: requesting WebSocket endpoint list.")
         guard let endpoint = URL(string: "https://api.steampowered.com/ISteamDirectory/GetCMListForConnect/v1/") else {
             throw SteamCMProtocolError.noCMServers
@@ -1101,7 +1211,12 @@ struct SteamCMAnonymousClient: Sendable {
             throw SteamCMProtocolError.noCMServers
         }
 
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        let boundedTimeout = min(max(timeoutInterval, 1), serviceRequestTimeout)
+        var request = URLRequest(
+            url: url,
+            cachePolicy: .reloadIgnoringLocalCacheData,
+            timeoutInterval: boundedTimeout
+        )
         request.httpMethod = "GET"
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 
@@ -1186,16 +1301,18 @@ struct SteamCMAnonymousClient: Sendable {
         requestMessageID: Int = SteamCMMessageBuilder.messageServiceMethodCallFromClient,
         responseMessageID: Int = SteamCMMessageBuilder.messageServiceMethodResponse,
         targetJobName: String? = nil,
-        nonAuthenticated: Bool = false
+        nonAuthenticated: Bool = false,
+        requestTimeoutInterval: TimeInterval = serviceRequestTimeout
     ) async throws -> Data {
         try Task.checkCancellation()
         guard let webSocketURL = URL(string: "wss://\(endpoint)/cmsocket/") else {
             throw SteamCMProtocolError.noCMServers
         }
+        let boundedRequestTimeout = min(max(requestTimeoutInterval, 1), serviceRequestTimeout)
 
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = serviceRequestTimeout
-        configuration.timeoutIntervalForResource = serviceRequestTimeout + 10
+        configuration.timeoutIntervalForRequest = boundedRequestTimeout
+        configuration.timeoutIntervalForResource = boundedRequestTimeout + 5
         let connectionGate = SteamCMConnectionGate()
         let delegate = SteamCMWebSocketDelegate(connectionGate: connectionGate)
         let session = URLSession(
@@ -1203,7 +1320,7 @@ struct SteamCMAnonymousClient: Sendable {
             delegate: delegate,
             delegateQueue: nil
         )
-        var request = URLRequest(url: webSocketURL, timeoutInterval: serviceRequestTimeout)
+        var request = URLRequest(url: webSocketURL, timeoutInterval: boundedRequestTimeout)
         request.setValue("WorkshopDownloader-iOS/0.1", forHTTPHeaderField: "User-Agent")
         let socket = session.webSocketTask(with: request)
         socket.maximumMessageSize = SteamCMPacketCodec.maximumPacketBytes
@@ -1214,7 +1331,7 @@ struct SteamCMAnonymousClient: Sendable {
 
         return try await withTaskCancellationHandler(operation: {
             socket.resume()
-            try await connectionGate.wait(timeout: serviceRequestTimeout) {
+            try await connectionGate.wait(timeout: boundedRequestTimeout) {
                 socket.cancel(with: .goingAway, reason: nil)
             }
             try Task.checkCancellation()
@@ -1243,7 +1360,10 @@ struct SteamCMAnonymousClient: Sendable {
                 } else {
                     try await socket.send(.data(SteamCMMessageBuilder.anonymousLogonPacket()))
                     diagnosticLog("CM candidate \(candidateNumber): anonymous ClientLogon sent.")
-                    sessionContext = try await receiveAnonymousLogon(socket)
+                    sessionContext = try await receiveAnonymousLogon(
+                        socket,
+                        timeoutInterval: boundedRequestTimeout
+                    )
                     diagnosticLog("CM candidate \(candidateNumber): anonymous LogonResponse accepted.")
                 }
                 let requestPacket = try SteamCMMessageBuilder.clientRequestPacket(
@@ -1265,7 +1385,8 @@ struct SteamCMAnonymousClient: Sendable {
                 methodName: methodName,
                 jobID: jobID,
                 expectedResponseMessageID: responseMessageID,
-                sessionContext: sessionContext
+                sessionContext: sessionContext,
+                timeoutInterval: boundedRequestTimeout
             )
             try Task.checkCancellation()
             diagnosticLog("CM candidate \(candidateNumber): service method \(methodName) response accepted; bodyBytes=\(response.count).")
@@ -1332,11 +1453,14 @@ struct SteamCMAnonymousClient: Sendable {
         throw SteamCMProtocolError.logonResponseTimedOut
     }
 
-    private func receiveAnonymousLogon(_ socket: URLSessionWebSocketTask) async throws -> SteamCMSessionContext {
+    private func receiveAnonymousLogon(
+        _ socket: URLSessionWebSocketTask,
+        timeoutInterval: TimeInterval = serviceRequestTimeout
+    ) async throws -> SteamCMSessionContext {
         for _ in 0..<24 {
             let packets: [SteamCMPacket]
             do {
-                packets = try await receivePackets(socket)
+                packets = try await receivePackets(socket, timeoutInterval: timeoutInterval)
             } catch SteamCMProtocolError.requestTimedOut {
                 throw SteamCMProtocolError.logonResponseTimedOut
             }
@@ -1391,12 +1515,13 @@ struct SteamCMAnonymousClient: Sendable {
         methodName: String,
         jobID: UInt64,
         expectedResponseMessageID: Int,
-        sessionContext: SteamCMSessionContext
+        sessionContext: SteamCMSessionContext,
+        timeoutInterval: TimeInterval = serviceRequestTimeout
     ) async throws -> Data {
         for _ in 0..<32 {
             let packets: [SteamCMPacket]
             do {
-                packets = try await receivePackets(socket)
+                packets = try await receivePackets(socket, timeoutInterval: timeoutInterval)
             } catch SteamCMProtocolError.requestTimedOut {
                 throw SteamCMProtocolError.serviceResponseTimedOut
             }
@@ -1440,8 +1565,11 @@ struct SteamCMAnonymousClient: Sendable {
         throw SteamCMProtocolError.serviceResponseTimedOut
     }
 
-    private func receivePackets(_ socket: URLSessionWebSocketTask) async throws -> [SteamCMPacket] {
-        let packet = try await receivePacket(socket)
+    private func receivePackets(
+        _ socket: URLSessionWebSocketTask,
+        timeoutInterval: TimeInterval = serviceRequestTimeout
+    ) async throws -> [SteamCMPacket] {
+        let packet = try await receivePacket(socket, timeoutInterval: timeoutInterval)
         guard packet.messageID == SteamCMMessageBuilder.messageMulti else {
             return [packet]
         }
@@ -1453,8 +1581,11 @@ struct SteamCMAnonymousClient: Sendable {
         return expanded
     }
 
-    private func receivePacket(_ socket: URLSessionWebSocketTask) async throws -> SteamCMPacket {
-        let message = try await receiveMessageWithTimeout(socket)
+    private func receivePacket(
+        _ socket: URLSessionWebSocketTask,
+        timeoutInterval: TimeInterval = serviceRequestTimeout
+    ) async throws -> SteamCMPacket {
+        let message = try await receiveMessageWithTimeout(socket, timeoutInterval: timeoutInterval)
         switch message {
         case .data(let data):
             let packet = try SteamCMPacketCodec.decode(data)
@@ -1468,10 +1599,12 @@ struct SteamCMAnonymousClient: Sendable {
     }
 
     private func receiveMessageWithTimeout(
-        _ socket: URLSessionWebSocketTask
+        _ socket: URLSessionWebSocketTask,
+        timeoutInterval: TimeInterval = serviceRequestTimeout
     ) async throws -> URLSessionWebSocketTask.Message {
         let timeoutFlag = SteamCMTimeoutFlag()
-        let timeoutNanoseconds = UInt64(serviceRequestTimeout * 1_000_000_000)
+        let boundedTimeout = min(max(timeoutInterval, 1), serviceRequestTimeout)
+        let timeoutNanoseconds = UInt64(boundedTimeout * 1_000_000_000)
         let timeoutTask = Task {
             do {
                 try await Task.sleep(nanoseconds: timeoutNanoseconds)

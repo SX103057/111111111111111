@@ -1234,7 +1234,9 @@ struct SteamCMAnonymousClient: Sendable {
         candidateDeadline: TimeInterval
     ) async throws -> Data {
         var failures = [String]()
-        let winner = await withTaskGroup(of: SteamCMServiceAttemptOutcome.self) { group in
+        let winner: SteamCMServiceAttemptOutcome? = await withTaskGroup(
+            of: SteamCMServiceAttemptOutcome.self
+        ) { group -> SteamCMServiceAttemptOutcome? in
             for (index, endpoint) in candidates.enumerated() {
                 group.addTask { [self] in
                     let startedAt = ProcessInfo.processInfo.systemUptime

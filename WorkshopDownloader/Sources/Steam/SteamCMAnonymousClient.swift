@@ -8,13 +8,24 @@ private actor SteamCMWorkshopEndpointAffinity {
     static let shared = SteamCMWorkshopEndpointAffinity()
 
     private var preferredEndpoint: String?
+    private var lastMeasuredAt: TimeInterval?
 
-    func endpoint() -> String? {
-        preferredEndpoint
+    /// Reuse the last measured winner briefly; periodically remeasure so a
+    /// network change or a stale regional route can select a better CM node.
+    func endpointIfFresh(maxAge: TimeInterval) -> String? {
+        guard let preferredEndpoint,
+              let lastMeasuredAt,
+              ProcessInfo.processInfo.systemUptime - lastMeasuredAt <= maxAge else {
+            return nil
+        }
+        return preferredEndpoint
     }
 
-    func recordSuccess(_ endpoint: String) {
+    func recordSuccess(_ endpoint: String, measuredAt: TimeInterval? = nil) {
         preferredEndpoint = endpoint
+        if let measuredAt {
+            lastMeasuredAt = measuredAt
+        }
     }
 
     func clearIfMatches(_ endpoint: String) {
@@ -22,7 +33,15 @@ private actor SteamCMWorkshopEndpointAffinity {
             return
         }
         preferredEndpoint = nil
+        lastMeasuredAt = nil
     }
+}
+
+private struct SteamCMServiceAttemptOutcome: Sendable {
+    let endpoint: String
+    let response: Data?
+    let elapsedMilliseconds: Int
+    let failureDescription: String?
 }
 
 private struct SteamCMDirectoryEnvelope: Decodable {
@@ -1093,6 +1112,10 @@ struct SteamCMAnonymousClient: Sendable {
     /// Workshop metadata is public and non-sensitive. Use the device's current CM
     /// directory first, prefer secure port 443, and bound each endpoint attempt so
     /// one unreachable host cannot consume the entire prerequisite lookup budget.
+    /// Public, read-only Workshop metadata calls use a short adaptive CM selection:
+    /// on a cold/stale cache, race real service requests across diverse directory
+    /// endpoints and keep the first valid response. This measures the full usable
+    /// path (TLS, WebSocket, anonymous logon and Steam response), not ICMP ping.
     private func performWorkshopMetadataServiceMethod(
         methodName: String,
         requestBody: Data
@@ -1101,6 +1124,7 @@ struct SteamCMAnonymousClient: Sendable {
         let candidateTimeout: TimeInterval = 4
         let candidateDeadline: TimeInterval = 4.5
         let maximumAttempts = 3
+        let preferredEndpointMaxAge: TimeInterval = 180
 
         let servers: [String]
         do {
@@ -1115,21 +1139,11 @@ struct SteamCMAnonymousClient: Sendable {
         }
 
         let sourceServers = servers.isEmpty ? Self.lastResortCMServers : servers
-        var candidates = Self.serviceConnectionCandidates(
+        let candidates = Self.serviceConnectionCandidates(
             from: sourceServers,
             maximumPrimary: maximumCMServers,
             preferSecurePort: true
         )
-        if !servers.isEmpty {
-            for endpoint in Self.serviceConnectionCandidates(
-                from: Self.lastResortCMServers,
-                maximumPrimary: maximumCMServers,
-                preferSecurePort: true
-            ) where !candidates.contains(where: { $0.caseInsensitiveCompare(endpoint) == .orderedSame }) {
-                candidates.append(endpoint)
-            }
-        }
-
         let secureCandidates = candidates.filter { endpoint in
             guard let components = URLComponents(string: "wss://\(endpoint)/cmsocket/") else {
                 return false
@@ -1143,48 +1157,42 @@ struct SteamCMAnonymousClient: Sendable {
             }
             return port != 443
         }
-        var boundedCandidates = Array(secureCandidates.prefix(2))
-        let alternateSlots = maximumAttempts - boundedCandidates.count
-        if alternateSlots > 0 {
-            boundedCandidates.append(contentsOf: alternateCandidates.prefix(alternateSlots))
-        }
-        if boundedCandidates.count < maximumAttempts {
-            let alreadySelected = Set(boundedCandidates.map { $0.lowercased() })
-            let remainingSecure = secureCandidates.filter { !alreadySelected.contains($0.lowercased()) }
-            boundedCandidates.append(contentsOf: remainingSecure.prefix(maximumAttempts - boundedCandidates.count))
-        }
+        let boundedCandidates = Self.boundedResponsiveCandidates(
+            secure: secureCandidates,
+            alternate: alternateCandidates,
+            maximum: maximumAttempts
+        )
         guard !boundedCandidates.isEmpty else {
             throw SteamCMProtocolError.noCMServers
         }
-        let previouslySuccessfulEndpoint = await SteamCMWorkshopEndpointAffinity.shared.endpoint()
-        boundedCandidates = Self.prioritizeSuccessfulEndpoint(
-            previouslySuccessfulEndpoint,
-            among: boundedCandidates,
-            maximum: maximumAttempts
-        )
-        if let previouslySuccessfulEndpoint {
-            diagnosticLog("CM Workshop metadata: trying last successful endpoint first: \(previouslySuccessfulEndpoint).")
-        }
+
         diagnosticLog(
-            "CM Workshop metadata candidates: directoryEndpoints=\(servers.count), attempts=\(boundedCandidates.count), portPreference=443, stickyEndpoint=\(previouslySuccessfulEndpoint != nil), perAttemptDeadlineMs=\(Int(candidateDeadline * 1_000))."
+            "CM Workshop metadata candidates: directoryEndpoints=\(servers.count), attempts=\(boundedCandidates.count), selection=measured-parallel-service-response, portPreference=443, fixedRegionPreference=false."
         )
 
-        var failures = [String]()
-        for (index, endpoint) in boundedCandidates.enumerated() {
-            try Task.checkCancellation()
+        // A recently measured endpoint avoids opening multiple sockets for every
+        // item. It is only a short-lived affinity: after three minutes, compare
+        // the current directory candidates again.
+        if let preferredEndpoint = await SteamCMWorkshopEndpointAffinity.shared.endpointIfFresh(
+            maxAge: preferredEndpointMaxAge
+        ) {
+            diagnosticLog("CM Workshop metadata: trying recently measured endpoint first: \(preferredEndpoint).")
+            let startedAt = ProcessInfo.processInfo.systemUptime
             do {
-                diagnosticLog("CM Workshop metadata candidate \(index + 1): connecting.")
                 let response = try await withServiceAttemptTimeout(seconds: candidateDeadline) {
                     try await self.performServiceMethod(
                         methodName: methodName,
                         requestBody: requestBody,
-                        endpoint: endpoint,
-                        candidateNumber: index + 1,
+                        endpoint: preferredEndpoint,
+                        candidateNumber: 1,
                         requestTimeoutInterval: candidateTimeout
                     )
                 }
-                await SteamCMWorkshopEndpointAffinity.shared.recordSuccess(endpoint)
-                diagnosticLog("CM Workshop metadata candidate \(index + 1): saved as preferred endpoint for subsequent lookups.")
+                let elapsed = Int(((ProcessInfo.processInfo.systemUptime - startedAt) * 1_000).rounded())
+                await SteamCMWorkshopEndpointAffinity.shared.recordSuccess(preferredEndpoint)
+                diagnosticLog(
+                    "CM Workshop metadata: reused measured endpoint=\(preferredEndpoint), serviceLatencyMs=\(elapsed)."
+                )
                 return response
             } catch is CancellationError {
                 throw CancellationError()
@@ -1195,21 +1203,101 @@ struct SteamCMAnonymousClient: Sendable {
                      .manifestRequestCodeUnavailable, .invalidAuthToken:
                     throw error
                 default:
-                    await SteamCMWorkshopEndpointAffinity.shared.clearIfMatches(endpoint)
-                    let detail = SteamDiagnosticLog.describe(error)
-                    failures.append("candidate \(index + 1): \(detail)")
-                    diagnosticLog("CM Workshop metadata candidate \(index + 1) failed: \(detail)")
+                    await SteamCMWorkshopEndpointAffinity.shared.clearIfMatches(preferredEndpoint)
+                    diagnosticLog(
+                        "CM Workshop metadata: measured endpoint failed; clearing affinity and reselecting: \(SteamDiagnosticLog.describe(error))."
+                    )
                 }
             } catch {
                 if Task.isCancelled { throw CancellationError() }
-                await SteamCMWorkshopEndpointAffinity.shared.clearIfMatches(endpoint)
-                let detail = SteamDiagnosticLog.describe(error)
-                failures.append("candidate \(index + 1): \(detail)")
-                diagnosticLog("CM Workshop metadata candidate \(index + 1) failed: \(detail)")
+                await SteamCMWorkshopEndpointAffinity.shared.clearIfMatches(preferredEndpoint)
+                diagnosticLog(
+                    "CM Workshop metadata: measured endpoint failed; clearing affinity and reselecting: \(SteamDiagnosticLog.describe(error))."
+                )
             }
         }
 
-        throw SteamCMProtocolError.cmAttemptsFailed(failures)
+        return try await raceWorkshopMetadataCandidates(
+            methodName: methodName,
+            requestBody: requestBody,
+            candidates: boundedCandidates,
+            candidateTimeout: candidateTimeout,
+            candidateDeadline: candidateDeadline
+        )
+    }
+
+    private func raceWorkshopMetadataCandidates(
+        methodName: String,
+        requestBody: Data,
+        candidates: [String],
+        candidateTimeout: TimeInterval,
+        candidateDeadline: TimeInterval
+    ) async throws -> Data {
+        var failures = [String]()
+        let winner = await withTaskGroup(of: SteamCMServiceAttemptOutcome.self) { group in
+            for (index, endpoint) in candidates.enumerated() {
+                group.addTask { [self] in
+                    let startedAt = ProcessInfo.processInfo.systemUptime
+                    do {
+                        self.diagnosticLog("CM Workshop metadata candidate \(index + 1): connecting in parallel.")
+                        let response = try await self.withServiceAttemptTimeout(seconds: candidateDeadline) {
+                            try await self.performServiceMethod(
+                                methodName: methodName,
+                                requestBody: requestBody,
+                                endpoint: endpoint,
+                                candidateNumber: index + 1,
+                                requestTimeoutInterval: candidateTimeout
+                            )
+                        }
+                        let elapsed = Int(((ProcessInfo.processInfo.systemUptime - startedAt) * 1_000).rounded())
+                        return SteamCMServiceAttemptOutcome(
+                            endpoint: endpoint,
+                            response: response,
+                            elapsedMilliseconds: elapsed,
+                            failureDescription: nil
+                        )
+                    } catch {
+                        return SteamCMServiceAttemptOutcome(
+                            endpoint: endpoint,
+                            response: nil,
+                            elapsedMilliseconds: Int(((ProcessInfo.processInfo.systemUptime - startedAt) * 1_000).rounded()),
+                            failureDescription: SteamDiagnosticLog.describe(error)
+                        )
+                    }
+                }
+            }
+
+            while let outcome = await group.next() {
+                if Task.isCancelled {
+                    group.cancelAll()
+                    return nil
+                }
+                if outcome.response != nil {
+                    group.cancelAll()
+                    return outcome
+                }
+                let detail = outcome.failureDescription ?? "unknown connection failure"
+                failures.append("\(outcome.endpoint): \(detail)")
+                self.diagnosticLog(
+                    "CM Workshop metadata probe failed: endpoint=\(outcome.endpoint), elapsedMs=\(outcome.elapsedMilliseconds), error=\(detail)."
+                )
+            }
+            return nil
+        }
+
+        try Task.checkCancellation()
+        guard let winner, let response = winner.response else {
+            throw SteamCMProtocolError.cmAttemptsFailed(failures)
+        }
+
+        await SteamCMWorkshopEndpointAffinity.shared.recordSuccess(
+            winner.endpoint,
+            measuredAt: ProcessInfo.processInfo.systemUptime
+        )
+        diagnosticLog(
+            "CM Workshop metadata probe winner: endpoint=\(winner.endpoint), measuredServiceLatencyMs=\(winner.elapsedMilliseconds), comparedCandidates=\(candidates.count); winner cached for up to 180s."
+        )
+        return response
     }
 
     private func withServiceAttemptTimeout<T: Sendable>(
@@ -1232,6 +1320,28 @@ struct SteamCMAnonymousClient: Sendable {
             }
             return result
         }
+    }
+
+    static func boundedResponsiveCandidates(
+        secure: [String],
+        alternate: [String],
+        maximum: Int
+    ) -> [String] {
+        let limit = max(0, maximum)
+        guard limit > 0 else { return [] }
+
+        var result = [String]()
+        var seen = Set<String>()
+        for endpoint in secure + alternate {
+            let normalized = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !normalized.isEmpty,
+                  seen.insert(normalized.lowercased()).inserted else {
+                continue
+            }
+            result.append(normalized)
+            if result.count >= limit { break }
+        }
+        return result
     }
 
     static func prioritizeSuccessfulEndpoint(
@@ -1426,28 +1536,10 @@ struct SteamCMAnonymousClient: Sendable {
             }
             if !appended { break }
         }
-        let preferredOrder = Self.prioritizeHongKongEndpoint(in: ordered)
-        let defaultRegion = preferredOrder.first.map { Self.isHongKongCMEndpoint($0) ? "Hong Kong" : "Steam directory order" } ?? "none"
-        diagnosticLog("CM directory: accepted \(preferredOrder.count) WebSocket endpoints across \(regionOrder.count) regions; initialPreference=\(defaultRegion).")
-        return preferredOrder
-    }
-
-    /// Moves one Hong Kong endpoint to the front without disturbing fallback order.
-    /// This keeps the observed working HKG route first while preserving all other
-    /// Steam directory candidates as automatic fallbacks.
-    static func prioritizeHongKongEndpoint(in endpoints: [String]) -> [String] {
-        guard let index = endpoints.firstIndex(where: isHongKongCMEndpoint), index > 0 else {
-            return endpoints
-        }
-        var prioritized = endpoints
-        let hongKongEndpoint = prioritized.remove(at: index)
-        prioritized.insert(hongKongEndpoint, at: 0)
-        return prioritized
-    }
-
-    private static func isHongKongCMEndpoint(_ endpoint: String) -> Bool {
-        let value = endpoint.lowercased()
-        return value.contains("hkg") || value.contains("hongkong") || value.contains("hong-kong")
+        diagnosticLog(
+            "CM directory: accepted \(ordered.count) WebSocket endpoints across \(regionOrder.count) regions; order=interleaved Steam directory, no fixed region preference."
+        )
+        return ordered
     }
 
     private func performServiceMethod(

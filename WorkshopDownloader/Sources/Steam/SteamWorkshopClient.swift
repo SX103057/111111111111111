@@ -420,8 +420,9 @@ struct SteamWorkshopClient: Sendable {
         let rawFileName = stringValue(item["filename"]) ?? ""
         let lastPathComponent = URL(fileURLWithPath: rawFileName).lastPathComponent
         let fileName = lastPathComponent.isEmpty ? "Workshop-\(normalizedFileID).bin" : lastPathComponent
-        let pageMetadata = await fetchWorkshopPageMetadata(publishedFileID: normalizedFileID)
-
+        // Do not make opening a detail sheet wait on steamcommunity.com HTML.
+        // Steam's details API supplies the item description; the download flow
+        // obtains RequiredItems through Steam CM first and uses HTML only as fallback.
         return SteamWorkshopItemDetails(
             appID: normalizedAppID,
             publishedFileID: normalizedFileID,
@@ -430,7 +431,7 @@ struct SteamWorkshopClient: Sendable {
             summary: SteamWorkshopBrowseParser.localizedDescription(
                 apiDescription: stringValue(item["description"]) ?? "",
                 browseDescription: preferredSummary,
-                localizedPageDescription: pageMetadata?.localizedDescription
+                localizedPageDescription: nil
             ),
             fileURL: resolvedFileURL,
             previewURL: previewURL,
@@ -438,7 +439,7 @@ struct SteamWorkshopClient: Sendable {
             hcontentFile: stringValue(item["hcontent_file"]),
             consumerAppID: uint32Value(item["consumer_app_id"]),
             timeUpdated: int64Value(item["time_updated"]),
-            requiredItems: pageMetadata?.requiredItems
+            requiredItems: nil
         )
     }
 

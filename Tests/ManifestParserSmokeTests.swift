@@ -164,6 +164,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testWorkshopDescriptionHTMLFormatting") { try testWorkshopDescriptionHTMLFormatting() }
         try runSmokeTest("testWorkshopOutputDirectoryName") { try testWorkshopOutputDirectoryName() }
         try runSmokeTest("testDiagnosticLogRedaction") { try testDiagnosticLogRedaction() }
+        try runSmokeTest("testSteamWorkshopTransportErrorMessages") { try testSteamWorkshopTransportErrorMessages() }
         try runSmokeTest("testSupplyStationDescriptorFixtures") { try testSupplyStationDescriptorFixtures() }
         try runSmokeTest("testDirectDownloadRedirectPolicy") { try testDirectDownloadRedirectPolicy() }
         try runSmokeTest("testSupplyStationAPIRequestURLs") { try testSupplyStationAPIRequestURLs() }
@@ -193,7 +194,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testManifestZIPRejectsCorruptCRC") { try testManifestZIPRejectsCorruptCRC() }
         try runSmokeTest("testManifestZIPRejectsMultipleEntries") { try testManifestZIPRejectsMultipleEntries() }
 
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Steam browse relevance/sort, recursive Workshop prerequisites with total-deadline bounds, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, in-flight cancellation, diagnostic redaction and ZIP: 80 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Steam browse relevance/sort, recursive Workshop prerequisites with total-deadline bounds, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, in-flight cancellation, diagnostic redaction, contextual Steam transport errors and ZIP: 81 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -424,6 +425,17 @@ enum ManifestParserSmokeTests {
         precondition(DownloadTaskExecutionError.unsupportedMethod.errorDescription != nil)
         precondition(DownloadTaskExecutionError.sourceUnavailable(.supplyStation).errorDescription?.contains("尖塔补给站") == true)
         precondition(DownloadTaskExecutionError.sourceUnavailable(.importedFile).errorDescription?.contains("本地文件") == true)
+    }
+
+    private static func testSteamWorkshopTransportErrorMessages() throws {
+        let timeout = SteamWorkshopClientError.networkTimeout.errorDescription ?? ""
+        precondition(timeout.contains("Steam 服务请求超时"))
+        precondition(!timeout.contains("Steam Community"))
+        precondition(timeout.contains("不能视为没有前置"))
+
+        let unavailable = SteamWorkshopClientError.networkUnavailable.errorDescription ?? ""
+        precondition(unavailable.contains("Steam 服务"))
+        precondition(!unavailable.contains("系统 VPN"))
     }
 
     private static func testDiagnosticLogRedaction() throws {

@@ -364,7 +364,8 @@ struct SteamCMAnonymousClient: Sendable {
         )
         let response = try await performServiceMethod(
             methodName: "PublishedFile.GetDetails#1",
-            requestBody: requestBody
+            requestBody: requestBody,
+            preferLastResortEndpoint: true
         )
         return try SteamCMPublishedFileDetailsParser.parse(response)
     }
@@ -941,9 +942,54 @@ struct SteamCMAnonymousClient: Sendable {
     private func performServiceMethod(
         methodName: String,
         requestBody: Data,
-        nonAuthenticated: Bool = false
+        nonAuthenticated: Bool = false,
+        preferLastResortEndpoint: Bool = false
     ) async throws -> Data {
         try Task.checkCancellation()
+        var attemptFailures: [String] = []
+        var attemptedEndpoints = Set<String>()
+
+        // Public Workshop metadata is non-sensitive. Try the previously verified
+        // anonymous CM endpoint first so a blocked api.steampowered.com directory
+        // request cannot consume the entire metadata lookup budget.
+        if preferLastResortEndpoint {
+            let preferredCandidates = Self.serviceConnectionCandidates(
+                from: Self.lastResortCMServers,
+                maximumPrimary: maximumCMServers
+            )
+            for (index, endpoint) in preferredCandidates.enumerated() {
+                try Task.checkCancellation()
+                attemptedEndpoints.insert(endpoint.lowercased())
+                do {
+                    diagnosticLog("CM Workshop metadata preferred candidate \(index + 1): connecting before directory lookup.")
+                    return try await performServiceMethod(
+                        methodName: methodName,
+                        requestBody: requestBody,
+                        endpoint: endpoint,
+                        candidateNumber: index + 1
+                    )
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch let error as SteamCMProtocolError {
+                    if Task.isCancelled { throw CancellationError() }
+                    switch error {
+                    case .anonymousLogonRejected, .authenticatedLogonRejected, .serviceMethodRejected,
+                         .manifestRequestCodeUnavailable, .invalidAuthToken:
+                        throw error
+                    default:
+                        let detail = SteamDiagnosticLog.describe(error)
+                        attemptFailures.append("preferred candidate \(index + 1): \(detail)")
+                        diagnosticLog("CM Workshop metadata preferred candidate \(index + 1) failed: \(detail)")
+                    }
+                } catch {
+                    if Task.isCancelled { throw CancellationError() }
+                    let detail = SteamDiagnosticLog.describe(error)
+                    attemptFailures.append("preferred candidate \(index + 1): \(detail)")
+                    diagnosticLog("CM Workshop metadata preferred candidate \(index + 1) failed: \(detail)")
+                }
+            }
+        }
+
         let servers: [String]
         do {
             servers = try await loadCMServers()
@@ -963,18 +1009,21 @@ struct SteamCMAnonymousClient: Sendable {
             throw SteamCMProtocolError.noCMServers
         }
 
-        let candidates = Self.serviceConnectionCandidates(from: resolvedServers, maximumPrimary: maximumCMServers)
-        diagnosticLog("CM endpoint source resolved \(resolvedServers.count) WebSocket endpoints; probing \(candidates.count) candidates.")
-        var attemptFailures: [String] = []
+        let candidates = Self.serviceConnectionCandidates(
+            from: resolvedServers,
+            maximumPrimary: maximumCMServers
+        ).filter { !attemptedEndpoints.contains($0.lowercased()) }
+        diagnosticLog("CM endpoint source resolved \(resolvedServers.count) WebSocket endpoints; probing \(candidates.count) remaining candidates.")
         for (index, endpoint) in candidates.enumerated() {
             try Task.checkCancellation()
+            let candidateNumber = attemptedEndpoints.count + index + 1
             do {
-                diagnosticLog("CM candidate \(index + 1): connecting.")
+                diagnosticLog("CM candidate \(candidateNumber): connecting.")
                 return try await performServiceMethod(
                     methodName: methodName,
                     requestBody: requestBody,
                     endpoint: endpoint,
-                    candidateNumber: index + 1
+                    candidateNumber: candidateNumber
                 )
             } catch is CancellationError {
                 throw CancellationError()
@@ -986,14 +1035,14 @@ struct SteamCMAnonymousClient: Sendable {
                     throw error
                 default:
                     let detail = SteamDiagnosticLog.describe(error)
-                    attemptFailures.append("attempt \(index + 1): \(detail)")
-                    diagnosticLog("CM candidate \(index + 1) failed: \(detail)")
+                    attemptFailures.append("attempt \(candidateNumber): \(detail)")
+                    diagnosticLog("CM candidate \(candidateNumber) failed: \(detail)")
                 }
             } catch {
                 if Task.isCancelled { throw CancellationError() }
                 let detail = SteamDiagnosticLog.describe(error)
-                attemptFailures.append("attempt \(index + 1): \(detail)")
-                diagnosticLog("CM candidate \(index + 1) failed: \(detail)")
+                attemptFailures.append("attempt \(candidateNumber): \(detail)")
+                diagnosticLog("CM candidate \(candidateNumber) failed: \(detail)")
             }
         }
 

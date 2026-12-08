@@ -2067,7 +2067,7 @@ struct ContentView: View {
                             do {
                                 let cmPreviews = try await steamClient.fetchPreviewURLsFromSteamCM(
                                     publishedFileIDs: missingPreviewIDs,
-                                    timeoutInterval: 12
+                                    timeoutInterval: 20
                                 )
                                 previews = SteamWorkshopClient.mergePreviewURLs(
                                     primary: previews,
@@ -2195,7 +2195,7 @@ struct ContentView: View {
                     do {
                         let cmPreviews = try await steamClient.fetchPreviewURLsFromSteamCM(
                             publishedFileIDs: [publishedFileID],
-                            timeoutInterval: 12
+                            timeoutInterval: 20
                         )
                         preview = cmPreviews[publishedFileID]
                         SteamDiagnosticLog.shared.append(
@@ -2342,7 +2342,7 @@ struct ContentView: View {
             resolvedRequiredItems = requiredItems
         } else {
             let htmlTimeout: TimeInterval = parent.source == .supplyStation ? 15 : 25
-            let totalTimeout: TimeInterval = parent.source == .supplyStation ? 25 : 35
+            let totalTimeout: TimeInterval = 35
             let remainingGraphBudget = max(
                 0,
                 prerequisiteGraphTotalTimeout

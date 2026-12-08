@@ -423,7 +423,7 @@ struct SteamWorkshopClient: Sendable {
     /// Fetches preview URLs through Steam CM with a total deadline, for display-only fallback.
     func fetchPreviewURLsFromSteamCM(
         publishedFileIDs: [String],
-        timeoutInterval: TimeInterval = 12
+        timeoutInterval: TimeInterval = 20
     ) async throws -> [String: URL] {
         let cmClient = SteamCMAnonymousClient()
         let boundedTimeout = min(max(timeoutInterval, 1), 30)
@@ -504,7 +504,9 @@ struct SteamWorkshopClient: Sendable {
         let startedAt = Date()
         let totalBudget = min(max(totalTimeoutInterval, 1), 60)
         let totalBudgetMilliseconds = max(0, Int((totalBudget * 1_000).rounded()))
-        let cmTimeout = min(max(totalBudget * 0.4, 3), 12)
+        // A Workshop CM service call may need up to 15 seconds for the
+        // WebSocket handshake and response. Keep the outer stage deadline above it.
+        let cmTimeout = min(max(totalBudget * 0.65, 3), 18)
         SteamDiagnosticLog.shared.append(
             "Workshop RequiredItems: requesting PublishedFileID=\(publishedFileID), preferredSource=steamCM, totalBudgetMs=\(totalBudgetMilliseconds), cmBudgetMs=\(Int(cmTimeout * 1_000)), htmlAttemptTimeoutMs=\(Int(timeoutInterval * 1_000)), htmlMaxRetries=\(retryDelays.count)."
         )

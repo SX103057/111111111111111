@@ -1183,7 +1183,7 @@ struct SteamCMAnonymousClient: Sendable {
         }
     }
 
-    /// Keeps Steam's directory-provided endpoints first, then retries the same trusted    static func prioritizeSuccessfulEndpoint(
+    static func prioritizeSuccessfulEndpoint(
         _ preferred: String?,
         among candidates: [String],
         maximum: Int
@@ -1213,6 +1213,8 @@ struct SteamCMAnonymousClient: Sendable {
 
     /// hosts on the standard secure WebSocket port. Some CM hosts reject their listed
     /// regional port from certain networks while accepting WSS on 443.
+    /// Keeps Steam's directory-provided endpoints first, then retries the same trusted
+    /// hosts on the standard secure WebSocket port when requested.
     static func serviceConnectionCandidates(
         from endpoints: [String],
         maximumPrimary: Int = 5,

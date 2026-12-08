@@ -1055,7 +1055,29 @@ struct SteamCMAnonymousClient: Sendable {
             }
         }
 
-        let boundedCandidates = Array(candidates.prefix(maximumAttempts))
+        let secureCandidates = candidates.filter { endpoint in
+            guard let components = URLComponents(string: "wss://\(endpoint)/cmsocket/") else {
+                return false
+            }
+            return components.port == nil || components.port == 443
+        }
+        let alternateCandidates = candidates.filter { endpoint in
+            guard let components = URLComponents(string: "wss://\(endpoint)/cmsocket/"),
+                  let port = components.port else {
+                return false
+            }
+            return port != 443
+        }
+        var boundedCandidates = Array(secureCandidates.prefix(2))
+        let alternateSlots = maximumAttempts - boundedCandidates.count
+        if alternateSlots > 0 {
+            boundedCandidates.append(contentsOf: alternateCandidates.prefix(alternateSlots))
+        }
+        if boundedCandidates.count < maximumAttempts {
+            let alreadySelected = Set(boundedCandidates.map { $0.lowercased() })
+            let remainingSecure = secureCandidates.filter { !alreadySelected.contains($0.lowercased()) }
+            boundedCandidates.append(contentsOf: remainingSecure.prefix(maximumAttempts - boundedCandidates.count))
+        }
         guard !boundedCandidates.isEmpty else {
             throw SteamCMProtocolError.noCMServers
         }
@@ -1195,7 +1217,7 @@ struct SteamCMAnonymousClient: Sendable {
     }
 
     private func loadCMServers(
-        timeoutInterval: TimeInterval = serviceRequestTimeout
+        timeoutInterval: TimeInterval = 15
     ) async throws -> [String] {
         diagnosticLog("CM directory: requesting WebSocket endpoint list.")
         guard let endpoint = URL(string: "https://api.steampowered.com/ISteamDirectory/GetCMListForConnect/v1/") else {
@@ -1302,7 +1324,7 @@ struct SteamCMAnonymousClient: Sendable {
         responseMessageID: Int = SteamCMMessageBuilder.messageServiceMethodResponse,
         targetJobName: String? = nil,
         nonAuthenticated: Bool = false,
-        requestTimeoutInterval: TimeInterval = serviceRequestTimeout
+        requestTimeoutInterval: TimeInterval = 15
     ) async throws -> Data {
         try Task.checkCancellation()
         guard let webSocketURL = URL(string: "wss://\(endpoint)/cmsocket/") else {
@@ -1455,7 +1477,7 @@ struct SteamCMAnonymousClient: Sendable {
 
     private func receiveAnonymousLogon(
         _ socket: URLSessionWebSocketTask,
-        timeoutInterval: TimeInterval = serviceRequestTimeout
+        timeoutInterval: TimeInterval = 15
     ) async throws -> SteamCMSessionContext {
         for _ in 0..<24 {
             let packets: [SteamCMPacket]
@@ -1516,7 +1538,7 @@ struct SteamCMAnonymousClient: Sendable {
         jobID: UInt64,
         expectedResponseMessageID: Int,
         sessionContext: SteamCMSessionContext,
-        timeoutInterval: TimeInterval = serviceRequestTimeout
+        timeoutInterval: TimeInterval = 15
     ) async throws -> Data {
         for _ in 0..<32 {
             let packets: [SteamCMPacket]
@@ -1567,7 +1589,7 @@ struct SteamCMAnonymousClient: Sendable {
 
     private func receivePackets(
         _ socket: URLSessionWebSocketTask,
-        timeoutInterval: TimeInterval = serviceRequestTimeout
+        timeoutInterval: TimeInterval = 15
     ) async throws -> [SteamCMPacket] {
         let packet = try await receivePacket(socket, timeoutInterval: timeoutInterval)
         guard packet.messageID == SteamCMMessageBuilder.messageMulti else {
@@ -1583,7 +1605,7 @@ struct SteamCMAnonymousClient: Sendable {
 
     private func receivePacket(
         _ socket: URLSessionWebSocketTask,
-        timeoutInterval: TimeInterval = serviceRequestTimeout
+        timeoutInterval: TimeInterval = 15
     ) async throws -> SteamCMPacket {
         let message = try await receiveMessageWithTimeout(socket, timeoutInterval: timeoutInterval)
         switch message {
@@ -1600,7 +1622,7 @@ struct SteamCMAnonymousClient: Sendable {
 
     private func receiveMessageWithTimeout(
         _ socket: URLSessionWebSocketTask,
-        timeoutInterval: TimeInterval = serviceRequestTimeout
+        timeoutInterval: TimeInterval = 15
     ) async throws -> URLSessionWebSocketTask.Message {
         let timeoutFlag = SteamCMTimeoutFlag()
         let boundedTimeout = min(max(timeoutInterval, 1), serviceRequestTimeout)

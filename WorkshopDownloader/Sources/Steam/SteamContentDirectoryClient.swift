@@ -359,10 +359,17 @@ struct SteamContentDirectoryClient {
         depotID: UInt32,
         manifestID: UInt64,
         requestCode: UInt64? = nil,
-        cdnAuthTokenProvider: ((String) async throws -> String)? = nil
+        cdnAuthTokenProvider: ((String) async throws -> String)? = nil,
+        serverList: [SteamCDNServer]? = nil
     ) async throws -> Data {
         SteamDiagnosticLog.shared.append("Manifest: starting retrieval appID=\(appID), depotID=\(depotID), manifestID=\(manifestID).")
-        let servers = try await loadServers(for: appID)
+        let servers: [SteamCDNServer]
+        if let serverList {
+            servers = serverList
+            SteamDiagnosticLog.shared.append("Manifest: reusing download-scoped CDN directory, servers=\(servers.count).")
+        } else {
+            servers = try await loadServers(for: appID)
+        }
         SteamDiagnosticLog.shared.append("Manifest: probing \(servers.count) CDN servers.")
         var sawAuthorizationFailure = false
         var lastHTTPStatus: Int?
@@ -408,7 +415,8 @@ struct SteamContentDirectoryClient {
                     sawAuthorizationFailure = true
                     // A CDN token is only requested after Steam has granted a
                     // positive manifest request code. Never synthesize credentials.
-                    guard !authTokenRequested,
+                    guard url.scheme?.lowercased() == "https",
+                          !authTokenRequested,
                           let requestCode, requestCode > 0,
                           let cdnAuthTokenProvider else {
                         continue
@@ -499,7 +507,8 @@ struct SteamContentDirectoryClient {
         depotID: UInt32,
         chunkIDHex: String,
         cdnAuthTokenProvider: ((String) async throws -> String)? = nil,
-        maximumChunkBytes: Int = 64 * 1024 * 1024
+        maximumChunkBytes: Int = 64 * 1024 * 1024,
+        serverList: [SteamCDNServer]? = nil
     ) async throws -> Data {
         guard maximumChunkBytes > 0,
               chunkIDHex.count == 40,
@@ -509,7 +518,12 @@ struct SteamContentDirectoryClient {
 
         try Task.checkCancellation()
         SteamDiagnosticLog.shared.append("Chunk: starting retrieval appID=\(appID), depotID=\(depotID), chunk=\(chunkIDHex).")
-        let servers = try await loadServers(for: appID)
+        let servers: [SteamCDNServer]
+        if let serverList {
+            servers = serverList
+        } else {
+            servers = try await loadServers(for: appID)
+        }
         var sawAuthorizationFailure = false
         var lastHTTPStatus: Int?
         var lastTransportError: Error?
@@ -547,7 +561,9 @@ struct SteamContentDirectoryClient {
                     }
 
                     sawAuthorizationFailure = true
-                    guard !authTokenRequested, let cdnAuthTokenProvider else {
+                    guard url.scheme?.lowercased() == "https",
+                          !authTokenRequested,
+                          let cdnAuthTokenProvider else {
                         continue
                     }
                     authTokenRequested = true
@@ -672,6 +688,9 @@ struct SteamContentDirectoryClient {
         }
 
         return server.directRequestEndpoints.compactMap { endpoint in
+            guard query == nil || endpoint.scheme == "https" else {
+                return nil
+            }
             var components = URLComponents()
             components.scheme = endpoint.scheme
             components.host = server.vHost
@@ -713,7 +732,11 @@ struct SteamContentDirectoryClient {
             query = nil
         }
 
+        let hasAuthorizationMaterial = (requestCode ?? 0) > 0 || query != nil
         return server.directRequestEndpoints.compactMap { endpoint in
+            guard !hasAuthorizationMaterial || endpoint.scheme == "https" else {
+                return nil
+            }
             var components = URLComponents()
             components.scheme = endpoint.scheme
             components.host = server.vHost
@@ -806,12 +829,15 @@ extension SteamContentDirectoryClient {
         }
 
         try Task.checkCancellation()
+        let cdnServers = try await loadServers(for: appID)
+        SteamDiagnosticLog.shared.append("SteamPipe: cached CDN directory for this download, servers=\(cdnServers.count); the same list will be reused for all chunks.")
         await progress?(.init(phase: .downloadingManifest, completedUnits: 0, totalUnits: 0))
         let manifestPayload = try await downloadManifestPayload(
             appID: appID,
             depotID: depotID,
             manifestID: manifestID,
             requestCode: requestCode,
+            serverList: cdnServers,
             cdnAuthTokenProvider: { host in
                 try Task.checkCancellation()
                 let token = try await cmClient.requestCDNAuthToken(
@@ -852,7 +878,8 @@ extension SteamContentDirectoryClient {
                     )
                     return token.query
                 },
-                maximumChunkBytes: maximumChunkBytes
+                maximumChunkBytes: maximumChunkBytes,
+                serverList: cdnServers
             )
         }
 

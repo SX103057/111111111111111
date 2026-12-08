@@ -5437,9 +5437,8 @@ enum ManifestParserSmokeTests {
             manifestID: 789,
             requestCode: 999
         )
-        precondition(urls.count == 2)
+        precondition(urls.count == 1, "Manifest request codes must never be sent over HTTP")
         precondition(urls[0].absoluteString == "https://cache.example.invalid/depot/456/manifest/789/5/999")
-        precondition(urls[1].absoluteString == "http://cache.example.invalid/depot/456/manifest/789/5/999")
 
         let publicFallbackURLs = SteamContentDirectoryClient.manifestCandidateURLs(
             server: server,
@@ -5450,6 +5449,34 @@ enum ManifestParserSmokeTests {
         precondition(publicFallbackURLs.count == 2)
         precondition(publicFallbackURLs[0].absoluteString == "https://cache.example.invalid/depot/456/manifest/789/5")
         precondition(publicFallbackURLs[1].absoluteString == "http://cache.example.invalid/depot/456/manifest/789/5")
+
+        let authenticatedManifestURLs = SteamContentDirectoryClient.manifestCandidateURLs(
+            server: server,
+            depotID: 456,
+            manifestID: 789,
+            requestCode: 999,
+            authQuery: "token=temporary"
+        )
+        precondition(authenticatedManifestURLs.count == 1)
+        precondition(authenticatedManifestURLs[0].scheme == "https")
+        precondition(authenticatedManifestURLs[0].query == "token=temporary")
+
+        let chunkID = String(repeating: "a", count: 40)
+        let publicChunkURLs = SteamContentDirectoryClient.chunkCandidateURLs(
+            server: server,
+            depotID: 456,
+            chunkIDHex: chunkID
+        )
+        precondition(publicChunkURLs.map(\.scheme) == ["https", "http"])
+        let authenticatedChunkURLs = SteamContentDirectoryClient.chunkCandidateURLs(
+            server: server,
+            depotID: 456,
+            chunkIDHex: chunkID,
+            authQuery: "token=temporary"
+        )
+        precondition(authenticatedChunkURLs.count == 1)
+        precondition(authenticatedChunkURLs[0].scheme == "https")
+        precondition(authenticatedChunkURLs[0].query == "token=temporary")
 
         let appLimitedServer = SteamCDNServer(
             type: "CDN",

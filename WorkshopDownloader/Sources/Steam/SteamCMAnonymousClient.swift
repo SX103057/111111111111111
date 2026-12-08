@@ -377,6 +377,51 @@ struct SteamCMAnonymousClient: Sendable {
         return previews
     }
 
+    /// Searches public Workshop items through the Steam Client Unified service.
+    /// It uses the same HK-first WSS metadata route as direct dependency lookups.
+    func requestWorkshopBrowse(
+        appID: UInt32,
+        query: String,
+        page: Int,
+        sort: SteamWorkshopBrowseSort
+    ) async throws -> SteamWorkshopBrowsePage {
+        let normalizedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveSort = normalizedQuery.isEmpty && sort == .searchRelevance
+            ? SteamWorkshopBrowseSort.trending7Days
+            : sort
+        guard appID > 0, (1...1_000).contains(page) else {
+            throw SteamCMProtocolError.malformedProtobuf
+        }
+
+        let requestBody = SteamCMMessageBuilder.publishedFileQueryFilesRequestBody(
+            appID: appID,
+            creatorAppID: appID,
+            query: normalizedQuery,
+            page: UInt32(page),
+            queryType: effectiveSort.unifiedQueryType,
+            days: effectiveSort.unifiedTrendDays
+        )
+        diagnosticLog(
+            "Steam CM Workshop browse: QueryFiles request appID=\(appID), page=\(page), sort=\(effectiveSort.rawValue), queryLength=\(normalizedQuery.utf8.count)."
+        )
+        let response = try await performServiceMethod(
+            methodName: "PublishedFile.QueryFiles#1",
+            requestBody: requestBody,
+            preferResponsiveEndpoints: true
+        )
+        let result = try SteamCMWorkshopQueryParser.parse(
+            response,
+            appID: String(appID),
+            page: page,
+            pageSize: 30
+        )
+        let firstIDs = result.items.prefix(10).map(\.publishedFileID).joined(separator: ",")
+        diagnosticLog(
+            "Steam CM Workshop browse: QueryFiles succeeded, page=\(page), items=\(result.items.count), hasNextPage=\(result.hasNextPage), firstIDs=\(firstIDs)."
+        )
+        return result
+    }
+
     private func requestPublishedFileDetails(
         publishedFileIDs: [UInt64],
         includeChildren: Bool,

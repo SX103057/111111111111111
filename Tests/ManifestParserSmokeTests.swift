@@ -186,13 +186,14 @@ enum ManifestParserSmokeTests {
         try await runAsyncSmokeTest("testSupplyStationDirectHandlerCleansUpFailedHTTPTransfer") { try await testSupplyStationDirectHandlerCleansUpFailedHTTPTransfer() }
 
         try runSmokeTest("testSteamCMPublishedFileDetailsParser") { try testSteamCMPublishedFileDetailsParser() }
+        try runSmokeTest("testSteamCMWorkshopQueryRequestAndResponse") { try testSteamCMWorkshopQueryRequestAndResponse() }
         try runSmokeTest("testSteamCMRejectsMalformedInput") { try testSteamCMRejectsMalformedInput() }
         try runSmokeTest("testSteamCMMultiExpansion") { try testSteamCMMultiExpansion() }
         try runSmokeTest("testManifestZIPStoredAndDeflated") { try testManifestZIPStoredAndDeflated() }
         try runSmokeTest("testManifestZIPRejectsCorruptCRC") { try testManifestZIPRejectsCorruptCRC() }
         try runSmokeTest("testManifestZIPRejectsMultipleEntries") { try testManifestZIPRejectsMultipleEntries() }
 
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Steam browse relevance/sort, recursive Workshop prerequisites with total-deadline bounds, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, in-flight cancellation, diagnostic redaction and ZIP: 79 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Steam browse relevance/sort, recursive Workshop prerequisites with total-deadline bounds, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, in-flight cancellation, diagnostic redaction and ZIP: 80 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -205,6 +206,9 @@ enum ManifestParserSmokeTests {
         }
         if CommandLine.arguments.contains("--live-sts2-workshop-browse-probe") {
             try await runLiveSTS2WorkshopBrowseProbe()
+        }
+        if CommandLine.arguments.contains("--live-sts2-cm-workshop-query-probe") {
+            try await runLiveSTS2CMWorkshopQueryProbe()
         }
         if CommandLine.arguments.contains("--live-sts2-cm-prerequisite-probe") {
             try await runLiveSTS2CMPrerequisiteProbe()
@@ -3820,6 +3824,32 @@ enum ManifestParserSmokeTests {
         precondition(limited[0].vHost == "cache-b.example.test")
     }
 
+
+    private static func runLiveSTS2CMWorkshopQueryProbe() async throws {
+        let client = SteamCMAnonymousClient()
+        let popular = try await client.requestWorkshopBrowse(
+            appID: 2868840,
+            query: "",
+            page: 1,
+            sort: .mostSubscribed
+        )
+        let popularIDs = popular.items.prefix(10).map(\.publishedFileID).joined(separator: ",")
+        FileHandle.standardError.write(
+            Data("LIVE STS2 Steam CM QueryFiles: sort=mostSubscribed, items=\(popular.items.count), totalPageMore=\(popular.hasNextPage), firstIDs=\(popularIDs).\n".utf8)
+        )
+
+        let search = try await client.requestWorkshopBrowse(
+            appID: 2868840,
+            query: "Minty Spire 2",
+            page: 1,
+            sort: .searchRelevance
+        )
+        let searchIDs = search.items.prefix(10).map(\.publishedFileID).joined(separator: ",")
+        FileHandle.standardError.write(
+            Data("LIVE STS2 Steam CM QueryFiles: sort=searchRelevance, items=\(search.items.count), hasNextPage=\(search.hasNextPage), firstIDs=\(searchIDs).\n".utf8)
+        )
+    }
+
     private static func runLiveSTS2CMPrerequisiteProbe() async throws {
         let client = SteamCMAnonymousClient()
         let mintyID = "3737336234"
@@ -4681,6 +4711,78 @@ enum ManifestParserSmokeTests {
             URLComponents(url: urls[0], resolvingAgainstBaseURL: false)?.percentEncodedQuery
                 == "token=sample%2Fvalue&expires=123"
         )
+    }
+
+
+    private static func testSteamCMWorkshopQueryRequestAndResponse() throws {
+        let request = SteamCMMessageBuilder.publishedFileQueryFilesRequestBody(
+            appID: 2868840,
+            creatorAppID: 2868840,
+            query: "Minty Spire 2",
+            page: 2,
+            queryType: SteamWorkshopBrowseSort.searchRelevance.unifiedQueryType,
+            days: nil,
+            pageSize: 30
+        )
+        let requestFields = try SteamProtobufMessage.decode(request)
+        precondition(SteamProtobufMessage.firstVarint(1, in: requestFields) == 12)
+        precondition(SteamProtobufMessage.firstVarint(2, in: requestFields) == 2)
+        precondition(SteamProtobufMessage.firstVarint(3, in: requestFields) == 30)
+        precondition(SteamProtobufMessage.firstVarint(4, in: requestFields) == 2868840)
+        precondition(SteamProtobufMessage.firstVarint(5, in: requestFields) == 2868840)
+        precondition(SteamProtobufMessage.firstString(11, in: requestFields) == "Minty Spire 2")
+        precondition(SteamProtobufMessage.firstVarint(12, in: requestFields) == 18)
+        precondition(SteamProtobufMessage.firstVarint(33, in: requestFields) == 6)
+        precondition(SteamProtobufMessage.firstVarint(18, in: requestFields) == 1)
+        precondition(SteamProtobufMessage.firstVarint(20, in: requestFields) == 1)
+        precondition(SteamProtobufMessage.firstVarint(22, in: requestFields) == 1)
+        precondition(SteamProtobufMessage.firstVarint(37, in: requestFields) == 1)
+        precondition(SteamProtobufMessage.firstVarint(38, in: requestFields) == 1)
+
+        precondition(SteamWorkshopBrowseSort.searchRelevance.unifiedQueryType == 12)
+        precondition(SteamWorkshopBrowseSort.topRated.unifiedQueryType == 0)
+        precondition(SteamWorkshopBrowseSort.trending30Days.unifiedQueryType == 3)
+        precondition(SteamWorkshopBrowseSort.mostSubscribed.unifiedQueryType == 9)
+        precondition(SteamWorkshopBrowseSort.mostRecent.unifiedQueryType == 1)
+        precondition(SteamWorkshopBrowseSort.recentlyUpdated.unifiedQueryType == 21)
+        precondition(SteamWorkshopBrowseSort.trending30Days.unifiedTrendDays == 30)
+
+        let previewURL = "https://images.steamusercontent.com/ugc/preview.jpg"
+        let detail = SteamProtobufMessage.fieldVarint(1, 1)
+            + SteamProtobufMessage.fieldVarint(2, 3847749746)
+            + SteamProtobufMessage.fieldFixed64(3, 76561198000000000)
+            + SteamProtobufMessage.fieldString(16, "Example STS2 Mod")
+            + SteamProtobufMessage.fieldString(18, "Short description")
+            + SteamProtobufMessage.fieldVarint(39, 1234)
+            + SteamProtobufMessage.fieldVarint(40, 56)
+            + SteamProtobufMessage.fieldVarint(42, 7890)
+            + SteamProtobufMessage.fieldString(45, previewURL)
+            + SteamProtobufMessage.fieldBytes(
+                52,
+                SteamProtobufMessage.fieldString(1, "utility")
+                    + SteamProtobufMessage.fieldString(3, "工具")
+            )
+        let response = SteamProtobufMessage.fieldVarint(1, 31)
+            + SteamProtobufMessage.fieldBytes(2, detail)
+            + SteamProtobufMessage.fieldString(3, "next-cursor")
+        let page = try SteamCMWorkshopQueryParser.parse(
+            response,
+            appID: "2868840",
+            page: 1,
+            pageSize: 30
+        )
+        precondition(page.page == 1)
+        precondition(page.items.count == 1)
+        precondition(page.hasNextPage)
+        precondition(page.items[0].publishedFileID == "3847749746")
+        precondition(page.items[0].title == "Example STS2 Mod")
+        precondition(page.items[0].description == "Short description")
+        precondition(page.items[0].authorName.isEmpty)
+        precondition(page.items[0].previewURL?.absoluteString == previewURL)
+        precondition(page.items[0].tags == ["工具"])
+        precondition(page.items[0].metrics?.lifetimeSubscriptions == 1234)
+        precondition(page.items[0].metrics?.lifetimeFavorited == 56)
+        precondition(page.items[0].metrics?.views == 7890)
     }
 
     private static func testSteamCMServiceConnectionCandidates() throws {

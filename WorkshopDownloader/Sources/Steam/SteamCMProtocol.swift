@@ -196,6 +196,122 @@ enum SteamCMPublishedFileDetailsParser {
     }
 }
 
+
+enum SteamCMWorkshopQueryParser {
+    static func parse(
+        _ data: Data,
+        appID: String,
+        page: Int,
+        pageSize: Int = 30
+    ) throws -> SteamWorkshopBrowsePage {
+        let responseFields = try SteamProtobufMessage.decode(data)
+        let total = Int(SteamProtobufMessage.firstVarint(1, in: responseFields) ?? 0)
+        let nextCursor = SteamProtobufMessage.firstString(3, in: responseFields) ?? ""
+        var items: [SteamWorkshopBrowseItem] = []
+
+        for field in responseFields where field.number == 2 {
+            guard case .bytes(let detailData) = field.value else {
+                throw SteamCMProtocolError.malformedProtobuf
+            }
+            let detailFields = try SteamProtobufMessage.decode(detailData)
+            guard let publishedFileID = SteamProtobufMessage.firstVarint(2, in: detailFields),
+                  publishedFileID > 0 else {
+                throw SteamCMProtocolError.malformedProtobuf
+            }
+            let result = SteamProtobufMessage.firstVarint(1, in: detailFields) ?? 1
+            guard result == 1 else { continue }
+
+            var previewURLs: [URL] = []
+            for fieldNumber in [45, 11] {
+                if let value = SteamProtobufMessage.firstString(fieldNumber, in: detailFields),
+                   let url = validatedPreviewURL(value) {
+                    previewURLs.append(url)
+                }
+            }
+            for previewField in detailFields where previewField.number == 51 {
+                guard case .bytes(let previewData) = previewField.value else {
+                    throw SteamCMProtocolError.malformedProtobuf
+                }
+                let previewFields = try SteamProtobufMessage.decode(previewData)
+                if let value = SteamProtobufMessage.firstString(3, in: previewFields),
+                   let url = validatedPreviewURL(value) {
+                    previewURLs.append(url)
+                }
+            }
+            var seenPreviews = Set<URL>()
+            let previewURL = previewURLs.first { seenPreviews.insert($0).inserted }
+
+            var tags: [String] = []
+            for tagField in detailFields where tagField.number == 52 {
+                guard case .bytes(let tagData) = tagField.value else {
+                    throw SteamCMProtocolError.malformedProtobuf
+                }
+                let tagFields = try SteamProtobufMessage.decode(tagData)
+                let value = SteamProtobufMessage.firstString(3, in: tagFields)
+                    ?? SteamProtobufMessage.firstString(1, in: tagFields)
+                if let value {
+                    let normalized = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !normalized.isEmpty && !tags.contains(normalized) {
+                        tags.append(normalized)
+                    }
+                }
+            }
+
+            let lifetimeSubscriptions = SteamProtobufMessage.firstVarint(39, in: detailFields)
+                ?? SteamProtobufMessage.firstVarint(36, in: detailFields)
+            let lifetimeFavorited = SteamProtobufMessage.firstVarint(40, in: detailFields)
+                ?? SteamProtobufMessage.firstVarint(37, in: detailFields)
+            let views = SteamProtobufMessage.firstVarint(42, in: detailFields)
+            let metrics: SteamWorkshopBrowseMetrics?
+            if lifetimeSubscriptions != nil || lifetimeFavorited != nil || views != nil {
+                metrics = SteamWorkshopBrowseMetrics(
+                    lifetimeSubscriptions: lifetimeSubscriptions.map { Int64(clamping: $0) },
+                    lifetimeFavorited: lifetimeFavorited.map { Int64(clamping: $0) },
+                    views: views.map { Int64(clamping: $0) }
+                )
+            } else {
+                metrics = nil
+            }
+
+            let title = SteamProtobufMessage.firstString(16, in: detailFields)?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let shortDescription = SteamProtobufMessage.firstString(18, in: detailFields)
+            let fullDescription = SteamProtobufMessage.firstString(17, in: detailFields)
+            let description = (shortDescription?.isEmpty == false ? shortDescription : fullDescription) ?? ""
+
+            // QueryFiles returns the creator's SteamID, not a guaranteed display name.
+            // Keep the author label empty rather than inventing or guessing a nickname.
+            items.append(
+                SteamWorkshopBrowseItem(
+                    appID: appID,
+                    publishedFileID: String(publishedFileID),
+                    title: (title?.isEmpty == false ? title : nil) ?? "Workshop \(publishedFileID)",
+                    authorName: "",
+                    previewURL: previewURL,
+                    description: description,
+                    tags: tags,
+                    metrics: metrics
+                )
+            )
+        }
+
+        let boundedPageSize = max(1, pageSize)
+        let hasNextPage = !nextCursor.isEmpty || total > page * boundedPageSize
+        return SteamWorkshopBrowsePage(items: items, page: page, hasNextPage: hasNextPage)
+    }
+
+    private static func validatedPreviewURL(_ value: String) -> URL? {
+        guard let components = URLComponents(string: value),
+              components.scheme?.lowercased() == "https",
+              let host = components.host, !host.isEmpty,
+              components.user == nil, components.password == nil,
+              let url = components.url else {
+            return nil
+        }
+        return url
+    }
+}
+
 struct SteamCMPublishedFileAuthorSnapshot: Equatable, Sendable {
     let timestampEpochSeconds: UInt64
     let gameBranchMinimum: String
@@ -1248,6 +1364,37 @@ enum SteamCMMessageBuilder {
         body.append(SteamProtobufMessage.fieldVarint(5, 0)) // includekvtags
         body.append(SteamProtobufMessage.fieldVarint(6, 0)) // includevotes
         body.append(SteamProtobufMessage.fieldVarint(8, 1)) // short_description
+        return body
+    }
+
+    /// Builds a public Steam Workshop QueryFiles request for the game's ready-to-use items.
+    /// Field numbers follow steammessages_publishedfile.steamclient.proto.
+    static func publishedFileQueryFilesRequestBody(
+        appID: UInt32,
+        creatorAppID: UInt32,
+        query: String,
+        page: UInt32,
+        queryType: UInt32,
+        days: UInt32?,
+        pageSize: UInt32 = 30
+    ) -> Data {
+        var body = Data()
+        body.append(SteamProtobufMessage.fieldVarint(1, UInt64(queryType)))
+        body.append(SteamProtobufMessage.fieldVarint(2, UInt64(page)))
+        body.append(SteamProtobufMessage.fieldVarint(3, UInt64(min(max(pageSize, 1), 30))))
+        body.append(SteamProtobufMessage.fieldVarint(4, UInt64(creatorAppID)))
+        body.append(SteamProtobufMessage.fieldVarint(5, UInt64(appID)))
+        body.append(SteamProtobufMessage.fieldString(11, query))
+        body.append(SteamProtobufMessage.fieldVarint(12, 18)) // Items_ReadyToUse
+        if let days {
+            body.append(SteamProtobufMessage.fieldVarint(14, UInt64(days)))
+        }
+        body.append(SteamProtobufMessage.fieldVarint(18, 1)) // return_tags
+        body.append(SteamProtobufMessage.fieldVarint(20, 1)) // return_previews
+        body.append(SteamProtobufMessage.fieldVarint(22, 1)) // return_short_description
+        body.append(SteamProtobufMessage.fieldInt32(33, 6)) // schinese
+        body.append(SteamProtobufMessage.fieldVarint(37, 1)) // return_details
+        body.append(SteamProtobufMessage.fieldVarint(38, 1)) // strip_description_bbcode
         return body
     }
 

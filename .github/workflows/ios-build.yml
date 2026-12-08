@@ -145,6 +145,12 @@ jobs:
           set -o pipefail
           "$RUNNER_TEMP/manifest-parser-tests" --live-sts2-workshop-browse-probe
 
+      - name: Probe STS2 Workshop search directly through anonymous Steam CM (non-blocking)
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          "$RUNNER_TEMP/manifest-parser-tests" --live-sts2-cm-workshop-query-probe
+
       - name: Probe STS2 Workshop dependencies through anonymous Steam CM (non-blocking)
         continue-on-error: true
         timeout-minutes: 4

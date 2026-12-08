@@ -132,6 +132,31 @@ enum SteamWorkshopBrowseSort: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Steam Unified PublishedFile.QueryFiles query types.
+    /// These mappings mirror the public Steamworks EPublishedFileQueryType enum.
+    var unifiedQueryType: UInt32 {
+        switch self {
+        case .searchRelevance: return 12 // RankedByTextSearch
+        case .topRated: return 0 // RankedByVote
+        case .mostPopularToday, .trending7Days, .trending30Days, .mostPopularYear:
+            return 3 // RankedByTrend
+        case .mostSubscribed: return 9 // RankedByTotalUniqueSubscriptions
+        case .mostRecent: return 1 // RankedByPublicationDate
+        case .recentlyUpdated: return 21 // RankedByLastUpdatedDate
+        }
+    }
+
+    var unifiedTrendDays: UInt32? {
+        switch self {
+        case .mostPopularToday: return 1
+        case .trending7Days, .searchRelevance: return 7
+        case .trending30Days: return 30
+        case .mostPopularYear: return 365
+        case .topRated, .mostSubscribed, .mostRecent, .recentlyUpdated:
+            return nil
+        }
+    }
+
     /// Public Steam Workshop browse sorts. Steamworks playtime query types are
     /// client-side API values and are not public web browse sorts.
     var browseSort: String {
@@ -186,6 +211,29 @@ struct SteamWorkshopClient: Sendable {
         let effectiveSort = normalizedQuery.isEmpty && sort == .searchRelevance
             ? SteamWorkshopBrowseSort.trending7Days
             : sort
+
+        // Prefer Steam's Unified PublishedFile.QueryFiles service over parsing
+        // Steam Community HTML. This uses the app's direct CM WSS route and the
+        // same HK-first endpoint affinity as prerequisite/detail lookups.
+        do {
+            let cmPage = try await SteamCMAnonymousClient().requestWorkshopBrowse(
+                appID: UInt32(normalizedAppID)!,
+                query: normalizedQuery,
+                page: page,
+                sort: effectiveSort
+            )
+            SteamDiagnosticLog.shared.append(
+                "Workshop browse: direct Steam CM QueryFiles succeeded, items=\(cmPage.items.count), page=\(cmPage.page), hasNextPage=\(cmPage.hasNextPage), sort=\(effectiveSort.rawValue)."
+            )
+            return cmPage
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            SteamDiagnosticLog.shared.append(
+                "Workshop browse: direct Steam CM QueryFiles unavailable; falling back to Steam Community HTML: \(SteamDiagnosticLog.describe(error))."
+            )
+        }
+
         var components = URLComponents(string: "https://steamcommunity.com/workshop/browse/")!
         components.queryItems = [
             URLQueryItem(name: "appid", value: normalizedAppID),

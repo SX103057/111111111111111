@@ -49,3 +49,43 @@ Current application-code commit: `611526c643e622a30879f80ef71d1f6ff37ae7f4`.
 - Manual real Supply Station UGC transfer remained skipped. No real SteamPipe file transfer was validated by this run.
 - New unsigned IPA artifact: ID `16185608096`, size 1,517,614 bytes, artifact ZIP SHA-256 `150b1c9e068a75ead41942a7d5a02e59c02150ba4b8078cf047276f2ceed8670`, expires 2026-12-15T16:07:31Z. Download URL: https://github.com/SX103057/q7m4v9c2-n8x5p1r6/actions/runs/48101110589/artifacts/16185608096. It is unsigned and must be signed before iPad installation.
 - Physical iPad acceptance remains outstanding: verify Hong Kong is actually selected first on the user's Steam CM directory, confirm automatic fallback, test Chinese Pinyin composition, and verify real authenticated SteamPipe download. CI-runner endpoint ordering is not a substitute for the user's network/device result.
+
+
+## Adaptive Steam CM endpoint selection — 2026-12-08
+
+The user reviewed physical-device logs from 16:46–16:48 UTC and correctly questioned whether a fixed Hong Kong first-choice is robust.
+
+### Evidence in the user's logs
+
+- Steam directory returned 22–26 WebSocket endpoints across two regions. The code explicitly logged `initialPreference=Hong Kong`.
+- `cmp2-hkg1.steamserver.net:443` completed WebSocket handshake, anonymous logon and `PublishedFile.QueryFiles#1`; the search returned 30 items and a next cursor in about one second. A later reuse of the same node also succeeded.
+- `PublishedFile.GetDetails#1` through CM completed successfully for `3851660845`; the prerequisite check verified `RequiredItems count=0` in about 1.36 seconds.
+- Separate `steamcommunity.com` item-page requests timed out for `3851660845` and `3847749746`. The Steam Details API itself returned HTTP 200 for both. These are separate network paths; the logs do not establish that Hong Kong is the fastest CM region, only that this HKG endpoint was working at that time.
+- Device transport metrics recorded `proxyConnection=false`.
+
+### Code change: replace regional preference with measured service latency
+
+- Removed the fixed Hong Kong priority from CM directory ordering. Candidate endpoints now retain Steam's interleaved data-centre order.
+- On a cold or stale selection, the app races up to three secure-port CM candidates using the actual read-only Steam service request. The winner is the first candidate to complete TLS, WebSocket, anonymous logon, and a valid Steam service response.
+- This deliberately measures end-to-end usable service latency rather than ICMP ping or TCP connect time alone.
+- Cache the measured winner for up to 180 seconds to avoid opening three sockets for each subsequent metadata request. After expiry, a new request compares current candidates again. A failed cached endpoint is cleared and the candidates are re-compared.
+- The code does not send account credentials or Steam-issued secrets during this public anonymous metadata race. It is not a proxy, relay, or external token broker.
+- Added smoke coverage for preserving the interleaved directory order and using alternate ports only when there are too few secure candidates.
+- App source change: `f203b96c42c070c232a7dfda36da2e05a2f0ea93` (plus following detail-path changes below).
+
+### Code change: do not block item detail display on Steam Community HTML
+
+- `SteamWorkshopClient.fetchDetails` previously called `fetchWorkshopPageMetadata` synchronously after `GetPublishedFileDetails`, which caused an otherwise successful detail lookup to wait for an unreachable Community HTML page.
+- The user's logs show exactly this pattern: Steam Details API HTTP 200, followed by `steamcommunity.com` timeout/retry, and only then `Steam detail lookup succeeded`.
+- The mandatory Community page enrichment was removed from the normal detail-open path. The item summary now uses Steam Details API description and the already-available browse summary.
+- `SteamWorkshopItemDetails.requiredItems` is left unavailable at detail-open time; the detail UI says the prerequisite list will be checked before download.
+- The existing prerequisite flow still queries Steam CM `PublishedFile.GetDetails#1` first. Steam Community HTML remains only a fallback if CM cannot verify the list. Unavailable remains distinct from a verified empty list.
+- This means Community HTML failure should no longer delay opening a normal item detail sheet; prerequisite checking may still use the HTML fallback only when CM fails.
+
+### CI state at handoff
+
+- The first adaptive-selection build (Run #580, ID `48111631594`) failed on a Swift optional type-inference error at `SteamCMAnonymousClient.swift:1273`. This is a code error from the new task-group return annotation, not a Steam service failure.
+- Fixed with explicit optional task-group return type in commit `f203b96c42c070c232a7dfda36da2e05a2f0ea93`.
+- Further details-path changes followed in commits `8e0e0b859b5c030bfedb29dbbac49be9aee96dd2` and `7834ff94052af44b500169169ac6ceb9aa230cf7`.
+- Current Actions Run #581: ID `48112111489`, pending at the last check, for head SHA `7834ff94052af44b500169169ac6ceb9aa230cf7`. Do not call this revision build-verified or distribute its IPA until this run passes.
+- PR #2 remains Draft/Open/Unmerged. Base `main` remains `f01900b5d8be74e34fc3ac2f611a430ef0d77e97`. Do not merge or modify `main` without explicit user approval.

@@ -3955,6 +3955,11 @@ private struct SupplyStationPreviewImage: View {
                 "Supply Station preview view state changed: PublishedFileID=\(publishedFileID), imagePresent=\(isPresent)."
             )
         }
+        .onDisappear {
+            SteamDiagnosticLog.shared.append(
+                "Supply Station preview view disappeared: PublishedFileID=\(publishedFileID), imagePresent=\(image != nil), isLoading=\(isLoading), candidateCount=\(urls.count)."
+            )
+        }
     }
 
     @MainActor
@@ -4003,9 +4008,10 @@ private struct SupplyStationPreviewImage: View {
                 }
 
                 image = decodedImage
+                let imageStateAssigned = image != nil
                 isLoading = false
                 SteamDiagnosticLog.shared.append(
-                    "Supply Station preview loaded: PublishedFileID=\(publishedFileID), host=\(host), candidate=\(index + 1)/\(urls.count), bytes=\(data.count)."
+                    "Supply Station preview loaded: PublishedFileID=\(publishedFileID), host=\(host), candidate=\(index + 1)/\(urls.count), bytes=\(data.count), imageStateAssigned=\(imageStateAssigned), isLoading=\(isLoading)."
                 )
                 return
             } catch is CancellationError {

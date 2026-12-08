@@ -819,9 +819,9 @@ enum SteamWorkshopClientError: LocalizedError {
         case .itemNotPublic:
             return "该条目不是已确认的公开且未封禁内容，已停止下载。"
         case .networkTimeout:
-            return "连接 Steam Community 超时。请求已按当前功能配置的超时与重试策略结束；对于前置检查，这表示无法验证，不能视为没有前置。请检查网络后重试。"
+            return "Steam 服务请求超时。请求已按当前功能配置的超时与重试策略结束；如果正在检查前置项目，这表示暂时无法核实，不能视为没有前置。请检查当前网络后重试。"
         case .networkUnavailable:
-            return "当前网络无法连接 Steam 工坊。请检查网络连接或系统 VPN 后重试；应用不会通过第三方凭证服务中转。"
+            return "当前网络暂时无法连接 Steam 服务。请检查当前网络连接后重试；应用不会通过第三方凭证服务中转。"
         }
     }
 }

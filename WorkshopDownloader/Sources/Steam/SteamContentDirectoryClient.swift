@@ -1,6 +1,6 @@
 import Foundation
 
-struct SteamCDNServer: Decodable, Hashable {
+struct SteamCDNServer: Decodable, Hashable, Sendable {
     let type: String
     let sourceID: Int
     let cellID: Int
@@ -837,7 +837,6 @@ extension SteamContentDirectoryClient {
             depotID: depotID,
             manifestID: manifestID,
             requestCode: requestCode,
-            serverList: cdnServers,
             cdnAuthTokenProvider: { host in
                 try Task.checkCancellation()
                 let token = try await cmClient.requestCDNAuthToken(
@@ -846,7 +845,8 @@ extension SteamContentDirectoryClient {
                     hostName: host
                 )
                 return token.query
-            }
+            },
+            serverList: cdnServers
         )
 
         try Task.checkCancellation()

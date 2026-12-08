@@ -1394,7 +1394,7 @@ enum SteamCMMessageBuilder {
             body.append(SteamProtobufMessage.fieldString(39, cursor))
         }
         body.append(SteamProtobufMessage.fieldString(11, query))
-        body.append(SteamProtobufMessage.fieldVarint(12, 2)) // EUGCMatchingUGCType.Items_ReadyToUse
+        body.append(SteamProtobufMessage.fieldVarint(12, 18)) // EPublishedFileInfoMatchingFileType.Items_ReadyToUse
         if let days {
             body.append(SteamProtobufMessage.fieldVarint(14, UInt64(days)))
         }

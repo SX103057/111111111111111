@@ -159,15 +159,23 @@ enum SteamWorkshopBrowseSort: String, CaseIterable, Identifiable {
         }
     }
 
-    var supportsUnifiedQuery: Bool { true }
+    var supportsUnifiedQuery: Bool {
+        switch self {
+        case .trending30Days, .mostPopularYear:
+            return false
+        default:
+            return true
+        }
+    }
 
+    /// Valve documents QueryFiles trend windows as one or seven days.
+    /// Thirty-day and yearly Steam Community sorts retain the HTML fallback
+    /// until an equivalent Unified query is verified.
     var unifiedTrendDays: UInt32? {
         switch self {
         case .mostPopularToday: return 1
         case .trending7Days, .searchRelevance: return 7
-        case .trending30Days: return 30
-        case .mostPopularYear: return 365
-        case .topRated, .mostSubscribed, .mostRecent, .recentlyUpdated:
+        case .trending30Days, .mostPopularYear, .topRated, .mostSubscribed, .mostRecent, .recentlyUpdated:
             return nil
         }
     }

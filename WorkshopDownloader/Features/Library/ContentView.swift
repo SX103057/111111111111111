@@ -127,6 +127,7 @@ struct ContentView: View {
     @State private var browseCursorsByPage: [Int: String] = [1: "*"]
     @State private var isBrowsing = false
     @State private var browseError: String?
+    @State private var didAutoLoadInitialSteamBrowse = false
 
     @State private var discoverySource: WorkshopDiscoverySource = .steam
     @State private var supplyStationQuery = ""
@@ -332,7 +333,10 @@ struct ContentView: View {
                 Label("设置", systemImage: "gearshape")
             }
         }
-        .onAppear(perform: loadApplicationState)
+        .onAppear {
+            loadApplicationState()
+            autoLoadInitialSteamBrowseIfNeeded()
+        }
         .alert(Text(taskResultAlertTitle), isPresented: $isTaskResultAlertPresented) {
             Button("知道了", role: .cancel) {}
         } message: {
@@ -2040,21 +2044,44 @@ struct ContentView: View {
 
 
     @MainActor
+    private func autoLoadInitialSteamBrowseIfNeeded() {
+        guard !didAutoLoadInitialSteamBrowse else { return }
+        didAutoLoadInitialSteamBrowse = true
+
+        // The app opens on the Discovery tab with Steam selected. Fetch its first
+        // page once per app session so users do not need to press Search manually.
+        guard discoverySource == .steam, browseItems.isEmpty else { return }
+        SteamDiagnosticLog.shared.append(
+            "Workshop browse initial auto-load scheduled: appID=\(appID), page=1, sort=\(browseSort.rawValue)."
+        )
+        Task {
+            await searchWorkshop(page: 1, trigger: "initial-entry-auto")
+        }
+    }
+
+    @MainActor
     private func searchWorkshop(reset: Bool) async {
         await searchWorkshop(page: reset ? 1 : browsePage + 1)
     }
 
     @MainActor
-    private func searchWorkshop(page targetPage: Int) async {
+    private func searchWorkshop(page targetPage: Int, trigger: String = "manual") async {
         // The search field can still submit from the keyboard while a request is active.
         // Ignore overlapping requests so an older response cannot overwrite a newer query.
-        guard !isBrowsing else { return }
+        guard !isBrowsing else {
+            SteamDiagnosticLog.shared.append(
+                "Workshop browse request skipped: trigger=\(trigger), reason=request_in_flight."
+            )
+            return
+        }
 
         let normalizedAppID = appID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard UInt32(normalizedAppID) != nil, targetPage > 0 else {
             browseError = "AppID 或页码无效。"
             return
         }
+        let normalizedQuery = browseQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let requestStartedAt = ProcessInfo.processInfo.systemUptime
         if targetPage == 1 {
             // Do not leave results from a previous query visible if the new search fails.
             browseItems = []
@@ -2064,11 +2091,14 @@ struct ContentView: View {
         }
         isBrowsing = true
         browseError = nil
+        SteamDiagnosticLog.shared.append(
+            "Workshop browse request started: trigger=\(trigger), appID=\(normalizedAppID), page=\(targetPage), requestedSort=\(browseSort.rawValue), queryLength=\(normalizedQuery.count)."
+        )
         defer { isBrowsing = false }
         do {
             let result = try await steamClient.searchWorkshop(
                 appID: normalizedAppID,
-                query: browseQuery.trimmingCharacters(in: .whitespacesAndNewlines),
+                query: normalizedQuery,
                 page: targetPage,
                 sort: browseSort,
                 cursor: browseCursorsByPage[targetPage]
@@ -2082,12 +2112,19 @@ struct ContentView: View {
             } else {
                 browseCursorsByPage.removeValue(forKey: targetPage + 1)
             }
+            let elapsedMs = Int(max(0, ProcessInfo.processInfo.systemUptime - requestStartedAt) * 1_000)
+            SteamDiagnosticLog.shared.append(
+                "Workshop browse request completed: trigger=\(trigger), appID=\(normalizedAppID), page=\(result.page), items=\(result.items.count), hasNextPage=\(result.hasNextPage), elapsedMs=\(elapsedMs)."
+            )
             if result.items.isEmpty {
                 browseError = "这一页没有解析到公开条目。Steam 页面结构或网络响应可能已变化；可改用工坊链接或 ID 查询。"
             }
         } catch {
+            let elapsedMs = Int(max(0, ProcessInfo.processInfo.systemUptime - requestStartedAt) * 1_000)
             browseError = "工坊搜索失败：\(error.localizedDescription)"
-            SteamDiagnosticLog.shared.append("Workshop browse failed: \(SteamDiagnosticLog.describe(error)).")
+            SteamDiagnosticLog.shared.append(
+                "Workshop browse request failed: trigger=\(trigger), appID=\(normalizedAppID), page=\(targetPage), elapsedMs=\(elapsedMs), error=\(SteamDiagnosticLog.describe(error))."
+            )
         }
     }
 

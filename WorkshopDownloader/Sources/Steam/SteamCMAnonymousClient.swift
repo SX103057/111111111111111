@@ -60,7 +60,10 @@ struct SteamCMCDNAuthToken {
 struct SteamCMAnonymousClient: Sendable {
     private let maximumCMServers = 5
     private let serviceRequestTimeout = 15.0
-    private static let lastResortCMServers = ["cmp2-tyo3.steamserver.net:443"]
+    private static let lastResortCMServers = [
+        "cmp2-hkg1.steamserver.net:443",
+        "cmp2-tyo3.steamserver.net:443"
+    ]
     private let diagnosticLog: @Sendable (String) -> Void
     private let accountSession: SteamCMAccountSession?
 
@@ -1375,8 +1378,28 @@ struct SteamCMAnonymousClient: Sendable {
             }
             if !appended { break }
         }
-        diagnosticLog("CM directory: accepted \(ordered.count) WebSocket endpoints across \(regionOrder.count) regions.")
-        return ordered
+        let preferredOrder = Self.prioritizeHongKongEndpoint(in: ordered)
+        let defaultRegion = preferredOrder.first.map { Self.isHongKongCMEndpoint($0) ? "Hong Kong" : "Steam directory order" } ?? "none"
+        diagnosticLog("CM directory: accepted \(preferredOrder.count) WebSocket endpoints across \(regionOrder.count) regions; initialPreference=\(defaultRegion).")
+        return preferredOrder
+    }
+
+    /// Moves one Hong Kong endpoint to the front without disturbing fallback order.
+    /// This keeps the observed working HKG route first while preserving all other
+    /// Steam directory candidates as automatic fallbacks.
+    static func prioritizeHongKongEndpoint(in endpoints: [String]) -> [String] {
+        guard let index = endpoints.firstIndex(where: isHongKongCMEndpoint), index > 0 else {
+            return endpoints
+        }
+        var prioritized = endpoints
+        let hongKongEndpoint = prioritized.remove(at: index)
+        prioritized.insert(hongKongEndpoint, at: 0)
+        return prioritized
+    }
+
+    private static func isHongKongCMEndpoint(_ endpoint: String) -> Bool {
+        let value = endpoint.lowercased()
+        return value.contains("hkg") || value.contains("hongkong") || value.contains("hong-kong")
     }
 
     private func performServiceMethod(

@@ -4732,7 +4732,8 @@ enum ManifestParserSmokeTests {
         precondition(SteamProtobufMessage.firstVarint(4, in: requestFields) == 2868840)
         precondition(SteamProtobufMessage.firstVarint(5, in: requestFields) == 2868840)
         precondition(SteamProtobufMessage.firstString(11, in: requestFields) == "Minty Spire 2")
-        precondition(SteamProtobufMessage.firstVarint(12, in: requestFields) == 18)
+        precondition(SteamProtobufMessage.firstVarint(12, in: requestFields) == 2) // Items_ReadyToUse
+        precondition(SteamProtobufMessage.firstVarint(18, in: requestFields) == 1) // return_tags
         precondition(SteamProtobufMessage.firstString(39, in: requestFields) == "*")
         precondition(SteamProtobufMessage.firstVarint(33, in: requestFields) == 6)
         precondition(SteamProtobufMessage.firstVarint(18, in: requestFields) == 1)
@@ -4749,8 +4750,10 @@ enum ManifestParserSmokeTests {
         precondition(SteamWorkshopBrowseSort.recentlyUpdated.unifiedQueryType == 21)
         precondition(SteamWorkshopBrowseSort.mostPopularToday.unifiedTrendDays == 1)
         precondition(SteamWorkshopBrowseSort.trending7Days.unifiedTrendDays == 7)
-        precondition(!SteamWorkshopBrowseSort.trending30Days.supportsUnifiedQuery)
-        precondition(!SteamWorkshopBrowseSort.mostPopularYear.supportsUnifiedQuery)
+        precondition(SteamWorkshopBrowseSort.trending30Days.unifiedTrendDays == 30)
+        precondition(SteamWorkshopBrowseSort.mostPopularYear.unifiedTrendDays == 365)
+        precondition(SteamWorkshopBrowseSort.recentlyUpdated.unifiedQueryType == 21)
+        precondition(SteamWorkshopBrowseSort.allCases.allSatisfy(\.supportsUnifiedQuery))
 
         let previewURL = "https://images.steamusercontent.com/ugc/preview.jpg"
         let detail = SteamProtobufMessage.fieldVarint(1, 1)

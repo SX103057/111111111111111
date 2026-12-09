@@ -120,3 +120,15 @@ The user reviewed physical-device logs from 16:46–16:48 UTC and correctly ques
 - Added a smoke test for the transport error descriptions. CI for this revision is pending; no new physical-device acceptance is claimed yet.
 - Run #583 was verified successful for app commit 45b5ba5c14b6d14fcf22404615eae7323e12dc1f: 80 smoke tests passed; unsigned IPA artifact 16198137606 (SHA-256 f8d69470ce1e1578329421caaf900e976a7026d8e4748d7d3126d7ca5d6e060f, expires 2026-12-15T18:23:12Z). The supplied 18:25–18:28 device logs show CM and image success, but do not include the auto-load trigger marker, so they do not independently prove first-entry auto-load.
 - PR #2 remains Draft/Open/Unmerged; main remains unchanged.
+
+
+## Supply Station preview fallback deduplication and CM-first routing — 2026-12-09
+
+- Device logs showed that Steam CM preview lookup returned 30/30 items and visible images decoded/rendered successfully, while the nonessential api.steampowered.com preview request repeatedly timed out.
+- Source review found a refresh-level duplication cause: every successful Supply Station catalog refresh replaced catalog items with fresh model values, discarding previously attached display-only steamPreviewURL values; the next refresh then looked up all 30 previews again.
+- Added SupplyStationCatalogItem.preservingSteamPreviewURLs(in:from:) and steamPreviewFallbackIDs(for:). A refresh now retains a previously resolved Steam display fallback by PublishedFileID and requests only missing IDs.
+- Reordered preview fallback: anonymous Steam CM is now primary with a 12-second total bound; Steam Web API is called only for IDs CM did not return. This preserves API as an independent fallback while avoiding its observed timeout on the tested network when CM already succeeds.
+- Added a per-ContentView in-flight key over AppID/page/sort/PublishedFileIDs. Repeated catalog refreshes for the same unresolved batch share the existing lookup instead of opening another CM/API sequence. Diagnostics identify cached skips and duplicate in-flight skips.
+- Extended the existing catalog smoke test to prove that Steam fallback URLs survive refresh and that cached items are excluded from a new fallback lookup. Full CI is required before installation; no new device acceptance is claimed.
+- Run #586 for the earlier CM-cache-first / transport-message changes was cancelled before any job steps ran and produced no artifact. This is not a compile failure; the current CI must validate the complete combined change.
+- PR #2 remains Draft/Open/Unmerged; main remains unchanged.

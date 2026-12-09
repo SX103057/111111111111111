@@ -1909,3 +1909,40 @@ This addendum supersedes earlier statements above that described prerequisite ha
 - Unsigned IPA artifact ID `16066011114`, size 1,328,777 bytes, artifact URL https://github.com/SX103057/111111111111111/actions/runs/47828615588/artifacts/16066011114, expires `2026-12-14T13:37:16Z`. Uploaded artifact ZIP SHA-256: `80e58a95b1ad9b598f82482e2a2f8503b6a4077874643f30b1307321647198d8`. It must be signed before installation.
 - Required physical iPad acceptance: install this revision after signing; verify Supply Station images actually render and identify whether Steam Web API or Steam CM supplied their URLs; recheck prerequisite result/progress and repeat-download messaging for item `3847749746`. No image rendering or UI fix is claimed from CI alone.
 - PR #2 description updated with Run #516 and the acceptance boundary. PR remains Draft/Open/Unmerged; `main` remains unchanged.
+
+
+## 2026-12-09 — Device preview acceptance, Run #591 success, and detail-cache follow-up
+
+### Physical device logs (2026-12-09 16:54–16:56 UTC)
+
+- First-entry Steam browse auto-load is confirmed on device: `initial-entry-auto` scheduled, direct Steam CM QueryFiles returned 30 rows, next page available, elapsed about 1.4 seconds.
+- The UI requested `searchRelevance` while the query was empty. This is intentionally normalized to `trending7Days` in both `SteamWorkshopClient.searchWorkshop` and `SteamCMAnonymousClient.requestWorkshopBrowse`; the UI helper text already explains that empty searches fall back to the 7-day trend. Do not label this as a sort-mapping defect.
+- Adaptive CM selection behaved correctly: the initial measured winner was `cmp2-hkg1.steamserver.net:443` (~887 ms). A subsequent cached attempt did not open its WebSocket in time, so the affinity was cleared and the directory refreshed. A new measured winner `cmp3-hkg1.steamserver.net:443` was selected (~842 ms), then reused successfully on subsequent calls (~739–974 ms). This confirms failover/reselection as well as fast cache reuse; do not hard-code HK as the preferred region.
+- Supply Station display-only Steam preview fallback resolved 30/30 through Steam CM. The first few cells initially appeared with zero candidates while enrichment was still pending; after the CM response, five visible thumbnails fetched from `images.steamusercontent.com`, were assigned to image state, and reached `imagePresent=true`.
+- Repeated page refreshes emitted `all current items already have cached Steam previews`; a concurrent duplicate request was also suppressed. This confirms cache preservation and request deduplication on the physical device.
+- Steam Web API detail calls still intermittently timed out (`-1001` / `-1005`), but a detail preview fallback through Steam CM succeeded. These are transient transport failures, not proof of Steam CM failure.
+- Steam CM RequiredItems returned a verified empty list for item `3851660845`; another selected item `3847749746` returned one prerequisite, `3747602295`, which itself returned a verified empty list.
+
+### GitHub Actions Run #591 — attempt 3 passed
+
+- Run #591: https://github.com/SX103057/q7m4v9c2-n8x5p1r6/actions/runs/48319802585, run ID `48319802585`, attempt 3, application SHA `b59ef014fe9a7c1efb0916fc1037ac7562189905`, completed successfully at 2026-12-09T16:11:37Z.
+- Generic iOS Release build passed; all 81 smoke tests passed; local HTTP direct-download progress/cancellation/status/bounded-response tests passed; package and upload passed.
+- Live STS2 prerequisite probes verified Minty `3737336234` -> BaseLib `3737335127`, BaseLib's declared RequiredItems list empty, and `3847749746` -> RitsuLib `3747602295`.
+- Live Supply Station catalog probe returned 30 items for AppID 2868840; item detail identity matched. Descriptor probe for `3847749746` returned mode UGC, file-size information, manifest and depot present, 8 endpoints, no direct file URL. This is descriptor readiness, not a new file-transfer test.
+- The manual opt-in Supply Station UGC transfer step was skipped on this normal push. Do not claim Run #591 performed a real UGC file transfer.
+- STS2 anonymous Manifest authorization sample: 5 eligible items, 0 granted, 5 access denied; Steam returned EResult 15 for the sampled public Workshop item Manifest request codes. Respect this Steam access boundary; do not attempt bypasses or third-party token relays.
+- Control sample AppID 646570 / item `3677098410` completed anonymous CM Manifest request-code, manifest fetch, manifest parse, and chunk download/decode. This validates the generic public pipeline on that separate app, not STS2 anonymous manifest access.
+- Run #591 unsigned IPA artifact: `16304193407`, size 1,539,688 bytes, SHA-256 `a0a7bd2741c1df3f3e3831e098b1c086ef7526513f60467f1e9896c3fb1f50f3`, expires 2026-12-16T16:11:31Z. Artifact URL: https://github.com/SX103057/q7m4v9c2-n8x5p1r6/actions/runs/48319802585/artifacts/16304193407. Unsigned; it must be signed before installation.
+- The repeated pre-run cancellations were runner-allocation symptoms (runner_id 0, no steps, no artifacts); attempt 3 actually acquired a runner and completed. Do not describe attempts 1–2 as compile/test failures.
+
+### Sort diagnostic follow-up
+
+- Current code maps `recentlyUpdated` to Unified QueryFiles query type 21. Steam's official `EPublishedFileQueryType` documentation identifies 21 as `RankedByLastUpdatedDate`: https://partner.steamgames.com/doc/webapi/IPublishedFileService.
+- Run #591 returned all 9 sort requests successfully, but the diagnostic comparison of result order against `time_updated` was not strictly descending for `recentlyUpdated` (both QueryFiles-derived IDs and Steam Community SSR metadata were sampled). The enum mapping itself is documented correctly; whether the observed order reflects Steam-side indexing/cache semantics or a request/data issue remains unresolved. Do not silently reorder results client-side without verifying the authoritative sort contract and effect on pagination/cursors.
+
+### Detail preview cache follow-up (CI pending)
+
+- Device logs showed opening Supply Station detail for `3851660845` triggered another Steam Web API preview lookup even though the list had already cached a working Steam preview URL; API failure was followed by a successful CM fallback.
+- Commit `a91bba0a864a1781923ff6df9a310ab3130e27f8` changes `ContentView.swift`: merge a list item's cached Steam preview URL into refreshed detail metadata by PublishedFileID; skip further lookup when the cache exists; otherwise use Steam CM first and Steam Web API only as fallback.
+- Actions Run #592: https://github.com/SX103057/q7m4v9c2-n8x5p1r6/actions/runs/48355828251, run ID `48355828251`, application SHA `a91bba0a864a1781923ff6df9a310ab3130e27f8`, queued at last check. Do not mark this change CI-validated until the Release build and all 81 smoke tests pass; no artifact yet.
+- PR #2 remains Draft/Open/unmerged; `main` remains `f01900b5d8be74e34fc3ac2f611a430ef0d77e97`. Do not merge or alter `main` without explicit authorization.

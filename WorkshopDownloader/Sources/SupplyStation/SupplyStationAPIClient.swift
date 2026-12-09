@@ -287,6 +287,40 @@ struct SupplyStationCatalogItem: Equatable, Identifiable {
     let views: Int64?
 }
 
+
+extension SupplyStationCatalogItem {
+    /// Carry display-only Steam preview URLs across catalog refreshes for the same item.
+    /// Supply Station remains the metadata and download source.
+    static func preservingSteamPreviewURLs(
+        in refreshedItems: [SupplyStationCatalogItem],
+        from previousItems: [SupplyStationCatalogItem]
+    ) -> [SupplyStationCatalogItem] {
+        var previousPreviews: [String: URL] = [:]
+        for item in previousItems {
+            if let previewURL = item.steamPreviewURL {
+                previousPreviews[item.publishedFileID] = previewURL
+            }
+        }
+
+        return refreshedItems.map { item in
+            guard item.steamPreviewURL == nil,
+                  let previousURL = previousPreviews[item.publishedFileID] else {
+                return item
+            }
+            var preserved = item
+            preserved.steamPreviewURL = previousURL
+            return preserved
+        }
+    }
+
+    /// Only items without a cached display-only Steam preview need another lookup.
+    static func steamPreviewFallbackIDs(for items: [SupplyStationCatalogItem]) -> [String] {
+        items
+            .filter { $0.steamPreviewURL == nil }
+            .map(\\.publishedFileID)
+    }
+}
+
 struct SupplyStationCatalogPage: Equatable {
     let items: [SupplyStationCatalogItem]
     let page: Int?

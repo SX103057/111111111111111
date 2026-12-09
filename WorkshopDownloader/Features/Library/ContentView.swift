@@ -2336,30 +2336,27 @@ struct ContentView: View {
                 return
             }
 
-            supplyStationDetails = detail
+            // Preserve the Steam preview already resolved for the catalog row.
+            // The detail endpoint refreshes Supply Station metadata but may omit this
+            // display-only field, so opening the sheet must not discard a valid cache.
+            let detailWithCachedPreview = SupplyStationCatalogItem.preservingSteamPreviewURLs(
+                in: [detail],
+                from: [summary]
+            ).first ?? detail
+            supplyStationDetails = detailWithCachedPreview
             supplyStationDetailError = nil
 
-            // Always fetch the original Steam preview as a last-resort candidate,
-            // even when the Supply Station provided image URLs that may be unreachable.
-            let publishedFileID = detail.publishedFileID
-            Task { @MainActor in
-                var preview: URL?
-                do {
-                    let apiPreviews = try await steamClient.fetchPreviewURLs(
-                        appID: expectedAppID,
-                        publishedFileIDs: [publishedFileID]
-                    )
-                    preview = apiPreviews[publishedFileID]
-                    SteamDiagnosticLog.shared.append(
-                        "Supply Station detail Steam Web API preview: PublishedFileID=\(publishedFileID), resolved=\(preview == nil ? 0 : 1)."
-                    )
-                } catch {
-                    SteamDiagnosticLog.shared.append(
-                        "Supply Station detail Steam Web API preview unavailable: PublishedFileID=\(publishedFileID), error=\(SteamDiagnosticLog.describe(error)); trying Steam CM."
-                    )
-                }
-
-                if preview == nil {
+            if let cachedPreview = detailWithCachedPreview.steamPreviewURL {
+                SteamDiagnosticLog.shared.append(
+                    "Supply Station detail preview reused from catalog cache: PublishedFileID=\(detailWithCachedPreview.publishedFileID), host=\(cachedPreview.host ?? "unknown")."
+                )
+            } else {
+                // Only query Steam when neither the catalog nor the detail response
+                // already supplied a usable Steam preview URL. Match the catalog path:
+                // anonymous Steam CM first, public Web API only for missing CM data.
+                let publishedFileID = detailWithCachedPreview.publishedFileID
+                Task { @MainActor in
+                    var preview: URL?
                     do {
                         let cmPreviews = try await steamClient.fetchPreviewURLsFromSteamCM(
                             publishedFileIDs: [publishedFileID],
@@ -2367,23 +2364,40 @@ struct ContentView: View {
                         )
                         preview = cmPreviews[publishedFileID]
                         SteamDiagnosticLog.shared.append(
-                            "Supply Station detail Steam CM preview: PublishedFileID=\(publishedFileID), resolved=\(preview == nil ? 0 : 1)."
+                            "Supply Station detail Steam CM primary preview: PublishedFileID=\(publishedFileID), resolved=\(preview == nil ? 0 : 1)."
                         )
                     } catch {
                         SteamDiagnosticLog.shared.append(
-                            "Supply Station detail Steam CM preview unavailable: PublishedFileID=\(publishedFileID), error=\(SteamDiagnosticLog.describe(error))."
+                            "Supply Station detail Steam CM preview primary unavailable: PublishedFileID=\(publishedFileID), error=\(SteamDiagnosticLog.describe(error)); trying Steam Web API fallback."
                         )
                     }
-                }
 
-                guard let preview,
-                      var activeDetail = supplyStationDetails,
-                      activeDetail.appID == expectedAppID,
-                      activeDetail.publishedFileID == publishedFileID else {
-                    return
+                    if preview == nil {
+                        do {
+                            let apiPreviews = try await steamClient.fetchPreviewURLs(
+                                appID: expectedAppID,
+                                publishedFileIDs: [publishedFileID]
+                            )
+                            preview = apiPreviews[publishedFileID]
+                            SteamDiagnosticLog.shared.append(
+                                "Supply Station detail Steam Web API fallback preview: PublishedFileID=\(publishedFileID), resolved=\(preview == nil ? 0 : 1)."
+                            )
+                        } catch {
+                            SteamDiagnosticLog.shared.append(
+                                "Supply Station detail Steam Web API preview fallback unavailable: PublishedFileID=\(publishedFileID), error=\(SteamDiagnosticLog.describe(error))."
+                            )
+                        }
+                    }
+
+                    guard let preview,
+                          var activeDetail = supplyStationDetails,
+                          activeDetail.appID == expectedAppID,
+                          activeDetail.publishedFileID == publishedFileID else {
+                        return
+                    }
+                    activeDetail.steamPreviewURL = preview
+                    supplyStationDetails = activeDetail
                 }
-                activeDetail.steamPreviewURL = preview
-                supplyStationDetails = activeDetail
             }
         } catch {
             guard supplyStationDetails?.appID == expectedAppID,

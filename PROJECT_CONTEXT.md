@@ -1946,3 +1946,25 @@ This addendum supersedes earlier statements above that described prerequisite ha
 - Commit `a91bba0a864a1781923ff6df9a310ab3130e27f8` changes `ContentView.swift`: merge a list item's cached Steam preview URL into refreshed detail metadata by PublishedFileID; skip further lookup when the cache exists; otherwise use Steam CM first and Steam Web API only as fallback.
 - Actions Run #592: https://github.com/SX103057/q7m4v9c2-n8x5p1r6/actions/runs/48355828251, run ID `48355828251`, application SHA `a91bba0a864a1781923ff6df9a310ab3130e27f8`, queued at last check. Do not mark this change CI-validated until the Release build and all 81 smoke tests pass; no artifact yet.
 - PR #2 remains Draft/Open/unmerged; `main` remains `f01900b5d8be74e34fc3ac2f611a430ef0d77e97`. Do not merge or alter `main` without explicit authorization.
+
+ 
+## 2026-12-09 — Steam detail sheet latency diagnosis and CM-first detail metadata
+
+### User reproduction and root cause
+
+- Device logs for opening STS2 item 3851660845 show lookup starts at 16:54:31 UTC; api.steampowered.com Details request times out at 16:54:52 (-1001); the client waits 2 seconds and retries; HTTP 200 arrives at 16:54:55.
+- The Steam API request alone therefore consumed about 24 seconds. The subsequent RequiredItems calls through Steam CM took about 0.9–2.7 seconds.
+- Source review found two causes: the Steam result-row 查看 action only passed a preferred description string, while .sheet(item: $itemDetails) could not present until fetchDetails returned; and SteamWorkshopClient.fetchDetails queried the Web API first despite the same item being available through Steam CM.
+- Supply Station detail is a separate route: it opens immediately using catalog data and enriches it asynchronously. Do not conflate that with the Steam result-row route above.
+
+### Fix staged on the feature branch
+
+- Detail presentation now uses the already-returned Steam browse row's title, description and preview to open the detail sheet immediately. The row-derived summary is labeled as a search-result summary until the full details arrive.
+- While metadata is being verified, download controls remain unavailable and show a progress state; the placeholder does not claim a direct URL is absent or that the item is not downloadable.
+- If the user dismisses the early detail sheet before enrichment finishes, the late result is discarded instead of reopening the sheet.
+- Extended the existing Steam CM PublishedFile.GetDetails parser to read consumer AppID, filename, file size, file URL, hcontent_file, full/short descriptions, update time, visibility and banned state.
+- CM details requests can request the full description. Steam CM is now the primary source for full public item metadata; Web API remains a fallback when the CM response fails, is incomplete, or does not contain a usable direct-URL or UGC mapping.
+- The existing API fallback validation for public visibility and ban status remains in place. CM results are accepted only with explicit public visibility, no banned flag, matching PublishedFileID, successful result, and sufficient download metadata. Unknown/incomplete CM responses fall back to API rather than being misreported.
+- Extended testSteamCMPublishedFileDetailsParser with full-detail field coverage and a request-builder assertion for full-description mode. Smoke-test count remains 81.
+- Physical device acceptance still required: click 查看 for a Steam row and verify the sheet appears immediately; then verify Steam details CM: succeeded and total lookup time. If CM is incomplete, confirm the log says API fallback and that the sheet remains visible while metadata is loading.
+- Keep PR #2 Draft/Open/unmerged and main unchanged.

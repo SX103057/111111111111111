@@ -5511,10 +5511,20 @@ enum ManifestParserSmokeTests {
         let extraPreview = SteamProtobufMessage.fieldString(3, "https://images.example.invalid/extra.jpg")
         let parent = SteamProtobufMessage.fieldVarint(1, 1)
             + SteamProtobufMessage.fieldVarint(2, 999)
+            + SteamProtobufMessage.fieldVarint(5, 2868840)
+            + SteamProtobufMessage.fieldString(7, "mod.pck")
+            + SteamProtobufMessage.fieldVarint(8, 12345)
+            + SteamProtobufMessage.fieldString(10, "https://download.example.invalid/mod.pck")
             + SteamProtobufMessage.fieldString(11, "https://images.example.invalid/main.jpg")
+            + SteamProtobufMessage.fieldFixed64(14, 987654321)
+            + SteamProtobufMessage.fieldString(16, "Parent Mod")
+            + SteamProtobufMessage.fieldString(17, "Full Steam description")
+            + SteamProtobufMessage.fieldString(18, "Short Steam description")
+            + SteamProtobufMessage.fieldVarint(20, 1700000000)
+            + SteamProtobufMessage.fieldVarint(21, 0)
+            + SteamProtobufMessage.fieldVarint(28, 0)
             + SteamProtobufMessage.fieldString(45, "http://images.example.invalid/insecure.jpg")
             + SteamProtobufMessage.fieldBytes(51, extraPreview)
-            + SteamProtobufMessage.fieldString(16, "Parent Mod")
             + SteamProtobufMessage.fieldVarint(49, 2)
             + SteamProtobufMessage.fieldBytes(53, childA)
             + SteamProtobufMessage.fieldBytes(53, childB)
@@ -5525,6 +5535,16 @@ enum ManifestParserSmokeTests {
         precondition(parsed[0].publishedFileID == 999)
         precondition(parsed[0].result == 1)
         precondition(parsed[0].title == "Parent Mod")
+        precondition(parsed[0].consumerAppID == 2868840)
+        precondition(parsed[0].fileName == "mod.pck")
+        precondition(parsed[0].fileSize == 12345)
+        precondition(parsed[0].fileURL == URL(string: "https://download.example.invalid/mod.pck"))
+        precondition(parsed[0].hcontentFile == 987654321)
+        precondition(parsed[0].fileDescription == "Full Steam description")
+        precondition(parsed[0].shortDescription == "Short Steam description")
+        precondition(parsed[0].timeUpdated == 1_700_000_000)
+        precondition(parsed[0].visibility == 0)
+        precondition(parsed[0].banned == false)
         precondition(parsed[0].previewURLs == [
             URL(string: "https://images.example.invalid/main.jpg")!,
             URL(string: "https://images.example.invalid/extra.jpg")!
@@ -5540,6 +5560,14 @@ enum ManifestParserSmokeTests {
         precondition(SteamProtobufMessage.firstFixed64(1, in: requestFields) == 999)
         precondition(SteamProtobufMessage.firstVarint(4, in: requestFields) == 1)
         precondition(SteamProtobufMessage.firstVarint(8, in: requestFields) == 1)
+
+        let fullDetailsRequest = SteamCMMessageBuilder.publishedFileDetailsRequestBody(
+            publishedFileIDs: [999],
+            includeChildren: true,
+            shortDescriptionOnly: false
+        )
+        let fullDetailsFields = try SteamProtobufMessage.decode(fullDetailsRequest)
+        precondition(SteamProtobufMessage.firstVarint(8, in: fullDetailsFields) == 0)
 
         let previewRequest = SteamCMMessageBuilder.publishedFileDetailsRequestBody(
             publishedFileIDs: [999],

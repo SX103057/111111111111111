@@ -119,6 +119,16 @@ struct SteamCMPublishedFileDetails: Equatable {
     let publishedFileID: UInt64
     let result: UInt64
     let title: String?
+    let consumerAppID: UInt32?
+    let fileName: String?
+    let fileSize: UInt64?
+    let fileURL: URL?
+    let hcontentFile: UInt64?
+    let fileDescription: String?
+    let shortDescription: String?
+    let timeUpdated: Int64?
+    let visibility: UInt64?
+    let banned: Bool?
     let previewURLs: [URL]
     let declaredChildCount: UInt64?
     let childPublishedFileIDs: [UInt64]
@@ -170,11 +180,24 @@ enum SteamCMPublishedFileDetailsParser {
                 childIDs.append(childID)
             }
 
+            let rawFileURL = SteamProtobufMessage.firstString(10, in: detailFields)
+            let hcontentFile = SteamProtobufMessage.firstFixed64(14, in: detailFields)
+                ?? SteamProtobufMessage.firstVarint(14, in: detailFields)
             result.append(
                 SteamCMPublishedFileDetails(
                     publishedFileID: publishedFileID,
                     result: SteamProtobufMessage.firstVarint(1, in: detailFields) ?? 0,
                     title: SteamProtobufMessage.firstString(16, in: detailFields),
+                    consumerAppID: SteamProtobufMessage.firstVarint(5, in: detailFields).map { UInt32(truncatingIfNeeded: $0) },
+                    fileName: SteamProtobufMessage.firstString(7, in: detailFields),
+                    fileSize: SteamProtobufMessage.firstVarint(8, in: detailFields),
+                    fileURL: rawFileURL.flatMap(validatedDownloadURL),
+                    hcontentFile: hcontentFile,
+                    fileDescription: SteamProtobufMessage.firstString(17, in: detailFields),
+                    shortDescription: SteamProtobufMessage.firstString(18, in: detailFields),
+                    timeUpdated: SteamProtobufMessage.firstVarint(20, in: detailFields).map { Int64(clamping: $0) },
+                    visibility: SteamProtobufMessage.firstVarint(21, in: detailFields),
+                    banned: SteamProtobufMessage.firstVarint(28, in: detailFields).map { $0 != 0 },
                     previewURLs: previewURLs,
                     declaredChildCount: SteamProtobufMessage.firstVarint(49, in: detailFields),
                     childPublishedFileIDs: childIDs
@@ -187,6 +210,18 @@ enum SteamCMPublishedFileDetailsParser {
     private static func validatedPreviewURL(_ value: String) -> URL? {
         guard let components = URLComponents(string: value),
               components.scheme?.lowercased() == "https",
+              let host = components.host, !host.isEmpty,
+              components.user == nil, components.password == nil,
+              let url = components.url else {
+            return nil
+        }
+        return url
+    }
+
+    private static func validatedDownloadURL(_ value: String) -> URL? {
+        guard let components = URLComponents(string: value),
+              let scheme = components.scheme?.lowercased(),
+              scheme == "https" || scheme == "http",
               let host = components.host, !host.isEmpty,
               components.user == nil, components.password == nil,
               let url = components.url else {
@@ -1357,7 +1392,8 @@ enum SteamCMMessageBuilder {
     static func publishedFileDetailsRequestBody(
         publishedFileIDs: [UInt64],
         includeChildren: Bool,
-        includeAdditionalPreviews: Bool = false
+        includeAdditionalPreviews: Bool = false,
+        shortDescriptionOnly: Bool = true
     ) -> Data {
         var body = Data()
         for publishedFileID in publishedFileIDs where publishedFileID > 0 {
@@ -1368,7 +1404,7 @@ enum SteamCMMessageBuilder {
         body.append(SteamProtobufMessage.fieldVarint(4, includeChildren ? 1 : 0))
         body.append(SteamProtobufMessage.fieldVarint(5, 0)) // includekvtags
         body.append(SteamProtobufMessage.fieldVarint(6, 0)) // includevotes
-        body.append(SteamProtobufMessage.fieldVarint(8, 1)) // short_description
+        body.append(SteamProtobufMessage.fieldVarint(8, shortDescriptionOnly ? 1 : 0)) // short_description
         return body
     }
 

@@ -293,6 +293,28 @@ struct SteamCMAnonymousClient: Sendable {
         return entries
     }
 
+    /// Retrieves the public Workshop item's complete metadata through Steam CM.
+    /// This is the primary fast path when opening a public Workshop detail.
+    func requestWorkshopItemDetails(publishedFileID: String) async throws -> SteamCMPublishedFileDetails {
+        try Task.checkCancellation()
+        guard let numericID = UInt64(publishedFileID), numericID > 0 else {
+            throw SteamCMProtocolError.malformedProtobuf
+        }
+
+        let records = try await requestPublishedFileDetails(
+            publishedFileIDs: [numericID],
+            includeChildren: true,
+            shortDescriptionOnly: false
+        )
+        guard let record = records.first(where: { $0.publishedFileID == numericID }) else {
+            throw SteamCMProtocolError.malformedProtobuf
+        }
+        diagnosticLog(
+            "Steam CM Workshop detail metadata: PublishedFileID=\(numericID), result=\(record.result), fileSizePresent=\(record.fileSize != nil), hcontentFilePresent=\(record.hcontentFile != nil), consumerAppIDPresent=\(record.consumerAppID != nil), visibilityPresent=\(record.visibility != nil), descriptionCharacters=\((record.fileDescription ?? record.shortDescription ?? "").count)."
+        )
+        return record
+    }
+
     /// Retrieves the public Workshop item's declared dependency IDs through Steam CM.
     /// This avoids relying on the Steam Community HTML page for RequiredItems.
     func requestWorkshopRequiredItems(
@@ -447,14 +469,16 @@ struct SteamCMAnonymousClient: Sendable {
     private func requestPublishedFileDetails(
         publishedFileIDs: [UInt64],
         includeChildren: Bool,
-        includeAdditionalPreviews: Bool = false
+        includeAdditionalPreviews: Bool = false,
+        shortDescriptionOnly: Bool = true
     ) async throws -> [SteamCMPublishedFileDetails] {
         let validIDs = Array(Set(publishedFileIDs.filter { $0 > 0 })).sorted()
         guard !validIDs.isEmpty else { return [] }
         let requestBody = SteamCMMessageBuilder.publishedFileDetailsRequestBody(
             publishedFileIDs: validIDs,
             includeChildren: includeChildren,
-            includeAdditionalPreviews: includeAdditionalPreviews
+            includeAdditionalPreviews: includeAdditionalPreviews,
+            shortDescriptionOnly: shortDescriptionOnly
         )
         let response = try await performServiceMethod(
             methodName: "PublishedFile.GetDetails#1",

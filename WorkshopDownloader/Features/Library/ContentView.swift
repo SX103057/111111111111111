@@ -144,6 +144,7 @@ struct ContentView: View {
     @State private var supplyStationDetailError: String?
 
     @State private var itemDetails: SteamWorkshopItemDetails?
+    @State private var itemDetailLookupError: String?
     @State private var steamWorkshopVersionSelection: SteamWorkshopVersionSelection?
     @State private var isResolvingSteamWorkshopVersions = false
     @State private var prerequisitePrompt: WorkshopPrerequisitePrompt?
@@ -206,7 +207,10 @@ struct ContentView: View {
                                 .navigationBarTitleDisplayMode(.inline)
                                 .toolbar {
                                     ToolbarItem(placement: .topBarTrailing) {
-                                        Button("完成") { itemDetails = nil }
+                                        Button("完成") {
+                                            itemDetails = nil
+                                            itemDetailLookupError = nil
+                                        }
                                     }
                                 }
                                 .alert(Text(taskResultAlertTitle), isPresented: $isTaskResultAlertPresented) {
@@ -989,10 +993,10 @@ struct ContentView: View {
                 .foregroundStyle(.secondary)
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("完整简介")
+                Text(isLookingUp ? "搜索结果简介（详情补充中）" : "完整简介")
                     .font(.headline)
                 if item.summary.isEmpty {
-                    Text("Steam 没有提供简介内容。")
+                    Text(isLookingUp ? "正在读取 Steam 条目简介…" : "Steam 没有提供简介内容。")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 } else {
@@ -1001,6 +1005,17 @@ struct ContentView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                 }
+            }
+
+            if isLookingUp {
+                Label("详情已先打开，正在核验下载元数据；完成前不会开放下载按钮。", systemImage: "arrow.triangle.2.circlepath")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            if let itemDetailLookupError {
+                Label("详情补充失败：\(itemDetailLookupError)", systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
             }
 
             VStack(alignment: .leading, spacing: 8) {
@@ -1092,6 +1107,13 @@ struct ContentView: View {
                 Text("下载前会解析 Steam 作者快照与 Depot 分支；若无法匹配，会明确标出当前默认内容作为回退。Steam 不授予访问权限时，下载会停止。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+            } else if isLookingUp {
+                ProgressView("正在补充可下载元数据…")
+                    .font(.footnote)
+            } else if itemDetailLookupError != nil {
+                Label("下载方式尚未核实，请重新查询详情。", systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
             } else if item.hcontentFile != nil {
                 Label("Steam 返回了 UGC 标识，但 consumer_app_id 或 manifest ID 无效，暂不能下载。", systemImage: "info.circle")
                     .font(.footnote)
@@ -2448,8 +2470,34 @@ struct ContentView: View {
         }
 
         let lookupAppID = String(numericAppID)
+        let lookupStartedAt = ProcessInfo.processInfo.systemUptime
+        let browseSummary = browseItems.first {
+            $0.appID == lookupAppID && $0.publishedFileID == normalizedID
+        }
+        let presentsBrowseSummaryImmediately = browseSummary != nil
         isLookingUp = true
-        itemDetails = nil
+        itemDetailLookupError = nil
+        if let browseSummary {
+            itemDetails = SteamWorkshopItemDetails(
+                appID: lookupAppID,
+                publishedFileID: normalizedID,
+                title: browseSummary.title,
+                fileName: "Workshop-\(normalizedID).bin",
+                summary: preferredSummary ?? browseSummary.description,
+                fileURL: nil,
+                previewURL: browseSummary.previewURL,
+                fileSize: nil,
+                hcontentFile: nil,
+                consumerAppID: nil,
+                timeUpdated: nil,
+                requiredItems: nil
+            )
+            SteamDiagnosticLog.shared.append(
+                "Workshop detail sheet opened from browse summary immediately: appID=\(lookupAppID), PublishedFileID=\(normalizedID), summaryCharacters=\((preferredSummary ?? browseSummary.description).count)."
+            )
+        } else {
+            itemDetails = nil
+        }
         downloadedURL = nil
         downloadedDepotURLs = []
         statusMessage = nil
@@ -2457,12 +2505,24 @@ struct ContentView: View {
 
         SteamDiagnosticLog.shared.append("Lookup: started for AppID=\(lookupAppID), PublishedFileID=\(normalizedID).")
         do {
-            itemDetails = try await steamClient.fetchDetails(
+            let resolvedDetails = try await steamClient.fetchDetails(
                 appID: lookupAppID,
                 publishedFileID: normalizedID,
                 preferredSummary: preferredSummary
             )
-            SteamDiagnosticLog.shared.append("Steam detail lookup succeeded.")
+            if presentsBrowseSummaryImmediately {
+                guard itemDetails?.appID == lookupAppID,
+                      itemDetails?.publishedFileID == normalizedID else {
+                    SteamDiagnosticLog.shared.append(
+                        "Steam detail lookup result discarded because its detail sheet was dismissed: appID=\(lookupAppID), PublishedFileID=\(normalizedID)."
+                    )
+                    return
+                }
+            }
+            itemDetails = resolvedDetails
+            itemDetailLookupError = nil
+            let elapsedMs = Int((ProcessInfo.processInfo.systemUptime - lookupStartedAt) * 1_000)
+            SteamDiagnosticLog.shared.append("Steam detail lookup succeeded: elapsedMs=\(elapsedMs).")
             if let details = itemDetails {
                 let requestedAppIDValue = UInt32(details.appID)
                 let consumerAppID = details.consumerAppID
@@ -2475,7 +2535,9 @@ struct ContentView: View {
                 statusMessage = "查询成功。可直接下载，或加入等待队列。"
             }
         } catch {
-            SteamDiagnosticLog.shared.append("Lookup: failed: \(SteamDiagnosticLog.describe(error)).")
+            let elapsedMs = Int((ProcessInfo.processInfo.systemUptime - lookupStartedAt) * 1_000)
+            itemDetailLookupError = error.localizedDescription
+            SteamDiagnosticLog.shared.append("Lookup: failed after \(elapsedMs)ms: \(SteamDiagnosticLog.describe(error)).")
             statusMessage = error.localizedDescription
         }
     }

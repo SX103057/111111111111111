@@ -350,11 +350,80 @@ struct SteamWorkshopClient: Sendable {
     func fetchDetails(appID: String, publishedFileID: String, preferredSummary: String? = nil) async throws -> SteamWorkshopItemDetails {
         let normalizedAppID = appID.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalizedFileID = publishedFileID.trimmingCharacters(in: .whitespacesAndNewlines)
-        SteamDiagnosticLog.shared.append("Steam details API: requesting AppID=\(normalizedAppID), PublishedFileID=\(normalizedFileID).")
-
-        guard UInt32(normalizedAppID) != nil, UInt64(normalizedFileID) != nil else {
+        guard let numericAppID = UInt32(normalizedAppID),
+              let numericFileID = UInt64(normalizedFileID),
+              numericAppID > 0,
+              numericFileID > 0 else {
             throw SteamWorkshopClientError.invalidIdentifier
         }
+
+        let cmStartedAt = ProcessInfo.processInfo.systemUptime
+        SteamDiagnosticLog.shared.append(
+            "Steam details: starting with anonymous CM metadata, appID=\(normalizedAppID), PublishedFileID=\(normalizedFileID)."
+        )
+        do {
+            let cmDetail = try await SteamCMAnonymousClient().requestWorkshopItemDetails(
+                publishedFileID: normalizedFileID
+            )
+            guard cmDetail.publishedFileID == numericFileID,
+                  cmDetail.result == 1 else {
+                throw SteamWorkshopClientError.itemUnavailable(Int(clamping: cmDetail.result))
+            }
+            guard cmDetail.visibility == 0, cmDetail.banned != true else {
+                throw SteamCMProtocolError.malformedProtobuf
+            }
+
+            let cmHcontentFile = cmDetail.hcontentFile.flatMap { $0 > 0 ? String($0) : nil }
+            let cmConsumerAppID = cmDetail.consumerAppID.flatMap { $0 > 0 ? $0 : nil }
+            guard cmDetail.fileURL != nil || (cmHcontentFile != nil && cmConsumerAppID != nil) else {
+                throw SteamCMProtocolError.malformedProtobuf
+            }
+
+            let rawFileName = cmDetail.fileName ?? ""
+            let lastPathComponent = URL(fileURLWithPath: rawFileName).lastPathComponent
+            let fileName = lastPathComponent.isEmpty ? "Workshop-\(normalizedFileID).bin" : lastPathComponent
+            let cmDescription = [
+                cmDetail.fileDescription,
+                cmDetail.shortDescription
+            ]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty } ?? ""
+            let cmTitle = cmDetail.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let resolved = SteamWorkshopItemDetails(
+                appID: normalizedAppID,
+                publishedFileID: normalizedFileID,
+                title: (cmTitle?.isEmpty == false ? cmTitle : nil) ?? "Workshop \(normalizedFileID)",
+                fileName: fileName,
+                summary: SteamWorkshopBrowseParser.localizedDescription(
+                    apiDescription: cmDescription,
+                    browseDescription: preferredSummary,
+                    localizedPageDescription: nil
+                ),
+                fileURL: cmDetail.fileURL,
+                previewURL: cmDetail.previewURLs.first,
+                fileSize: cmDetail.fileSize.map { Int64(clamping: $0) },
+                hcontentFile: cmHcontentFile,
+                consumerAppID: cmConsumerAppID,
+                timeUpdated: cmDetail.timeUpdated,
+                requiredItems: nil
+            )
+            let elapsedMs = Int((ProcessInfo.processInfo.systemUptime - cmStartedAt) * 1_000)
+            SteamDiagnosticLog.shared.append(
+                "Steam details CM: succeeded, PublishedFileID=\(normalizedFileID), elapsedMs=\(elapsedMs), fileSizePresent=\(resolved.fileSize != nil), hcontentFilePresent=\(resolved.hcontentFile != nil), directFileURLAvailable=\(resolved.fileURL != nil)."
+            )
+            return resolved
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            if Task.isCancelled { throw CancellationError() }
+            SteamDiagnosticLog.shared.append(
+                "Steam details CM: unavailable or incomplete, PublishedFileID=\(normalizedFileID), error=\(SteamDiagnosticLog.describe(error)); falling back to Steam Web API."
+            )
+        }
+
+        SteamDiagnosticLog.shared.append(
+            "Steam details API fallback: requesting AppID=\(normalizedAppID), PublishedFileID=\(normalizedFileID)."
+        )
 
         var form = URLComponents()
         form.queryItems = [

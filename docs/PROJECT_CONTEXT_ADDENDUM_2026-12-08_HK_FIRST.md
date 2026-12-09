@@ -132,3 +132,11 @@ The user reviewed physical-device logs from 16:46–16:48 UTC and correctly ques
 - Extended the existing catalog smoke test to prove that Steam fallback URLs survive refresh and that cached items are excluded from a new fallback lookup. Full CI is required before installation; no new device acceptance is claimed.
 - Run #586 for the earlier CM-cache-first / transport-message changes was cancelled before any job steps ran and produced no artifact. This is not a compile failure; the current CI must validate the complete combined change.
 - PR #2 remains Draft/Open/Unmerged; main remains unchanged.
+
+
+### Final preview deduplication key / CI checkpoint — 2026-12-09
+
+- The preview in-flight key includes AppID, page, sort, search query, and the exact ordered missing PublishedFileID batch. Including the query prevents a pending lookup for an older search from suppressing a lookup for a new search that happens to return the same IDs.
+- Corrected the Swift key-path in the cached-preview ID helper and rechecked the final source. The current app-code head is b59ef014fe9a7c1efb0916fc1037ac7562189905.
+- GitHub Actions Run #591 (ID 48319802585) was created for the combined revision and remains queued at the latest check. No build result or IPA is available yet. Do not install an older artifact as if it contained the CM-first preview and deduplication changes.
+- PR #2 remains Draft/Open/Unmerged; main remains f01900b5d8be74e34fc3ac2f611a430ef0d77e97.

@@ -133,6 +133,7 @@ struct ContentView: View {
     @State private var supplyStationQuery = ""
     @State private var supplyStationSort: SupplyStationCatalogSort = .popular
     @State private var supplyStationItems: [SupplyStationCatalogItem] = []
+    @State private var supplyStationPreviewLookupsInFlight: Set<String> = []
     @State private var supplyStationPage = 1
     @State private var supplyStationHasNextPage = false
     @State private var isBrowsingSupplyStation = false
@@ -2159,80 +2160,106 @@ struct ContentView: View {
                 sort: supplyStationSort,
                 query: supplyStationQuery
             )
-            supplyStationItems = result.items
+            let previousItems = supplyStationItems
+            let refreshedItems = SupplyStationCatalogItem.preservingSteamPreviewURLs(
+                in: result.items,
+                from: previousItems
+            )
+            supplyStationItems = refreshedItems
             supplyStationPage = result.page ?? targetPage
             supplyStationHasNextPage = result.hasNextPage
             supplyStationResultsAreStale = false
             if result.items.isEmpty {
                 supplyStationError = "补给站这一页没有返回可显示的条目。"
             } else {
-                // Fetch Steam preview URLs for the whole page in the background.
-                // They are appended after Supply Station image candidates, so a broken
-                // Supply Station image host can fall back without replacing provider data.
-                let previewFallbackIDs = result.items.map(\.publishedFileID)
-                if !previewFallbackIDs.isEmpty {
+                // Steam CM is preferred because this device has repeatedly resolved
+                // all 30 previews there in under a second, while the Web API times out.
+                // The Web API remains a fallback for IDs CM could not resolve.
+                let previewFallbackIDs = SupplyStationCatalogItem.steamPreviewFallbackIDs(
+                    for: refreshedItems
+                )
+                if previewFallbackIDs.isEmpty {
+                    SteamDiagnosticLog.shared.append(
+                        "Supply Station preview fallback skipped: all current items already have cached Steam previews."
+                    )
+                } else {
                     let querySnapshot = supplyStationQuery
                     let sortSnapshot = supplyStationSort
                     let pageSnapshot = result.page ?? targetPage
-                    Task { @MainActor in
-                        var previews: [String: URL] = [:]
-                        do {
-                            previews = try await steamClient.fetchPreviewURLs(
-                                appID: numericAppID,
-                                publishedFileIDs: previewFallbackIDs
-                            )
-                            SteamDiagnosticLog.shared.append(
-                                "Supply Station preview fallback via Steam Web API: requested=\(previewFallbackIDs.count), resolved=\(previews.count)."
-                            )
-                        } catch {
-                            SteamDiagnosticLog.shared.append(
-                                "Supply Station Steam Web API preview fallback unavailable: \(SteamDiagnosticLog.describe(error)); trying Steam CM."
-                            )
-                        }
+                    let previewRequestKey = [
+                        String(numericAppID),
+                        String(pageSnapshot),
+                        sortSnapshot.rawValue,
+                        previewFallbackIDs.joined(separator: ",")
+                    ].joined(separator: "|")
 
-                        self.applySupplyStationSteamPreviews(
-                            previews,
-                            requestedIDs: previewFallbackIDs,
-                            appID: normalizedAppID,
-                            page: pageSnapshot,
-                            query: querySnapshot,
-                            sort: sortSnapshot
-                        )
+                    if supplyStationPreviewLookupsInFlight.insert(previewRequestKey).inserted {
+                        Task { @MainActor in
+                            defer {
+                                self.supplyStationPreviewLookupsInFlight.remove(previewRequestKey)
+                            }
 
-                        SteamDiagnosticLog.shared.append(
-                            "Supply Station preview API enrichment applied early: requested=\(previewFallbackIDs.count), resolved=\(previews.count)."
-                        )
-                        let missingPreviewIDs = previewFallbackIDs.filter { previews[$0] == nil }
-                        if !missingPreviewIDs.isEmpty {
+                            var previews: [String: URL] = [:]
                             do {
-                                let cmPreviews = try await steamClient.fetchPreviewURLsFromSteamCM(
-                                    publishedFileIDs: missingPreviewIDs,
-                                    timeoutInterval: 20
-                                )
-                                previews = SteamWorkshopClient.mergePreviewURLs(
-                                    primary: previews,
-                                    fallback: cmPreviews,
-                                    requestedIDs: previewFallbackIDs
-                                )
-                                self.applySupplyStationSteamPreviews(
-                                    previews,
-                                    requestedIDs: previewFallbackIDs,
-                                    appID: normalizedAppID,
-                                    page: pageSnapshot,
-                                    query: querySnapshot,
-                                    sort: sortSnapshot
+                                previews = try await steamClient.fetchPreviewURLsFromSteamCM(
+                                    publishedFileIDs: previewFallbackIDs,
+                                    timeoutInterval: 12
                                 )
                                 SteamDiagnosticLog.shared.append(
-                                    "Supply Station preview fallback via Steam CM: requestedMissing=\(missingPreviewIDs.count), resolved=\(cmPreviews.count), totalResolved=\(previews.count)."
+                                    "Supply Station preview primary via Steam CM: requested=\(previewFallbackIDs.count), resolved=\(previews.count)."
                                 )
                             } catch {
                                 SteamDiagnosticLog.shared.append(
-                                    "Supply Station Steam CM preview fallback unavailable: missing=\(missingPreviewIDs.count), error=\(SteamDiagnosticLog.describe(error))."
+                                    "Supply Station Steam CM preview primary unavailable: requested=\(previewFallbackIDs.count), error=\(SteamDiagnosticLog.describe(error)); trying Steam Web API for missing IDs."
                                 )
                             }
+
+                            self.applySupplyStationSteamPreviews(
+                                previews,
+                                requestedIDs: previewFallbackIDs,
+                                appID: normalizedAppID,
+                                page: pageSnapshot,
+                                query: querySnapshot,
+                                sort: sortSnapshot
+                            )
+
+                            let missingPreviewIDs = previewFallbackIDs.filter { previews[$0] == nil }
+                            if !missingPreviewIDs.isEmpty {
+                                do {
+                                    let apiPreviews = try await steamClient.fetchPreviewURLs(
+                                        appID: numericAppID,
+                                        publishedFileIDs: missingPreviewIDs
+                                    )
+                                    previews = SteamWorkshopClient.mergePreviewURLs(
+                                        primary: previews,
+                                        fallback: apiPreviews,
+                                        requestedIDs: previewFallbackIDs
+                                    )
+                                    self.applySupplyStationSteamPreviews(
+                                        previews,
+                                        requestedIDs: previewFallbackIDs,
+                                        appID: normalizedAppID,
+                                        page: pageSnapshot,
+                                        query: querySnapshot,
+                                        sort: sortSnapshot
+                                    )
+                                    SteamDiagnosticLog.shared.append(
+                                        "Supply Station preview fallback via Steam Web API: requestedMissing=\(missingPreviewIDs.count), resolved=\(apiPreviews.count), totalResolved=\(previews.count)."
+                                    )
+                                } catch {
+                                    SteamDiagnosticLog.shared.append(
+                                        "Supply Station Steam Web API preview fallback unavailable: missing=\(missingPreviewIDs.count), error=\(SteamDiagnosticLog.describe(error))."
+                                    )
+                                }
+                            }
+
+                            SteamDiagnosticLog.shared.append(
+                                "Supply Station preview fallback completed: requested=\(previewFallbackIDs.count), resolved=\(previews.count), primary=steamCM."
+                            )
                         }
+                    } else {
                         SteamDiagnosticLog.shared.append(
-                            "Supply Station preview fallback completed: requested=\(previewFallbackIDs.count), resolved=\(previews.count)."
+                            "Supply Station preview fallback skipped: reason=duplicate_in_flight, requested=\(previewFallbackIDs.count), page=\(pageSnapshot)."
                         )
                     }
                 }

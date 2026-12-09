@@ -317,7 +317,7 @@ extension SupplyStationCatalogItem {
     static func steamPreviewFallbackIDs(for items: [SupplyStationCatalogItem]) -> [String] {
         items
             .filter { $0.steamPreviewURL == nil }
-            .map(\\.publishedFileID)
+            .map(\.publishedFileID)
     }
 }
 

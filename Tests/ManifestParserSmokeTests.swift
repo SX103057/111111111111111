@@ -7222,6 +7222,18 @@ enum ManifestParserSmokeTests {
         var itemWithSteamFallback = item
         itemWithSteamFallback.steamPreviewURL = URL(string: "https://steam.example.invalid/fallback.jpg")
         precondition(itemWithSteamFallback.previewURLs.count == 3, "Steam preview fallback must be tried after provider candidates")
+        let refreshedAfterCatalogReload = SupplyStationCatalogItem.preservingSteamPreviewURLs(
+            in: page.items,
+            from: [itemWithSteamFallback]
+        )
+        precondition(
+            refreshedAfterCatalogReload[0].steamPreviewURL == itemWithSteamFallback.steamPreviewURL,
+            "a catalog refresh must preserve the previously resolved Steam fallback for the same PublishedFileID"
+        )
+        precondition(
+            SupplyStationCatalogItem.steamPreviewFallbackIDs(for: refreshedAfterCatalogReload).isEmpty,
+            "an item with a cached Steam preview must not trigger another fallback lookup"
+        )
         precondition(item.workshopURL?.host == "steamcommunity.com")
         precondition(item.updatedAt == "2026-12-04T09:00:00Z")
         precondition(item.lifetimeSubscriptions == 84)

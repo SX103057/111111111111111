@@ -2190,6 +2190,7 @@ struct ContentView: View {
                         String(numericAppID),
                         String(pageSnapshot),
                         sortSnapshot.rawValue,
+                        querySnapshot,
                         previewFallbackIDs.joined(separator: ",")
                     ].joined(separator: "|")
 

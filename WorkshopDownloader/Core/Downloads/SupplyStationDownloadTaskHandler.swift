@@ -30,6 +30,7 @@ struct SupplyStationDownloadTaskHandler: DownloadTaskSourceHandler {
         progress: @escaping @MainActor @Sendable (WorkshopDownloadProgress) -> Void
     ) async throws -> DownloadTaskExecutionResult {
         let identity = try Self.validatedIdentity(for: record)
+        try historyStore.ensureCanRecord()
         let appIDString = String(identity.appID)
         let appID = identity.appID
         let publishedFileID = identity.publishedFileID

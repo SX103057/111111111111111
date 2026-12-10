@@ -1679,19 +1679,9 @@ struct ContentView: View {
     /// This also cleans orphaned records left by older app versions after history deletion.
     private func reconcileCompletedTasksWithHistory() {
         guard historyLoadError == nil else { return }
-        let historyKeys = Set(downloadHistory.compactMap { entry -> String? in
-            guard let appID = entry.appID, let publishedFileID = entry.publishedFileID else {
-                return nil
-            }
-            return "\(appID):\(publishedFileID)"
-        })
         let orphaned = downloadTasks.filter { record in
-            guard record.status == .completed,
-                  let appID = record.appID,
-                  let publishedFileID = record.publishedFileID else {
-                return false
-            }
-            return !historyKeys.contains("\(appID):\(publishedFileID)")
+            record.status == .completed
+                && !DownloadTaskStore.hasMatchingHistory(for: record, in: downloadHistory)
         }
         do {
             for record in orphaned {

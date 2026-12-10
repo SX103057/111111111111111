@@ -3860,6 +3860,28 @@ enum ManifestParserSmokeTests {
         FileHandle.standardError.write(
             Data("LIVE STS2 Steam CM QueryFiles: sort=searchRelevance, items=\(search.items.count), hasNextPage=\(search.hasNextPage), firstIDs=\(searchIDs).\n".utf8)
         )
+
+        // Verify the Steam Client service's extended trend windows directly, independently
+        // of Steam Community HTML. Report each result separately so one failure does not
+        // prevent checking the other window.
+        for sort in [SteamWorkshopBrowseSort.trending30Days, .mostPopularYear] {
+            do {
+                let page = try await client.requestWorkshopBrowse(
+                    appID: 2868840,
+                    query: "",
+                    page: 1,
+                    sort: sort
+                )
+                let ids = page.items.prefix(10).map(\.publishedFileID).joined(separator: ",")
+                FileHandle.standardError.write(
+                    Data("LIVE STS2 Steam CM extended trend: sort=\(sort.rawValue), days=\(sort.unifiedTrendDays ?? 0), state=success, items=\(page.items.count), hasNextPage=\(page.hasNextPage), firstIDs=\(ids).\n".utf8)
+                )
+            } catch {
+                FileHandle.standardError.write(
+                    Data("LIVE STS2 Steam CM extended trend: sort=\(sort.rawValue), days=\(sort.unifiedTrendDays ?? 0), state=unavailable, error=\(error.localizedDescription).\n".utf8)
+                )
+            }
+        }
     }
 
     private static func runLiveSTS2CMPrerequisiteProbe() async throws {
@@ -4762,11 +4784,28 @@ enum ManifestParserSmokeTests {
         precondition(SteamWorkshopBrowseSort.recentlyUpdated.unifiedQueryType == 21)
         precondition(SteamWorkshopBrowseSort.mostPopularToday.unifiedTrendDays == 1)
         precondition(SteamWorkshopBrowseSort.trending7Days.unifiedTrendDays == 7)
-        precondition(SteamWorkshopBrowseSort.trending30Days.unifiedTrendDays == nil)
-        precondition(SteamWorkshopBrowseSort.mostPopularYear.unifiedTrendDays == nil)
-        precondition(!SteamWorkshopBrowseSort.trending30Days.supportsUnifiedQuery)
-        precondition(!SteamWorkshopBrowseSort.mostPopularYear.supportsUnifiedQuery)
+        precondition(SteamWorkshopBrowseSort.trending30Days.unifiedTrendDays == 30)
+        precondition(SteamWorkshopBrowseSort.mostPopularYear.unifiedTrendDays == 365)
+        precondition(SteamWorkshopBrowseSort.trending30Days.supportsUnifiedQuery)
+        precondition(SteamWorkshopBrowseSort.mostPopularYear.supportsUnifiedQuery)
         precondition(SteamWorkshopBrowseSort.recentlyUpdated.unifiedQueryType == 21)
+
+        for (sort, expectedDays) in [
+            (SteamWorkshopBrowseSort.trending30Days, UInt32(30)),
+            (SteamWorkshopBrowseSort.mostPopularYear, UInt32(365))
+        ] {
+            let trendRequest = SteamCMMessageBuilder.publishedFileQueryFilesRequestBody(
+                appID: 2868840,
+                creatorAppID: 2868840,
+                query: "",
+                page: 1,
+                queryType: sort.unifiedQueryType,
+                days: sort.unifiedTrendDays
+            )
+            let trendFields = try SteamProtobufMessage.decode(trendRequest)
+            precondition(SteamProtobufMessage.firstVarint(1, in: trendFields) == 3)
+            precondition(SteamProtobufMessage.firstVarint(14, in: trendFields) == UInt64(expectedDays))
+        }
 
         let previewURL = "https://images.steamusercontent.com/ugc/preview.jpg"
         let additionalPreviewURL = "https://images.steamusercontent.com/ugc/preview-alt.jpg"

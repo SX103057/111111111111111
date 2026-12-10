@@ -584,8 +584,7 @@ struct ContentView: View {
                         }
                         HStack(spacing: 12) {
                             Button {
-                                withAnimation { scrollProxy.scrollTo("steam-workshop-results-top", anchor: .top) }
-                                Task { await searchWorkshop(page: browsePage - 1) }
+                                browseSteamToPage(browsePage - 1, scrollProxy: scrollProxy)
                             } label: {
                                 Label("上一页", systemImage: "chevron.left")
                             }
@@ -601,8 +600,7 @@ struct ContentView: View {
                             Spacer(minLength: 8)
 
                             Button {
-                                withAnimation { scrollProxy.scrollTo("steam-workshop-results-top", anchor: .top) }
-                                Task { await searchWorkshop(page: browsePage + 1) }
+                                browseSteamToPage(browsePage + 1, scrollProxy: scrollProxy)
                             } label: {
                                 HStack(spacing: 4) {
                                     Text(isBrowsing ? "加载中" : "下一页")
@@ -2074,6 +2072,28 @@ struct ContentView: View {
         )
         Task {
             await searchWorkshop(page: 1, trigger: "initial-entry-auto")
+        }
+    }
+
+    @MainActor
+    private func browseSteamToPage(_ targetPage: Int, scrollProxy: ScrollViewProxy) {
+        let previousPage = browsePage
+        Task { @MainActor in
+            await searchWorkshop(page: targetPage)
+            guard browsePage == targetPage,
+                  browsePage != previousPage,
+                  !browseItems.isEmpty else {
+                return
+            }
+
+            // Wait for SwiftUI to apply the new page before resolving the scroll target.
+            await Task.yield()
+            withAnimation(.easeInOut(duration: 0.25)) {
+                scrollProxy.scrollTo("steam-workshop-results-top", anchor: .top)
+            }
+            SteamDiagnosticLog.shared.append(
+                "Workshop pagination scrolled to results top: page=\(browsePage)."
+            )
         }
     }
 

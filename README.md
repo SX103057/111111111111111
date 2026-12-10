@@ -4,25 +4,23 @@
 
 ## 当前开发状态
 
-- 当前开发分支：`feat/pics-workshop-depot-integrated`。完整 Mod ZIP 导出已实现；提交 `963d6e2d4cd2e1eb96bff7d4dae3812340ac492b` 修复多个 Mod 之间的分享 URL 状态串扰。提交 `cafd888a98b30fe3f4d1df93827b14e1ba5527dc` 将手动真实 UGC 探针总输出限制统一为 32 MiB、单个 Manifest/Chunk 8 MiB。提交 `c691b707013025a148757867aa119913aebe5be5` 开始接入来源版本检测；`a74e7e8a3e656eace5fd588710b2d486dbc98f41` 修正下载历史写入参数顺序；`dd05cc858a005a80d922d4b3f4b381d87ed8088d` 补充版本令牌持久化断言并修正结果措辞；`21cbb74b8f90e72526589a1954d19b1027bd00e3` 接入补给站描述符 `versionId`，使用 `wrev2` 保存；`d9bc7a8ba41770002506d04952aa8612fde6b4fb` 加强缺失远端身份字段时的未知状态；`3bba573321a14dfdd0cd6380046df4b504d23b21` 补充 DIRECT 解码、持久化和兼容测试；`81cb628bfa2e3960972677536cae3325b1dde775` 加强 Steam Manifest 身份缺失时的未知状态；`24eb0197ecc4c8a41b1363c35df872395abe0526` 补充 Steam 时间戳回退边界测试；`ccacee7fd5ac128b6b815752a508bd46938167db` 接入 Steam 页面声明的 Required Items 前置 Mod 展示。
-- PR [#2](https://github.com/SX103057/111111111111111/pull/2) 仍为 Draft / Open，未合并；默认分支 `main` HEAD 为 `f01900b5d8be74e34fc3ac2f611a430ef0d77e97`。
-- ZIP 分享状态隔离 CI：[Run #408 / 47654680805](https://github.com/SX103057/111111111111111/actions/runs/47654680805)，UGC 32 MiB 探针边界 CI：[Run #409 / 47655310526](https://github.com/SX103057/111111111111111/actions/runs/47655310526)，真实 UGC 首次传输：[Run #410 / 47655813482](https://github.com/SX103057/111111111111111/actions/runs/47655813482)，UGC 临时目录清理 CI：[Run #411 / 47657409940](https://github.com/SX103057/111111111111111/actions/runs/47657409940)，以上均为 **success**。版本检测主体 CI：[Run #413 / 47658112937](https://github.com/SX103057/111111111111111/actions/runs/47658112937)，版本持久化 CI：[Run #415 / 47658733410](https://github.com/SX103057/111111111111111/actions/runs/47658733410)，补给站版本身份扩展与回归：[Run #421 / 47662802599](https://github.com/SX103057/111111111111111/actions/runs/47662802599)，Steam Manifest 缺失回退边界与最终 CI：[Run #423 / 47663178827](https://github.com/SX103057/111111111111111/actions/runs/47663178827)，Required Items 只读前置 Mod 展示：[Run #424 / 47746803103](https://github.com/SX103057/111111111111111/actions/runs/47746803103)，均为 **success**。Run #424 的 73 项 smoke tests、Release build、直链下载集成测试、Steam/STS2/补给站在线探测和 IPA 上传全部通过。Run #412、#414、#417 的早期问题已在后续提交修正；Run #419、#420、#422 因后续提交触发而取消。
-- `testDownloadArchiveExporter` 在 smoke suite 的重复执行轮次中均 PASS：标准 CRC32、ZIP 结构、UTF-8 中文路径、文件清单、逐文件原始字节一致性、路径穿越拒绝、符号链接拒绝和归档大小限制均有覆盖。
-- 最新 IPA artifact（Run #424）：[16028940337](https://github.com/SX103057/111111111111111/actions/runs/47746803103/artifacts/16028940337)，1,116,895 bytes，Artifact ZIP SHA-256：`4fa96d5d4e99495953007c4c60f74a761e15b54dcaaad4639352d6b55f2b0465`，到期时间 `2026-12-14T04:08:44Z`。**IPA 未签名，安装需使用自己的合法签名方式。**
-- 完整 ZIP 导出已接入下载历史：后台流式写入临时目录，完成后提供 iOS 分享面板入口；ZIP 保留 Mod 内部相对路径和 UTF-8 文件名，采用 STORE（不压缩）/ZIP32，单个归档数据量上限 2 GiB，不支持 ZIP64。
-- 用户反馈下载进度和完成提示表现正常；跨 Mod ZIP 分享入口回退问题已修复并通过 Run #408 CI。用户最新反馈认为该问题应已解决；仍需在真实文件上确认 A、B 两份 ZIP 的内容身份及 Files 保存结果。
-- Steam STS2 在线授权样本仍是 6 个请求中 5 个具备 Manifest 元数据，5 个 Manifest Request Code 均返回 `EResult=15 (AccessDenied)`；没有获取这些 STS2 样本的 Steam Manifest/Chunks。
-- 补给站真实 CDN UGC 传输已在 Run #410 首次端到端成功。workflow_dispatch 请求的默认条目 `3847749746` 描述符标记文件大小为 1,181,276,194 bytes，超过 32 MiB 探针上限；探针据此自动回退并选择公开目录小样本 `3851749171`（advertised 1,706,730 bytes）。该样本实际下载成功：AppID/DepotID 2868840，ManifestID `2699260170733534171`，Manifest 解包后 2 个文件、3 个唯一 Chunk，最终文件输出 1,706,730 bytes，逐文件 SHA-1 校验通过。该结果证明补给站 UGC 下载链路在这个小样本上真实可用，但不证明默认条目 `3847749746`（约 1.18 GB）已下载，也不代表所有条目均可用。32 MiB 总输出/8 MiB Manifest 或单 Chunk 限制仍保持。
-- 仓库可见性当前为 **Public**，GitHub 仓库 license 元数据为空（尚未指定许可证）。公开仓库提交前必须检查是否包含密钥、账号凭据或私人数据。
+- 当前工作仓库：<https://github.com/SX103057/q7m4v9c2-n8x5p1r6>；默认分支为 `main`。
+- 当前开发分支：`feat/pics-workshop-depot-integrated`。PR [#2](https://github.com/SX103057/q7m4v9c2-n8x5p1r6/pull/2) 仍为 Draft / Open / Unmerged；未经明确授权不合并、不修改 `main`。
+- 当前 `main` HEAD：`f01900b5d8be74e34fc3ac2f611a430ef0d77e97`。
+- 最新分支 HEAD：`890aef1a2d5db9f07ecd8d0502514b3b03e4f6ee`。该提交仅更新项目上下文文档；最新应用代码及回归测试提交为 `63354d2d56aea5f702bd2078d0a4d226f8efeff9`。
+- 最新成功 CI：[Run #606](https://github.com/SX103057/q7m4v9c2-n8x5p1r6/actions/runs/48533554338)。iOS Release 构建、Smoke Tests、本地 HTTP 下载进度/取消集成测试，以及 Steam / PICS / CM / STS2 / 补给站在线探测均通过。该次运行的手动真实 Supply Station UGC 文件传输为 skipped，不应记作新一次真实文件传输。
+- Steam 7 天、30 天和 365 天排序及分页已在 iPad 验证；30 天和 365 天的第 1、2 页均返回 30 条，滚动锚点验证通过。补给站第 1、2 页的 Steam CM 图片补全均为 30/30，图片成功加载。
+- 大型 STS2 Mod `3829924471` 已由用户此前实机测试；前置依赖下载与继续主 Mod 的 UI 流程也已在此前验收。二者都不属于当前强制重测项。
+- 补给站 UGC 已有真实文件下载成功记录，包括此前 iPad 对条目 `3851660845` 的 4 文件 / 53 分块 / 约 51.6 MB 下载与完整性验证。不能把 #606 的 skipped 误写成 UGC 链路未验证。
+- 最近代码审查修复了 Steam CDN 授权的 `host` / `vhost` 不一致问题；Manifest 与 Chunk 的 CDN token 请求现在使用内容 URL 对应的虚拟主机，新增回归 fixture，已由 #606 验证。
+- 最新未签名 IPA：[Artifact #16400830793](https://github.com/SX103057/q7m4v9c2-n8x5p1r6/actions/runs/48533554338/artifacts/16400830793)，SHA-256：`b0560645bbccfcb05b4133ab04e5a4383dbff88ded0a1be1e3993fa46d118e78`，于 2026-12-17 11:19:53 UTC 到期。安装前必须使用自己的合法签名方式签名。
+- 仓库目前为 **Public**，尚未指定项目许可证。公开仓库提交前继续检查密钥、账号凭据和私人数据。
+
+本节是当前状态的权威摘要。下方带有更早日期的验证记录属于历史快照；发生冲突时，以本节、对应日期的项目补充文档和 GitHub 当前分支/Actions 状态为准。
+
 ## Workshop 浏览与排序
 
-已接入 Steam Community Workshop 浏览页解析（SSR JSON，兼容旧 HTML fallback）、关键词查询、分页、AppID 过滤和详情查看。STS2 在线探测确认以下五种排序均可返回 30 项并支持下一页：
-
-1. 热门（7 天）
-2. 热门（30 天）
-3. 最多订阅
-4. 最近更新
-5. 最新发布
+已接入 Steam Community Workshop 浏览页解析（SSR JSON，兼容旧 HTML fallback）、关键词查询、分页、AppID 过滤和详情查看。STS2 的 9 种排序均已通过 CI 在线探测；iPad 实机已明确验证热门（7 天）、热门（30 天）和热门（365 天），其中 30 天与 365 天排序的第 1、2 页均正常返回 30 项并通过滚动锚点校验。
 
 请求排序由 Steam 服务端决定，客户端保留服务端顺序，不自行重排。公开 SSR 数据可用于展示的指标：
 - 累计订阅：`lifetime_subscriptions`
@@ -102,8 +100,8 @@ GitHub Actions 生成未签名 IPA。安装前需使用用户自己的合法签�
 
 ## 下一步
 
-1. 使用合法签名方式安装 Run #424 IPA，在 iPad 确认真实 Steam 页面上的 RequiredItems 是否稳定展示，检查有前置、明确无前置、页面信息缺失三种情况。
-2. 验证下载详情不会自动下载前置项；确认查看链接能打开对应 Workshop 条目。
-3. 在 iPad 回归版本检测、ZIP 分享面板、Files 保存、A/B 多 Mod ZIP 内容身份、浏览/详情/队列/取消重试/历史删除及空目录清理。
-4. 对 Steam STS2 Manifest AccessDenied 保留准确错误，不使用他人凭据或尝试绕过访问控制；合集解析、批量下载、自动补齐前置、暂停续传、并发和 VZd/VSZd 增量补丁均未实现。
-5. 每次应用代码变更均以精确 commit SHA 对应的 CI 结果为准；协议修改前继续阅读 `PROJECT_CONTEXT.md` 与 `docs/STEAM_UGC_PROTOCOL.md`。
+1. 完成 PR #2 的全量差异审查，重点覆盖下载任务状态、Steam / Supply Station 来源隔离、授权边界、文件组装、历史持久化和导出安全；审查完成前保持 Draft / Open，不合并。
+2. 补齐少量发布前验收：iPad 版本检查结果、完整 ZIP 分享与 Files 保存、A/B 两个 Mod 的 ZIP 内容身份、Supply Station 分页滚动表现，以及 Supply Station DIRECT 模式的真实文件传输记录。不得重复要求用户测试已验收的 Steam 排序、图片补全、大型 Mod 和前置流程。
+3. 统一 README、`PROJECT_CONTEXT.md`、PR 描述和本次日期的补充文档；持续区分代码实现、CI、真实文件传输和 iPad UI 验收。
+4. 在发布前完成公开仓库密钥/私人数据检查，并决定项目许可证。当前仓库是 Public，许可证尚未指定。
+5. 暂停新增非必要功能。自动下载前置、合集/批量下载、暂停续传、并发下载和 VZd/VSZd 增量补丁属于后续版本，不是当前 PR 的验收条件。

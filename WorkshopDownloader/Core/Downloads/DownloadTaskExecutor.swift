@@ -46,8 +46,7 @@ protocol DownloadTaskSourceHandler {
 enum DownloadOutputDirectoryCleanup {
     static func removeIfEmpty(
         _ directoryURL: URL,
-        under downloadsDirectoryURL: URL,
-        fileManager: FileManager = .default
+        under downloadsDirectoryURL: URL
     ) {
         let root = downloadsDirectoryURL.standardizedFileURL
         let directory = directoryURL.standardizedFileURL

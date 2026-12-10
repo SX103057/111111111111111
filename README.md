@@ -7,15 +7,16 @@
 - 当前工作仓库：<https://github.com/SX103057/q7m4v9c2-n8x5p1r6>；默认分支为 `main`。
 - 当前开发分支：`feat/pics-workshop-depot-integrated`。PR [#2](https://github.com/SX103057/q7m4v9c2-n8x5p1r6/pull/2) 仍为 Draft / Open / Unmerged；未经明确授权不合并、不修改 `main`。
 - 当前 `main` HEAD：`f01900b5d8be74e34fc3ac2f611a430ef0d77e97`。
-- 最新成功基线仍是 CI #606（应用代码 SHA `63354d2d56aea5f702bd2078d0a4d226f8efeff9`）。其后功能分支新增：来源限定的任务/历史对账、Steam QR challenge 非标准端口拒绝、Steam Keychain 读取/保存/清除串行化；这些改动的当前代码 SHA 为 `1b4d025df7b9836784dfc2bfc47de8f4fbec642a`，正在由 CI #614 验证，未通过前不宣称新改动已验证。分支 HEAD 以 GitHub 当前 ref 为准。
-- 最新成功 CI：[Run #606](https://github.com/SX103057/q7m4v9c2-n8x5p1r6/actions/runs/48533554338)。iOS Release 构建、Smoke Tests、本地 HTTP 下载进度/取消集成测试，以及 Steam / PICS / CM / STS2 / 补给站在线探测均通过。该次运行的手动真实 Supply Station UGC 文件传输为 skipped，不应记作新一次真实文件传输。
+- 最新成功应用代码 CI：[Run #614](https://github.com/SX103057/q7m4v9c2-n8x5p1r6/actions/runs/48540855718)，测试 SHA `1b4d025df7b9836784dfc2bfc47de8f4fbec642a`。它验证了来源限定任务/历史对账、Steam QR challenge 非标准端口拒绝、Steam Keychain 读取/保存/清除串行化。之后又加入 Steam 下载失败时仅清理空输出目录的保护及回归测试；当前应用代码 SHA `96b291e76c32b5f835c02834b90f93ef3a03c18b` 正由 CI #618 验证，成功前不宣称新改动已验证。分支 HEAD 以 GitHub 当前 ref 为准。
+- Run #614 的 iOS Release 构建、Smoke Tests 和构建产物上传均通过；该轮未执行手动真实 Supply Station UGC 文件传输。此前 #606 也已完成 Steam / PICS / CM / STS2 / 补给站在线探测。#618 当前正验证之后的 Steam 失败目录清理更改和 85 项 smoke suite。
 - Steam 7 天、30 天和 365 天排序及分页已在 iPad 验证；30 天和 365 天的第 1、2 页均返回 30 条，滚动锚点验证通过。补给站第 1、2 页的 Steam CM 图片补全均为 30/30，图片成功加载。
 - 大型 STS2 Mod `3829924471` 已由用户此前实机测试；前置依赖下载与继续主 Mod 的 UI 流程也已在此前验收。二者都不属于当前强制重测项。
 - 补给站 UGC 已有真实文件下载成功记录，包括此前 iPad 对条目 `3851660845` 的 4 文件 / 53 分块 / 约 51.6 MB 下载与完整性验证。不能把 #606 的 skipped 误写成 UGC 链路未验证。
 - 最近代码审查修复了 Steam CDN 授权的 `host` / `vhost` 不一致问题；Manifest 与 Chunk 的 CDN token 请求现在使用内容 URL 对应的虚拟主机，新增回归 fixture，已由 #606 验证。
+- Steam 下载失败时，新增只清理 Downloads 下空的任务目录的保护；使用 `lstat` 确认目标为真实目录，并通过 `rmdir` 删除，非空目录和符号链接不跟随、不递归删除。相关回归测试包含空目录、非空目录、外部目录和符号链接场景；当前等待 CI #618。
 - Steam 官方二维码登录和按作者快照 / 保存的更新历史选择 Workshop Manifest 版本的代码已接入，并有协议解析与版本匹配 smoke tests。真实账号扫码登录、登录后具体 STS2 内容是否获 Steam 授权、历史版本选择后真实下载，尚无当前 PR 的 iPad 实机验收结论；登录不保证突破 Steam 对具体内容的权限限制。
 - **历史记录保留边界待处理：** 下载历史默认最多保存 100 条。超出上限时当前实现会丢弃最旧的历史索引，但保留对应的下载文件，导致旧文件失去应用内管理入口。发布前需要确定安全的保留/清理策略；不会未经用户确认自动删除这些文件。
-- 最新未签名 IPA：[Artifact #16400830793](https://github.com/SX103057/q7m4v9c2-n8x5p1r6/actions/runs/48533554338/artifacts/16400830793)，SHA-256：`b0560645bbccfcb05b4133ab04e5a4383dbff88ded0a1be1e3993fa46d118e78`，于 2026-12-17 11:19:53 UTC 到期。安装前必须使用自己的合法签名方式签名。
+- 最近一次成功构建的未签名 IPA：[Artifact #16404165737](https://github.com/SX103057/q7m4v9c2-n8x5p1r6/actions/runs/48540855718/artifacts/16404165737)，SHA-256：`a5a318a0dd3d28d09c3c9061ca4a3f975e52ea38b79d73e6791a3d1b6b5122a4`，于 2026-12-17 12:02:25 UTC 到期。该产物对应 SHA `1b4d025df7b9836784dfc2bfc47de8f4fbec642a`，不包含正在 #618 验证的目录清理更改。安装前必须签名。
 - 仓库目前为 **Public**，尚未指定项目许可证。公开仓库提交前继续检查密钥、账号凭据和私人数据。
 
 本节是当前状态的权威摘要。下方带有更早日期的验证记录属于历史快照；发生冲突时，以本节、对应日期的项目补充文档和 GitHub 当前分支/Actions 状态为准。

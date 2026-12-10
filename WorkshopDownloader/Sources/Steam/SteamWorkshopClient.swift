@@ -168,23 +168,20 @@ enum SteamWorkshopBrowseSort: String, CaseIterable, Identifiable {
         }
     }
 
-    var supportsUnifiedQuery: Bool {
-        switch self {
-        case .trending30Days, .mostPopularYear:
-            return false
-        default:
-            return true
-        }
-    }
+    /// All public Workshop sorts in this app have a corresponding Unified query.
+    /// Extended RankedByTrend windows are supported by the Steam Client service path.
+    var supportsUnifiedQuery: Bool { true }
 
-    /// Valve documents QueryFiles trend windows as one or seven days.
-    /// Thirty-day and yearly Steam Community sorts retain the HTML fallback
-    /// until an equivalent Unified query is verified.
+    /// Steam Client PublishedFile.QueryFiles uses RankedByTrend windows up to 365 days.
+    /// This is distinct from the IPublishedFileService Web API documentation's 1–7 day
+    /// limit; keep the extended values on the CM/Steam Client path, not the Web API path.
     var unifiedTrendDays: UInt32? {
         switch self {
         case .mostPopularToday: return 1
         case .trending7Days, .searchRelevance: return 7
-        case .trending30Days, .mostPopularYear, .topRated, .mostSubscribed, .mostRecent, .recentlyUpdated:
+        case .trending30Days: return 30
+        case .mostPopularYear: return 365
+        case .topRated, .mostSubscribed, .mostRecent, .recentlyUpdated:
             return nil
         }
     }
@@ -293,11 +290,14 @@ struct SteamWorkshopClient: Sendable {
         }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
-        request.timeoutInterval = 30
+        let isExtendedTrendSort = effectiveSort == .trending30Days || effectiveSort == .mostPopularYear
+        // If the CM/Steam Client request is unavailable, do not let this known-fragile
+        // HTML fallback stall the discovery screen for two full 30-second attempts.
+        request.timeoutInterval = isExtendedTrendSort ? 10 : 30
         request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
         request.setValue("Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
-        SteamDiagnosticLog.shared.append("Workshop browse: requesting AppID=\(normalizedAppID), page=\(page), selectedSort=\(sort.rawValue), effectiveSort=\(effectiveSort.rawValue), browseSort=\(effectiveSort.browseSort), days=\(effectiveSort.days ?? "all"), queryLength=\(normalizedQuery.utf8.count).")
-        let (data, response) = try await responseWithRetry(request)
+        SteamDiagnosticLog.shared.append("Workshop browse: requesting AppID=\(normalizedAppID), page=\(page), selectedSort=\(sort.rawValue), effectiveSort=\(effectiveSort.rawValue), browseSort=\(effectiveSort.browseSort), days=\(effectiveSort.days ?? "all"), htmlFallbackTimeout=\(Int(request.timeoutInterval))s, retryBudget=\(isExtendedTrendSort ? 0 : 1), queryLength=\(normalizedQuery.utf8.count).")
+        let (data, response) = try await responseWithRetry(request, retryDelays: isExtendedTrendSort ? [] : [2])
         guard let http = response as? HTTPURLResponse else {
             throw SteamWorkshopClientError.invalidResponse
         }

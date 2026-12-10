@@ -44,20 +44,68 @@ protocol DownloadTaskSourceHandler {
 /// Removes only an empty, app-owned child folder directly under Documents/Downloads.
 /// lstat rejects symbolic links and rmdir cannot recursively delete untracked user files.
 enum DownloadOutputDirectoryCleanup {
-    /// Pick a fresh child folder if any filesystem entry already occupies the base name.
-    /// lstat detects empty directories and symbolic links without following them.
-    static func uniqueDirectoryName(
+    /// Atomically reserves a new, empty per-download folder beneath Downloads.
+    /// Unlike a separate name-check followed by createDirectory, the exclusive mkdir
+    /// prevents a pre-existing or concurrently-created folder from being reused.
+    /// lstat also rejects a symlinked Downloads root.
+    static func createUniqueDirectory(
         baseName: String,
-        under downloadsDirectoryURL: URL
-    ) -> String {
-        let candidate = downloadsDirectoryURL
-            .appendingPathComponent(baseName, isDirectory: true)
-        var metadata = stat()
-        let result = candidate.path.withCString { Darwin.lstat($0, &metadata) }
-        if result == 0 || errno != ENOENT {
-            return "\(baseName)-\(UUID().uuidString)"
+        under downloadsDirectoryURL: URL,
+        fileManager: FileManager = .default
+    ) throws -> (name: String, url: URL) {
+        guard !baseName.isEmpty,
+              baseName != ".",
+              baseName != "..",
+              baseName.utf8.count <= 240,
+              URL(fileURLWithPath: baseName).lastPathComponent == baseName,
+              !baseName.contains("/"),
+              !baseName.contains("\\") else {
+            throw DirectDownloadError.invalidOutputDirectory
         }
-        return baseName
+
+        try fileManager.createDirectory(
+            at: downloadsDirectoryURL,
+            withIntermediateDirectories: true
+        )
+
+        var rootMetadata = stat()
+        let rootResult = downloadsDirectoryURL.path.withCString {
+            Darwin.lstat($0, &rootMetadata)
+        }
+        guard rootResult == 0,
+              (rootMetadata.st_mode & S_IFMT) == S_IFDIR else {
+            throw DirectDownloadError.invalidOutputDirectory
+        }
+
+        for attempt in 0..<16 {
+            let name = attempt == 0
+                ? baseName
+                : "\(baseName)-\(UUID().uuidString)"
+            let directory = downloadsDirectoryURL.appendingPathComponent(
+                name,
+                isDirectory: true
+            )
+            do {
+                try fileManager.createDirectory(
+                    at: directory,
+                    withIntermediateDirectories: false
+                )
+                return (name, directory)
+            } catch {
+                // A concurrent creator or pre-existing file/symlink owns this name.
+                // Retry with a new random suffix; never inspect or remove the occupant.
+                var candidateMetadata = stat()
+                let candidateResult = directory.path.withCString {
+                    Darwin.lstat($0, &candidateMetadata)
+                }
+                if candidateResult == 0 {
+                    continue
+                }
+                throw error
+            }
+        }
+
+        throw CocoaError(.fileWriteFileExists)
     }
 
     static func removeIfEmpty(
@@ -158,9 +206,10 @@ struct SteamAnonymousDownloadTaskHandler: DownloadTaskSourceHandler {
                 title: item.title,
                 publishedFileID: item.publishedFileID
             )
-            let outputDirectoryName = DownloadOutputDirectoryCleanup.uniqueDirectoryName(
+            let (outputDirectoryName, outputDirectory) = try DownloadOutputDirectoryCleanup.createUniqueDirectory(
                 baseName: baseDirectoryName,
-                under: downloadsDirectory
+                under: downloadsDirectory,
+                fileManager: fileManager
             )
             let savedURL: URL
             do {
@@ -173,7 +222,7 @@ struct SteamAnonymousDownloadTaskHandler: DownloadTaskSourceHandler {
                     progress: progress
                 )
             } catch {
-                removeEmptyOutputDirectory(named: outputDirectoryName)
+                removeEmptyOutputDirectory(at: outputDirectory)
                 throw error
             }
             fileURLs = [savedURL]
@@ -217,17 +266,13 @@ struct SteamAnonymousDownloadTaskHandler: DownloadTaskSourceHandler {
                 withIntermediateDirectories: true
             )
 
-            let outputDirectoryName = WorkshopOutputDirectoryName.make(
-                title: item.title,
-                publishedFileID: item.publishedFileID
-            )
-            let uniqueDirectoryName = DownloadOutputDirectoryCleanup.uniqueDirectoryName(
-                baseName: outputDirectoryName,
-                under: downloadsDirectory
-            )
-            let itemDirectory = downloadsDirectory.appendingPathComponent(
-                uniqueDirectoryName,
-                isDirectory: true
+            let (_, itemDirectory) = try DownloadOutputDirectoryCleanup.createUniqueDirectory(
+                baseName: WorkshopOutputDirectoryName.make(
+                    title: item.title,
+                    publishedFileID: item.publishedFileID
+                ),
+                under: downloadsDirectory,
+                fileManager: fileManager
             )
 
             do {
@@ -271,23 +316,6 @@ struct SteamAnonymousDownloadTaskHandler: DownloadTaskSourceHandler {
             fileURLs: fileURLs,
             method: record.method,
             statusMessage: statusMessage
-        )
-    }
-
-    private func removeEmptyOutputDirectory(named name: String) {
-        guard let documents = try? fileManager.url(
-            for: .documentDirectory,
-            in: .userDomainMask,
-            appropriateFor: nil,
-            create: false
-        ) else {
-            return
-        }
-        let downloads = documents.appendingPathComponent("Downloads", isDirectory: true)
-        let directory = downloads.appendingPathComponent(name, isDirectory: true)
-        DownloadOutputDirectoryCleanup.removeIfEmpty(
-            directory,
-            under: downloads
         )
     }
 

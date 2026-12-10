@@ -2031,6 +2031,25 @@ enum ManifestParserSmokeTests {
         DownloadOutputDirectoryCleanup.removeIfEmpty(outsideDirectory, under: downloads)
         precondition(fileManager.fileExists(atPath: outsideDirectory.path), "cleanup removed a folder outside Downloads")
 
+        let linkedRootTarget = root.appendingPathComponent("linked-downloads-target", isDirectory: true)
+        try fileManager.createDirectory(at: linkedRootTarget, withIntermediateDirectories: false)
+        let linkedRoot = root.appendingPathComponent("linked-downloads", isDirectory: true)
+        try fileManager.createSymbolicLink(at: linkedRoot, withDestinationURL: linkedRootTarget)
+        do {
+            _ = try DownloadOutputDirectoryCleanup.createUniqueDirectory(
+                baseName: "must-not-follow",
+                under: linkedRoot,
+                fileManager: fileManager
+            )
+            preconditionFailure("output directory allocation followed a symlinked Downloads root")
+        } catch DirectDownloadError.invalidOutputDirectory {
+            // Expected: the Downloads root itself must be a real directory.
+        }
+        precondition(
+            (try fileManager.contentsOfDirectory(atPath: linkedRootTarget.path)).isEmpty,
+            "atomic directory allocation wrote through a symlinked Downloads root"
+        )
+
         let symlinkTarget = downloads.appendingPathComponent("symlink-target", isDirectory: true)
         try fileManager.createDirectory(at: symlinkTarget, withIntermediateDirectories: false)
         let symlink = downloads.appendingPathComponent("symlink-mod", isDirectory: true)
@@ -6126,6 +6145,7 @@ enum ManifestParserSmokeTests {
         let sameOrigin = URL(string: "https://CDN.example.invalid:443/depot/redirected")!
         let crossOrigin = URL(string: "https://other.example.invalid/depot/file")!
         let downgrade = URL(string: "http://cdn.example.invalid/depot/file")!
+        let credentialedRedirect = URL(string: "https://user:pass@other.example.invalid/depot/file")!
         let alternatePort = URL(string: "https://cdn.example.invalid:8443/depot/file")!
 
         precondition(policy.acceptsInitialURL(source))
@@ -6139,7 +6159,9 @@ enum ManifestParserSmokeTests {
         precondition(steamPolicy.acceptsInitialURL(source))
         precondition(steamPolicy.allowsRedirect(from: source, to: crossOrigin), "Steam HTTPS CDN redirects must remain available")
         precondition(!steamPolicy.allowsRedirect(from: source, to: downgrade), "Steam redirects must not downgrade to HTTP")
+        precondition(!steamPolicy.allowsRedirect(from: source, to: credentialedRedirect), "HTTPS redirects must not carry URL userinfo")
         precondition(!steamPolicy.acceptsInitialURL(downgrade), "Steam direct URLs must start on HTTPS")
+        precondition(!steamPolicy.acceptsInitialURL(credentialedRedirect), "Steam direct URLs must not contain URL userinfo")
 
         precondition(DownloadRedirectPolicy.allowAny.allowsRedirect(from: source, to: crossOrigin))
         precondition(SteamWorkshopClient.validatedDownloadURL("https://cdn.example.invalid/mod.pck") != nil)

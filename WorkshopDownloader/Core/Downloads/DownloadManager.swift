@@ -94,8 +94,10 @@ enum DirectDownloadError: Error, LocalizedError {
 
 
 enum DownloadRedirectPolicy: Sendable {
-    /// Preserves existing source behavior for Steam-provided URLs that may redirect to a CDN.
+    /// Preserves existing unrestricted behavior for explicitly trusted callers only.
     case allowAny
+    /// Allows cross-host CDN redirects, but never permits an HTTP URL or HTTPS-to-HTTP downgrade.
+    case httpsOnly
     /// Only allows HTTPS redirects that remain on the exact same host and effective port.
     case sameOriginHTTPS
 
@@ -103,6 +105,8 @@ enum DownloadRedirectPolicy: Sendable {
         switch self {
         case .allowAny:
             return true
+        case .httpsOnly:
+            return Self.isHTTPS(source) && Self.isHTTPS(destination)
         case .sameOriginHTTPS:
             guard Self.isHTTPS(source), Self.isHTTPS(destination),
                   let sourceHost = source.host?.lowercased(),
@@ -118,7 +122,7 @@ enum DownloadRedirectPolicy: Sendable {
         switch self {
         case .allowAny:
             return true
-        case .sameOriginHTTPS:
+        case .httpsOnly, .sameOriginHTTPS:
             return Self.isHTTPS(url) && url.host?.isEmpty == false
         }
     }

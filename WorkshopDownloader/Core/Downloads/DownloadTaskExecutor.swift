@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 struct DownloadTaskExecutionResult {
@@ -38,6 +39,41 @@ protocol DownloadTaskSourceHandler {
         _ record: DownloadTaskRecord,
         progress: @escaping @MainActor @Sendable (WorkshopDownloadProgress) -> Void
     ) async throws -> DownloadTaskExecutionResult
+}
+
+/// Removes only an empty, app-owned child folder directly under Documents/Downloads.
+/// lstat rejects symbolic links and rmdir cannot recursively delete untracked user files.
+enum DownloadOutputDirectoryCleanup {
+    static func removeIfEmpty(
+        _ directoryURL: URL,
+        under downloadsDirectoryURL: URL,
+        fileManager: FileManager = .default
+    ) {
+        let root = downloadsDirectoryURL.standardizedFileURL
+        let directory = directoryURL.standardizedFileURL
+        guard directory.deletingLastPathComponent().path == root.path else {
+            return
+        }
+
+        var rootMetadata = stat()
+        let rootResult = root.path.withCString { Darwin.lstat($0, &rootMetadata) }
+        guard rootResult == 0,
+              (rootMetadata.st_mode & S_IFMT) == S_IFDIR else {
+            return
+        }
+
+        var directoryMetadata = stat()
+        let directoryResult = directory.path.withCString {
+            Darwin.lstat($0, &directoryMetadata)
+        }
+        guard directoryResult == 0,
+              (directoryMetadata.st_mode & S_IFMT) == S_IFDIR else {
+            return
+        }
+
+        // rmdir succeeds only if the directory is still empty at the instant of removal.
+        _ = directory.path.withCString { Darwin.rmdir($0) }
+    }
 }
 
 /// Executes Steam anonymous tasks. It never accepts records from another source.
@@ -96,13 +132,19 @@ struct SteamAnonymousDownloadTaskHandler: DownloadTaskSourceHandler {
                 title: item.title,
                 publishedFileID: item.publishedFileID
             )
-            let savedURL = try await downloadManager.download(
-                from: remoteURL,
-                suggestedFileName: item.fileName,
-                outputDirectoryName: outputDirectoryName,
-                expectedFileSizeBytes: item.fileSize,
-                progress: progress
-            )
+            let savedURL: URL
+            do {
+                savedURL = try await downloadManager.download(
+                    from: remoteURL,
+                    suggestedFileName: item.fileName,
+                    outputDirectoryName: outputDirectoryName,
+                    expectedFileSizeBytes: item.fileSize,
+                    progress: progress
+                )
+            } catch {
+                removeEmptyOutputDirectory(named: outputDirectoryName)
+                throw error
+            }
             fileURLs = [savedURL]
             completionMessage = "下载完成，文件已保存到 Documents/Downloads/\(outputDirectoryName)/。"
 
@@ -159,15 +201,20 @@ struct SteamAnonymousDownloadTaskHandler: DownloadTaskSourceHandler {
                 )
             }
 
-            fileURLs = try await SteamContentDirectoryClient().downloadAndSaveDepot(
-                appID: consumerAppID,
-                depotID: workshopDepotID,
-                manifestID: manifestID,
-                to: itemDirectory,
-                branch: selectedBranch,
-                cmClient: SteamCMAnonymousClient(accountSession: SteamAccountSessionVault.shared.current()),
-                progress: progress
-            )
+            do {
+                fileURLs = try await SteamContentDirectoryClient().downloadAndSaveDepot(
+                    appID: consumerAppID,
+                    depotID: workshopDepotID,
+                    manifestID: manifestID,
+                    to: itemDirectory,
+                    branch: selectedBranch,
+                    cmClient: SteamCMAnonymousClient(accountSession: SteamAccountSessionVault.shared.current()),
+                    progress: progress
+                )
+            } catch {
+                removeEmptyOutputDirectory(at: itemDirectory)
+                throw error
+            }
             completionMessage = "SteamPipe 下载完成，已保存 \(fileURLs.count) 个文件。目录：Downloads/\(itemDirectory.lastPathComponent)"
 
         case .other:
@@ -195,6 +242,41 @@ struct SteamAnonymousDownloadTaskHandler: DownloadTaskSourceHandler {
             fileURLs: fileURLs,
             method: record.method,
             statusMessage: statusMessage
+        )
+    }
+
+    private func removeEmptyOutputDirectory(named name: String) {
+        guard let documents = try? fileManager.url(
+            for: .documentDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: false
+        ) else {
+            return
+        }
+        let downloads = documents.appendingPathComponent("Downloads", isDirectory: true)
+        let directory = downloads.appendingPathComponent(name, isDirectory: true)
+        DownloadOutputDirectoryCleanup.removeIfEmpty(
+            directory,
+            under: downloads,
+            fileManager: fileManager
+        )
+    }
+
+    private func removeEmptyOutputDirectory(at directory: URL) {
+        guard let documents = try? fileManager.url(
+            for: .documentDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: false
+        ) else {
+            return
+        }
+        let downloads = documents.appendingPathComponent("Downloads", isDirectory: true)
+        DownloadOutputDirectoryCleanup.removeIfEmpty(
+            directory,
+            under: downloads,
+            fileManager: fileManager
         )
     }
 

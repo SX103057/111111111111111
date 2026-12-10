@@ -2665,6 +2665,16 @@ enum ManifestParserSmokeTests {
         } catch SteamCMProtocolError.malformedProtobuf {
         }
 
+        let nonStandardPortURL = SteamProtobufMessage.fieldVarint(1, 3)
+            + SteamProtobufMessage.fieldString(2, "https://s.team:8443/q/nonstandard-port")
+            + SteamProtobufMessage.fieldBytes(3, Data([1]))
+            + SteamProtobufMessage.fieldFixed32(4, Float(3).bitPattern)
+        do {
+            _ = try SteamCMQRCodeAuthParser.parseBeginResponse(nonStandardPortURL)
+            preconditionFailure("QR auth accepted a non-standard challenge URL port")
+        } catch SteamCMProtocolError.malformedProtobuf {
+        }
+
         let nonAuthedPacket = try SteamCMMessageBuilder.nonAuthenticatedServiceMethodPacket(
             methodName: "Authentication.BeginAuthSessionViaQR#1",
             jobID: 7,

@@ -358,6 +358,23 @@ struct DownloadTaskStore {
         }
     }
 
+    /// Completed task reconciliation must include the source as well as the Workshop IDs.
+    /// Steam and Supply Station can publish the same AppID/PublishedFileID pair independently.
+    static func hasMatchingHistory(
+        for record: DownloadTaskRecord,
+        in entries: [DownloadHistoryEntry]
+    ) -> Bool {
+        guard let appID = record.appID,
+              let publishedFileID = record.publishedFileID else {
+            return false
+        }
+        return entries.contains { entry in
+            entry.source == record.source
+                && entry.appID == appID
+                && entry.publishedFileID == publishedFileID
+        }
+    }
+
     private static func nextQueueOrder(after records: [DownloadTaskRecord]) throws -> Int64 {
         let currentMaximum = records.map { $0.queueOrder }.max() ?? 0
         let (next, overflow) = currentMaximum.addingReportingOverflow(1)

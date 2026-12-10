@@ -92,7 +92,7 @@
 - Steam 的明确 Manifest `AccessDenied` 必须原样作为授权拒绝处理；不能将它降级为普通网络错误，也不能绕过 Steam 访问控制。
 - Steam 官方二维码登录已实现：BeginAuthSessionViaQR / PollAuthSessionStatus、挑战 URL 白名单校验、账号 CM Logon 验证和可选 Keychain 记住会话。刷新令牌不写入任务记录或诊断日志；真实账号登录和登录后 STS2 内容访问授权尚无 iPad 实机验收结论。
 - Steam Workshop 版本选择已实现：读取 AuthorSnapshot 和 Saved Change History，与当前 PICS Workshop Depot 分支 Manifest 进行精确匹配，候选项显示来源、Manifest ID、游戏兼容范围和日期。没有匹配的历史快照会排除，不会猜测分支；选择后将准确的 branch / Manifest ID 固定进下载任务。
-- - STS2 匿名 Manifest 样本曾有 5 个请求返回 `EResult=15 (AccessDenied)`。这说明部分 STS2 内容不能通过当前匿名路径下载，不代表 Steam Workshop 详情、PICS 或所有其他游戏的公开内容均不可用。
+- STS2 匿名 Manifest 样本曾有 5 个请求返回 `EResult=15 (AccessDenied)`。这说明部分 STS2 内容不能通过当前匿名路径下载，不代表 Steam Workshop 详情、PICS 或所有其他游戏的公开内容均不可用。
 
 ### 尖塔补给站
 
@@ -113,15 +113,15 @@
 ### 当前验证与仓库状态
 
 - 工作仓库：`https://github.com/SX103057/q7m4v9c2-n8x5p1r6`；默认分支 `main` 当前 SHA 为 `f01900b5d8be74e34fc3ac2f611a430ef0d77e97`。
-- 功能分支：`feat/pics-workshop-depot-integrated`。最新应用代码测试 SHA 为 `63354d2d56aea5f702bd2078d0a4d226f8efeff9`；此后只有文档更新。分支 HEAD 会随文档提交移动，改代码前必须读取 GitHub 当前 branch ref。
+- 功能分支：`feat/pics-workshop-depot-integrated`。CI #619 最后成功验证的应用 SHA 为 `3e9eab9c8f350fe2dc6e34eb66441af9c42d06bd`；之后新增历史容量保护、唯一目录分配及补给站失败目录安全清理，当前应用 SHA `0584f9dfd12fe7ed7bfcd3da204ead90a7f21102` 正由 CI #624 验证。CI #623 因后续代码提交被取消，不是测试失败。分支 HEAD 会随文档提交移动，改代码前必须读取 GitHub 当前 branch ref。
 - CI #606 成功：iOS Release build、全部 Smoke Tests、本地 HTTP 进度/取消集成测试、Steam / PICS / CM / STS2 / 补给站在线探测通过。手动真实 Supply Station UGC 文件传输被跳过。
 - iPad 已验收：Steam 7 / 30 / 365 天排序和分页；补给站第 1、2 页预览图 Steam CM fallback 30/30；大型 STS2 Mod `3829924471`（用户此前测试）；前置依赖 UI 下载流程（用户此前测试）。这些项目不得因旧文档记录而重复列为必测。Steam QR 登录协议和版本候选解析有 CI 覆盖，但尚未把真实账号登录、登录后授权下载及历史版本选择的完整设备表现标为实机通过。
-- **历史容量策略（当前 SHA `212ce101`，等待 CI #623）：** `DownloadHistoryStore` 默认仍为 100 条；到达上限会在下载前以明确错误阻止新任务，`load()` 保留并显示已有所有记录，不再 `.prefix(maximumEntries)` 隐藏旧索引，`record()` 不再替换最旧条目。用户删除历史时才会删除该条目追踪的本地文件。旧版本已经丢失索引的目录无法从旧 JSON 自动恢复；不能自动清理这些未知归属的文件。
+- **历史容量策略（当前 SHA `0584f9d`，等待 CI #624）：** `DownloadHistoryStore` 默认仍为 100 条；到达上限会在下载前以明确错误阻止新任务，`load()` 保留并显示已有所有记录，不再 `.prefix(maximumEntries)` 隐藏旧索引，`record()` 不再替换最旧条目。用户删除历史时才会删除该条目追踪的本地文件。旧版本已经丢失索引的目录无法从旧 JSON 自动恢复；不能自动清理这些未知归属的文件。
 - **已由 CI #614 验证：** 已完成任务与历史记录核对现在同时比较来源、AppID 和 PublishedFileID；Steam QR 挑战 URL 拒绝非默认 HTTPS 端口；Steam 账号会话 Vault 将 Keychain 读取、写入和清除串行化，避免清除后旧读取结果重新缓存。
 - **已由 CI #619 验证：** Steam 下载失败时仅尝试删除空的 app-owned 输出目录；先用 `lstat` 排除符号链接和非目录，再用 POSIX `rmdir`，不会递归删除非空目录。
-- **等待 CI #623：** Steam 直链会为本次任务分配唯一目录，避免失败清理误删此前已有的空目录。历史达到 100 条时，在下载前阻止新任务，不丢旧索引；新增容量和目录冲突回归测试。
+- **等待 CI #624：** Steam 与补给站会为本次任务分配唯一输出目录；两个来源在失败时都只尝试删除空目录，不递归清理非空目录或未登记文件。历史达到 100 条时，在网络请求前阻止新任务，不丢旧索引；新增容量、目录冲突和历史保留回归测试。
 - PR #2 仍为 Draft / Open / Unmerged；`main` 未修改。未经用户明确授权不得合并。
-- 最近一次成功构建的 unsigned IPA Artifact #16404165737：<https://github.com/SX103057/q7m4v9c2-n8x5p1r6/actions/runs/48540855718/artifacts/16404165737>；SHA-256 `a5a318a0dd3d28d09c3c9061ca4a3f975e52ea38b79d73e6791a3d1b6b5122a4`；到期时间 2026-12-17 12:02:25 UTC。该产物不包含等待 #618 验证的 Steam 下载目录清理变更；安装前必须签名。
+- 最近一次成功构建的 unsigned IPA Artifact #16403851429：<https://github.com/SX103057/q7m4v9c2-n8x5p1r6/actions/runs/48542062804/artifacts/16403851429>；SHA-256 `5eb2236931211b60c7f0a69d45407706d70f8533f4cd7635012d4d5211ecf3d9`；到期时间 2026-12-17 12:10:27 UTC。该产物不包含等待 #624 验证的历史容量和 Steam / 补给站目录清理变更；安装前必须签名。
 - 仓库当前为 Public；项目许可证尚未指定。提交前检查密钥、账号凭据和私人数据。
 
 ## 6. Steam UGC 下载的已知真实流程

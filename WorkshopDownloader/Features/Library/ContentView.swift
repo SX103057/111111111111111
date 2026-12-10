@@ -1572,10 +1572,10 @@ struct ContentView: View {
         List {
             Section("数据源") {
                 LabeledContent("Steam 公开条目详情", value: "已接入（搜索/链接/ID）")
-                LabeledContent("Steam 公开工坊浏览", value: "已接入（待 iPad 真机验证）")
+                LabeledContent("Steam 公开工坊浏览", value: "已接入（7 / 30 / 365 天排序与分页已在 iPad 验证）")
                 LabeledContent("Steam file_url 直链", value: "已接入")
-                LabeledContent("Steam UGC 清单/CDN", value: "已接入（单样本端到端验证）")
-                LabeledContent("补给站", value: "已接入（目录/详情/UGC/DIRECT，实机待验）")
+                LabeledContent("Steam UGC 清单/CDN", value: "已接入（公开样本端到端验证；具体内容仍受 Steam 授权约束）")
+                LabeledContent("补给站", value: "已接入（目录/详情/UGC 已有实机验证；DIRECT 真实文件验收待补）")
             }
 
             Section("Steam 账号") {

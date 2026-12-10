@@ -44,6 +44,22 @@ protocol DownloadTaskSourceHandler {
 /// Removes only an empty, app-owned child folder directly under Documents/Downloads.
 /// lstat rejects symbolic links and rmdir cannot recursively delete untracked user files.
 enum DownloadOutputDirectoryCleanup {
+    /// Pick a fresh child folder if any filesystem entry already occupies the base name.
+    /// lstat detects empty directories and symbolic links without following them.
+    static func uniqueDirectoryName(
+        baseName: String,
+        under downloadsDirectoryURL: URL
+    ) -> String {
+        let candidate = downloadsDirectoryURL
+            .appendingPathComponent(baseName, isDirectory: true)
+        var metadata = stat()
+        let result = candidate.path.withCString { Darwin.lstat($0, &metadata) }
+        if result == 0 || errno != ENOENT {
+            return "\(baseName)-\(UUID().uuidString)"
+        }
+        return baseName
+    }
+
     static func removeIfEmpty(
         _ directoryURL: URL,
         under downloadsDirectoryURL: URL
@@ -111,6 +127,7 @@ struct SteamAnonymousDownloadTaskHandler: DownloadTaskSourceHandler {
         guard record.method != .other else {
             throw DownloadTaskExecutionError.unsupportedMethod
         }
+        try historyStore.ensureCanRecord()
 
         progress(.init(phase: .resolvingItemDetails))
         let item = try await steamClient.fetchDetails(
@@ -127,9 +144,23 @@ struct SteamAnonymousDownloadTaskHandler: DownloadTaskSourceHandler {
                 throw DownloadTaskExecutionError.directFileUnavailable
             }
             progress(.init(phase: .downloadingDirectFile))
-            let outputDirectoryName = WorkshopOutputDirectoryName.make(
+            let documentsDirectory = try fileManager.url(
+                for: .documentDirectory,
+                in: .userDomainMask,
+                appropriateFor: nil,
+                create: true
+            )
+            let downloadsDirectory = documentsDirectory.appendingPathComponent(
+                "Downloads",
+                isDirectory: true
+            )
+            let baseDirectoryName = WorkshopOutputDirectoryName.make(
                 title: item.title,
                 publishedFileID: item.publishedFileID
+            )
+            let outputDirectoryName = DownloadOutputDirectoryCleanup.uniqueDirectoryName(
+                baseName: baseDirectoryName,
+                under: downloadsDirectory
             )
             let savedURL: URL
             do {
@@ -189,16 +220,14 @@ struct SteamAnonymousDownloadTaskHandler: DownloadTaskSourceHandler {
                 title: item.title,
                 publishedFileID: item.publishedFileID
             )
-            var itemDirectory = downloadsDirectory.appendingPathComponent(
-                outputDirectoryName,
+            let uniqueDirectoryName = DownloadOutputDirectoryCleanup.uniqueDirectoryName(
+                baseName: outputDirectoryName,
+                under: downloadsDirectory
+            )
+            let itemDirectory = downloadsDirectory.appendingPathComponent(
+                uniqueDirectoryName,
                 isDirectory: true
             )
-            if fileManager.fileExists(atPath: itemDirectory.path) {
-                itemDirectory = downloadsDirectory.appendingPathComponent(
-                    "\(outputDirectoryName)-\(UUID().uuidString)",
-                    isDirectory: true
-                )
-            }
 
             do {
                 fileURLs = try await SteamContentDirectoryClient().downloadAndSaveDepot(

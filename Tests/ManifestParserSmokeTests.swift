@@ -1976,21 +1976,41 @@ enum ManifestParserSmokeTests {
         try fileManager.createDirectory(at: downloads, withIntermediateDirectories: true)
         defer { try? fileManager.removeItem(at: root) }
 
-        let freeBaseName = "new-mod"
-        precondition(
-            DownloadOutputDirectoryCleanup.uniqueDirectoryName(baseName: freeBaseName, under: downloads) == freeBaseName,
-            "unused output directory name was not retained"
+        let firstReservation = try DownloadOutputDirectoryCleanup.createUniqueDirectory(
+            baseName: "new-mod",
+            under: downloads,
+            fileManager: fileManager
         )
+        precondition(firstReservation.name == "new-mod", "an unused output name was not reserved")
+        precondition(fileManager.fileExists(atPath: firstReservation.url.path), "reserved output directory was not created")
+
+        let secondReservation = try DownloadOutputDirectoryCleanup.createUniqueDirectory(
+            baseName: "new-mod",
+            under: downloads,
+            fileManager: fileManager
+        )
+        precondition(
+            secondReservation.name != firstReservation.name
+                && secondReservation.name.hasPrefix("new-mod-"),
+            "a concurrent or pre-existing reservation reused the same directory"
+        )
+        DownloadOutputDirectoryCleanup.removeIfEmpty(firstReservation.url, under: downloads)
+        DownloadOutputDirectoryCleanup.removeIfEmpty(secondReservation.url, under: downloads)
 
         let emptyDirectory = downloads.appendingPathComponent("empty-mod", isDirectory: true)
         try fileManager.createDirectory(at: emptyDirectory, withIntermediateDirectories: false)
-        let collisionName = DownloadOutputDirectoryCleanup.uniqueDirectoryName(
+        let collisionReservation = try DownloadOutputDirectoryCleanup.createUniqueDirectory(
             baseName: "empty-mod",
-            under: downloads
+            under: downloads,
+            fileManager: fileManager
         )
-        precondition(collisionName != "empty-mod" && collisionName.hasPrefix("empty-mod-"), "existing empty folder was reused")
+        precondition(
+            collisionReservation.name != "empty-mod"
+                && collisionReservation.name.hasPrefix("empty-mod-"),
+            "an existing empty user folder was reused"
+        )
         DownloadOutputDirectoryCleanup.removeIfEmpty(
-            downloads.appendingPathComponent(collisionName, isDirectory: true),
+            collisionReservation.url,
             under: downloads
         )
         precondition(

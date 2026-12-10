@@ -26,6 +26,14 @@ private extension SupplyStationCatalogSort {
     }
 }
 
+private struct WorkshopScrollAnchorPositionPreferenceKey: PreferenceKey {
+    static var defaultValue: [String: CGFloat] = [:]
+
+    static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, next in next })
+    }
+}
+
 /// UITextField-backed search input that preserves the IME's marked-text composition.
 /// SwiftUI can otherwise overwrite a provisional first pinyin character during view updates.
 private struct IMETextField: UIViewRepresentable {
@@ -130,6 +138,8 @@ struct ContentView: View {
     @State private var steamBrowsePreviewLookupsInFlight: Set<String> = []
     @State private var browseError: String?
     @State private var didAutoLoadInitialSteamBrowse = false
+    @State private var steamResultsAnchorMinY: CGFloat?
+    @State private var supplyStationResultsAnchorMinY: CGFloat?
 
     @State private var discoverySource: WorkshopDiscoverySource = .steam
     @State private var supplyStationQuery = ""
@@ -531,7 +541,6 @@ struct ContentView: View {
                             Spacer()
                             if isBrowsing { ProgressView() }
                         }
-                        .id("steam-workshop-results-top")
 
                         LazyVStack(alignment: .leading, spacing: 10) {
                             ForEach(browseItems) { item in
@@ -622,6 +631,18 @@ struct ContentView: View {
                         }
                     }
                     .padding(.top, 4)
+                    .background {
+                        GeometryReader { geometry in
+                            Color.clear.preference(
+                                key: WorkshopScrollAnchorPositionPreferenceKey.self,
+                                value: [
+                                    "steam-workshop-results-top":
+                                        geometry.frame(in: .named("workshop-discovery-scroll")).minY
+                                ]
+                            )
+                        }
+                    }
+                    .id("steam-workshop-results-top")
                 }
 
                 if discoverySource == .supplyStation, let supplyStationError {
@@ -684,6 +705,11 @@ struct ContentView: View {
                 }
                 .padding()
             }
+            .coordinateSpace(name: "workshop-discovery-scroll")
+            .onPreferenceChange(WorkshopScrollAnchorPositionPreferenceKey.self) { positions in
+                steamResultsAnchorMinY = positions["steam-workshop-results-top"]
+                supplyStationResultsAnchorMinY = positions["supply-station-results-top"]
+            }
         }
     }
 
@@ -697,7 +723,6 @@ struct ContentView: View {
                 Spacer()
                 if isBrowsingSupplyStation { ProgressView() }
             }
-            .id("supply-station-results-top")
 
             LazyVStack(alignment: .leading, spacing: 10) {
                 ForEach(supplyStationItems) { item in
@@ -786,6 +811,18 @@ struct ContentView: View {
             .overlay(alignment: .top) { Divider() }
         }
         .padding(.top, 4)
+        .background {
+            GeometryReader { geometry in
+                Color.clear.preference(
+                    key: WorkshopScrollAnchorPositionPreferenceKey.self,
+                    value: [
+                        "supply-station-results-top":
+                            geometry.frame(in: .named("workshop-discovery-scroll")).minY
+                    ]
+                )
+            }
+        }
+        .id("supply-station-results-top")
     }
 
     private func supplyStationItemCard(_ item: SupplyStationCatalogItem) -> some View {
@@ -2085,23 +2122,68 @@ struct ContentView: View {
     }
 
     @MainActor
+    private func scrollToWorkshopResultsTop(
+        anchorID: String,
+        source: String,
+        page: Int,
+        scrollProxy: ScrollViewProxy,
+        measuredAnchorMinY: () -> CGFloat?
+    ) async {
+        // Give SwiftUI time to commit the new page and its content geometry before scrolling.
+        await Task.yield()
+        try? await Task.sleep(nanoseconds: 120_000_000)
+
+        withAnimation(.easeInOut(duration: 0.25)) {
+            scrollProxy.scrollTo(anchorID, anchor: .top)
+        }
+        SteamDiagnosticLog.shared.append(
+            "Workshop pagination scroll request issued: source=\(source), page=\(page), target=\(anchorID), verification=enabled."
+        )
+
+        // LazyVStack can revise its estimated content geometry after the first scroll.
+        // Measure the anchor against the ScrollView viewport, then correct once if needed.
+        try? await Task.sleep(nanoseconds: 350_000_000)
+        var finalMinY = measuredAnchorMinY()
+        var result = "aligned"
+
+        if let firstMinY = finalMinY, abs(firstMinY) > 32 {
+            SteamDiagnosticLog.shared.append(
+                "Workshop pagination scroll correction: source=\(source), page=\(page), firstAnchorMinY=\(Int(firstMinY.rounded()))pt."
+            )
+            withAnimation(nil) {
+                scrollProxy.scrollTo(anchorID, anchor: .top)
+            }
+            try? await Task.sleep(nanoseconds: 180_000_000)
+            finalMinY = measuredAnchorMinY()
+            result = finalMinY.map { abs($0) <= 32 ? "aligned_after_correction" : "still_offset" } ?? "unmeasured_after_correction"
+        } else if finalMinY == nil {
+            result = "unmeasured"
+        }
+
+        let offsetLabel = finalMinY.map { String(Int($0.rounded())) } ?? "unavailable"
+        SteamDiagnosticLog.shared.append(
+            "Workshop pagination scroll verification: source=\(source), page=\(page), anchorMinY=\(offsetLabel)pt, result=\(result)."
+        )
+    }
+
+    @MainActor
     private func browseSteamToPage(_ targetPage: Int, scrollProxy: ScrollViewProxy) {
         let previousPage = browsePage
         Task { @MainActor in
             await searchWorkshop(page: targetPage)
-            guard browsePage == targetPage,
+            guard discoverySource == .steam,
+                  browsePage == targetPage,
                   browsePage != previousPage,
                   !browseItems.isEmpty else {
                 return
             }
 
-            // Wait for SwiftUI to apply the new page before resolving the scroll target.
-            await Task.yield()
-            withAnimation(.easeInOut(duration: 0.25)) {
-                scrollProxy.scrollTo("steam-workshop-results-top", anchor: .top)
-            }
-            SteamDiagnosticLog.shared.append(
-                "Workshop pagination scroll request issued: page=\(browsePage), target=steam-workshop-results-top."
+            await scrollToWorkshopResultsTop(
+                anchorID: "steam-workshop-results-top",
+                source: "Steam",
+                page: browsePage,
+                scrollProxy: scrollProxy,
+                measuredAnchorMinY: { steamResultsAnchorMinY }
             )
         }
     }
@@ -2118,13 +2200,12 @@ struct ContentView: View {
                 return
             }
 
-            // Wait for SwiftUI to apply the new catalog page before resolving the stable header anchor.
-            await Task.yield()
-            withAnimation(.easeInOut(duration: 0.25)) {
-                scrollProxy.scrollTo("supply-station-results-top", anchor: .top)
-            }
-            SteamDiagnosticLog.shared.append(
-                "Workshop pagination scroll request issued: source=supplyStation, page=\(supplyStationPage), target=supply-station-results-top."
+            await scrollToWorkshopResultsTop(
+                anchorID: "supply-station-results-top",
+                source: "补给站",
+                page: supplyStationPage,
+                scrollProxy: scrollProxy,
+                measuredAnchorMinY: { supplyStationResultsAnchorMinY }
             )
         }
     }

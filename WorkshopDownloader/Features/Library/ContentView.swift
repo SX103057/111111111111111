@@ -4199,6 +4199,16 @@ private struct WorkshopPreviewImage: View {
     @State private var image: UIImage?
     @State private var isLoading = false
 
+    // Keep decoded previews across LazyVStack row eviction/reappearance.
+    // URLCache avoids repeated transfers, while this cache avoids decoding and
+    // prevents an already displayed image from flashing back to a placeholder.
+    private static let decodedImageCache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 120
+        cache.totalCostLimit = 48 * 1024 * 1024
+        return cache
+    }()
+
     private static let imageSession: URLSession = {
         let configuration = URLSessionConfiguration.default
         configuration.timeoutIntervalForRequest = 8
@@ -4248,10 +4258,18 @@ private struct WorkshopPreviewImage: View {
 
     @MainActor
     private func loadCandidates() async {
-        image = nil
         SteamDiagnosticLog.shared.append(
             "Workshop preview load started: source=\(sourceName), PublishedFileID=\(publishedFileID), candidateCount=\(urls.count)."
         )
+        // LazyVStack can run this task again when an existing row reappears.
+        // Keep the image already on screen instead of clearing it and reloading.
+        if image != nil {
+            isLoading = false
+            SteamDiagnosticLog.shared.append(
+                "Workshop preview reused existing view image: source=\(sourceName), PublishedFileID=\(publishedFileID)."
+            )
+            return
+        }
         guard !urls.isEmpty else {
             isLoading = false
             SteamDiagnosticLog.shared.append(
@@ -4267,6 +4285,16 @@ private struct WorkshopPreviewImage: View {
                   scheme == "https" || scheme == "http",
                   let host = url.host, !host.isEmpty else {
                 continue
+            }
+
+            let cacheKey = url.absoluteString as NSString
+            if let cachedImage = Self.decodedImageCache.object(forKey: cacheKey) {
+                image = cachedImage
+                isLoading = false
+                SteamDiagnosticLog.shared.append(
+                    "Workshop preview reused decoded memory cache: source=\(sourceName), PublishedFileID=\(publishedFileID), host=\(host), candidate=\(index + 1)/\(urls.count)."
+                )
+                return
             }
 
             var request = URLRequest(
@@ -4304,6 +4332,8 @@ private struct WorkshopPreviewImage: View {
                         break
                     }
 
+                    let decodedCost = decodedImage.cgImage.map { $0.bytesPerRow * $0.height } ?? data.count
+                    Self.decodedImageCache.setObject(decodedImage, forKey: cacheKey, cost: decodedCost)
                     image = decodedImage
                     let imageStateAssigned = image != nil
                     isLoading = false

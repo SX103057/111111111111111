@@ -7,7 +7,7 @@
 - 当前工作仓库：<https://github.com/SX103057/q7m4v9c2-n8x5p1r6>；默认分支为 `main`。
 - 当前开发分支：`feat/pics-workshop-depot-integrated`。PR [#2](https://github.com/SX103057/q7m4v9c2-n8x5p1r6/pull/2) 仍为 Draft / Open / Unmerged；未经明确授权不合并、不修改 `main`。
 - 当前 `main` HEAD：`f01900b5d8be74e34fc3ac2f611a430ef0d77e97`。
-- 最新成功 CI #606 测试的应用代码提交为 `63354d2d56aea5f702bd2078d0a4d226f8efeff9`。后续功能分支已修复来源限定的任务/历史对账，并增加 Steam QR challenge 端口限制；当前分支 HEAD `8466cc12056e8301d7d7618feacfebc257dc99ce` 正由 CI #612 验证，未通过前不宣称这些新改动已验证。分支 HEAD 以 GitHub 当前 ref 为准。
+- 最新成功基线仍是 CI #606（应用代码 SHA `63354d2d56aea5f702bd2078d0a4d226f8efeff9`）。其后功能分支新增：来源限定的任务/历史对账、Steam QR challenge 非标准端口拒绝、Steam Keychain 读取/保存/清除串行化；这些改动的当前代码 SHA 为 `1b4d025df7b9836784dfc2bfc47de8f4fbec642a`，正在由 CI #614 验证，未通过前不宣称新改动已验证。分支 HEAD 以 GitHub 当前 ref 为准。
 - 最新成功 CI：[Run #606](https://github.com/SX103057/q7m4v9c2-n8x5p1r6/actions/runs/48533554338)。iOS Release 构建、Smoke Tests、本地 HTTP 下载进度/取消集成测试，以及 Steam / PICS / CM / STS2 / 补给站在线探测均通过。该次运行的手动真实 Supply Station UGC 文件传输为 skipped，不应记作新一次真实文件传输。
 - Steam 7 天、30 天和 365 天排序及分页已在 iPad 验证；30 天和 365 天的第 1、2 页均返回 30 条，滚动锚点验证通过。补给站第 1、2 页的 Steam CM 图片补全均为 30/30，图片成功加载。
 - 大型 STS2 Mod `3829924471` 已由用户此前实机测试；前置依赖下载与继续主 Mod 的 UI 流程也已在此前验收。二者都不属于当前强制重测项。

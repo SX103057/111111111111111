@@ -5,6 +5,9 @@ struct DownloadTaskExecutionResult {
     let fileURLs: [URL]
     let method: DownloadHistoryMethod
     let statusMessage: String
+    /// Non-nil when the files were downloaded but the history index could not be saved.
+    /// This warning is persisted on the completed task so reconciliation won't hide the files.
+    let historyPersistenceWarning: String? = nil
 }
 
 enum DownloadTaskExecutionError: LocalizedError {
@@ -310,7 +313,8 @@ struct SteamAnonymousDownloadTaskHandler: DownloadTaskSourceHandler {
         return DownloadTaskExecutionResult(
             fileURLs: fileURLs,
             method: record.method,
-            statusMessage: statusMessage
+            statusMessage: statusMessage,
+            historyPersistenceWarning: historyWarning == nil ? nil : statusMessage
         )
     }
 

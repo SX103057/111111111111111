@@ -4769,6 +4769,7 @@ enum ManifestParserSmokeTests {
         precondition(SteamWorkshopBrowseSort.recentlyUpdated.unifiedQueryType == 21)
 
         let previewURL = "https://images.steamusercontent.com/ugc/preview.jpg"
+        let additionalPreviewURL = "https://images.steamusercontent.com/ugc/preview-alt.jpg"
         let detail = SteamProtobufMessage.fieldVarint(1, 1)
             + SteamProtobufMessage.fieldVarint(2, 3847749746)
             + SteamProtobufMessage.fieldFixed64(3, 76561198000000000)
@@ -4778,6 +4779,7 @@ enum ManifestParserSmokeTests {
             + SteamProtobufMessage.fieldVarint(40, 56)
             + SteamProtobufMessage.fieldVarint(42, 7890)
             + SteamProtobufMessage.fieldString(45, previewURL)
+            + SteamProtobufMessage.fieldBytes(51, SteamProtobufMessage.fieldString(3, additionalPreviewURL))
             + SteamProtobufMessage.fieldBytes(
                 52,
                 SteamProtobufMessage.fieldString(1, "utility")
@@ -4800,6 +4802,7 @@ enum ManifestParserSmokeTests {
         precondition(page.items[0].description == "Short description")
         precondition(page.items[0].authorName.isEmpty)
         precondition(page.items[0].previewURL?.absoluteString == previewURL)
+        precondition(page.items[0].previewURLs.map(\.absoluteString) == [previewURL, additionalPreviewURL])
         precondition(page.items[0].tags == ["工具"])
         precondition(page.items[0].metrics?.lifetimeSubscriptions == 1234)
         precondition(page.items[0].metrics?.lifetimeFavorited == 56)

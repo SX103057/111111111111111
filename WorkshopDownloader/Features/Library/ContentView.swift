@@ -126,6 +126,8 @@ struct ContentView: View {
     @State private var browseHasNextPage = false
     @State private var browseCursorsByPage: [Int: String] = [1: "*"]
     @State private var isBrowsing = false
+    @State private var browseResultsAreStale = false
+    @State private var steamBrowsePreviewLookupsInFlight: Set<String> = []
     @State private var browseError: String?
     @State private var didAutoLoadInitialSteamBrowse = false
 
@@ -406,6 +408,7 @@ struct ContentView: View {
                             browsePage = 1
                             browseHasNextPage = false
                             browseCursorsByPage = [1: "*"]
+                            browseResultsAreStale = false
                             browseError = nil
                             supplyStationItems = []
                             supplyStationPage = 1
@@ -442,15 +445,9 @@ struct ContentView: View {
                                 isEnabled: !isBrowsing,
                                 returnKeyType: .search
                             ) {
-                                if !browseItems.isEmpty {
-                                    withAnimation { scrollProxy.scrollTo("steam-workshop-results-top", anchor: .top) }
-                                }
                                 Task { await searchWorkshop(page: 1) }
                             }
                             Button {
-                                if !browseItems.isEmpty {
-                                    withAnimation { scrollProxy.scrollTo("steam-workshop-results-top", anchor: .top) }
-                                }
                                 Task { await searchWorkshop(page: 1) }
                             } label: {
                                 if isBrowsing { ProgressView() } else { Image(systemName: "magnifyingglass") }
@@ -521,27 +518,25 @@ struct ContentView: View {
                 }
                 if discoverySource == .steam && !browseItems.isEmpty {
                     LazyVStack(alignment: .leading, spacing: 10) {
-                        Text("公开工坊结果 · 第 \(browsePage) 页")
-                            .font(.headline)
-                            .id("steam-workshop-results-top")
+                        HStack {
+                            Text(browseResultsAreStale
+                                ? (isBrowsing
+                                    ? "上次成功结果 · 第 \(browsePage) 页（正在搜索）"
+                                    : "上次成功结果 · 第 \(browsePage) 页（本次搜索失败）")
+                                : "公开工坊结果 · 第 \(browsePage) 页")
+                                .font(.headline)
+                                .id("steam-workshop-results-top")
+                            Spacer()
+                            if isBrowsing { ProgressView() }
+                        }
                         ForEach(browseItems) { item in
                             HStack(spacing: 10) {
-                                Group {
-                                    if let previewURL = item.previewURL {
-                                        AsyncImage(url: previewURL) { phase in
-                                            if let image = phase.image {
-                                                image.resizable().scaledToFill()
-                                            } else {
-                                                RoundedRectangle(cornerRadius: 8).fill(.quaternary)
-                                                    .overlay(Image(systemName: "photo").foregroundStyle(.secondary))
-                                            }
-                                        }
-                                    } else {
-                                        RoundedRectangle(cornerRadius: 8)
-                                            .fill(.quaternary)
-                                            .overlay(Image(systemName: "photo").foregroundStyle(.secondary))
-                                    }
-                                }
+                                WorkshopPreviewImage(
+                                    publishedFileID: item.publishedFileID,
+                                    urls: item.previewURLs,
+                                    contentMode: .fill,
+                                    sourceName: "Steam"
+                                )
                                 .frame(width: 76, height: 58)
                                 .clipShape(RoundedRectangle(cornerRadius: 8))
                                 VStack(alignment: .leading, spacing: 4) {
@@ -701,7 +696,7 @@ struct ContentView: View {
 
             ForEach(supplyStationItems) { item in
                 HStack(alignment: .top, spacing: 10) {
-                    SupplyStationPreviewImage(publishedFileID: item.publishedFileID, urls: item.previewURLs, contentMode: .fill)
+                    WorkshopPreviewImage(publishedFileID: item.publishedFileID, urls: item.previewURLs, contentMode: .fill, sourceName: "补给站")
                         .frame(width: 76, height: 58)
                         .clipShape(RoundedRectangle(cornerRadius: 8))
 
@@ -839,7 +834,7 @@ struct ContentView: View {
             }
 
             if !item.previewURLs.isEmpty {
-                SupplyStationPreviewImage(publishedFileID: item.publishedFileID, urls: item.previewURLs, contentMode: .fit)
+                WorkshopPreviewImage(publishedFileID: item.publishedFileID, urls: item.previewURLs, contentMode: .fit, sourceName: "补给站")
                     .frame(maxHeight: 220)
             }
 
@@ -2104,18 +2099,20 @@ struct ContentView: View {
             return
         }
         let normalizedQuery = browseQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedSort = browseSort
+        let requestCursor = targetPage == 1 ? "*" : browseCursorsByPage[targetPage]
         let requestStartedAt = ProcessInfo.processInfo.systemUptime
-        if targetPage == 1 {
-            // Do not leave results from a previous query visible if the new search fails.
-            browseItems = []
+        if targetPage == 1 && browseItems.isEmpty {
             browsePage = 1
             browseHasNextPage = false
-            browseCursorsByPage = [1: "*"]
         }
+        // Keep the last successful page until the replacement request succeeds.
+        // This avoids collapsing the ScrollView content height during a search.
+        browseResultsAreStale = !browseItems.isEmpty
         isBrowsing = true
         browseError = nil
         SteamDiagnosticLog.shared.append(
-            "Workshop browse request started: trigger=\(trigger), appID=\(normalizedAppID), page=\(targetPage), requestedSort=\(browseSort.rawValue), queryLength=\(normalizedQuery.count)."
+            "Workshop browse request started: trigger=\(trigger), appID=\(normalizedAppID), page=\(targetPage), requestedSort=\(normalizedSort.rawValue), queryLength=\(normalizedQuery.count), preservingPreviousResults=\(browseResultsAreStale)."
         )
         defer { isBrowsing = false }
         do {
@@ -2123,13 +2120,16 @@ struct ContentView: View {
                 appID: normalizedAppID,
                 query: normalizedQuery,
                 page: targetPage,
-                sort: browseSort,
-                cursor: browseCursorsByPage[targetPage]
+                sort: normalizedSort,
+                cursor: requestCursor
             )
-            // A page is a separate result set. Keep the server ranking intact.
             browseItems = result.items
             browsePage = result.page
             browseHasNextPage = result.hasNextPage
+            browseResultsAreStale = false
+            if targetPage == 1 {
+                browseCursorsByPage = [1: "*"]
+            }
             if let nextCursor = result.nextCursor, !nextCursor.isEmpty {
                 browseCursorsByPage[targetPage + 1] = nextCursor
             } else {
@@ -2141,14 +2141,156 @@ struct ContentView: View {
             )
             if result.items.isEmpty {
                 browseError = "这一页没有解析到公开条目。Steam 页面结构或网络响应可能已变化；可改用工坊链接或 ID 查询。"
+            } else {
+                scheduleMissingSteamBrowsePreviews(
+                    for: result.items,
+                    appID: normalizedAppID,
+                    page: result.page,
+                    query: normalizedQuery,
+                    sort: normalizedSort
+                )
             }
         } catch {
             let elapsedMs = Int(max(0, ProcessInfo.processInfo.systemUptime - requestStartedAt) * 1_000)
+            browseResultsAreStale = !browseItems.isEmpty
             browseError = "工坊搜索失败：\(error.localizedDescription)"
             SteamDiagnosticLog.shared.append(
-                "Workshop browse request failed: trigger=\(trigger), appID=\(normalizedAppID), page=\(targetPage), elapsedMs=\(elapsedMs), error=\(SteamDiagnosticLog.describe(error))."
+                "Workshop browse request failed: trigger=\(trigger), appID=\(normalizedAppID), page=\(targetPage), elapsedMs=\(elapsedMs), retainingPreviousResults=\(browseResultsAreStale), error=\(SteamDiagnosticLog.describe(error))."
             )
         }
+    }
+
+    @MainActor
+    private func scheduleMissingSteamBrowsePreviews(
+        for items: [SteamWorkshopBrowseItem],
+        appID expectedAppID: String,
+        page expectedPage: Int,
+        query expectedQuery: String,
+        sort expectedSort: SteamWorkshopBrowseSort
+    ) {
+        guard let numericAppID = UInt32(expectedAppID) else { return }
+        let missingIDs = items.filter { $0.previewURLs.isEmpty }.map(\.publishedFileID)
+        guard !missingIDs.isEmpty else { return }
+
+        let requestKey = [
+            expectedAppID,
+            String(expectedPage),
+            expectedSort.rawValue,
+            expectedQuery,
+            missingIDs.joined(separator: ",")
+        ].joined(separator: "|")
+        guard steamBrowsePreviewLookupsInFlight.insert(requestKey).inserted else {
+            SteamDiagnosticLog.shared.append(
+                "Steam browse preview fallback skipped: reason=duplicate_in_flight, requested=\(missingIDs.count), page=\(expectedPage)."
+            )
+            return
+        }
+        SteamDiagnosticLog.shared.append(
+            "Steam browse preview fallback scheduled: requested=\(missingIDs.count), page=\(expectedPage), queryLength=\(expectedQuery.count)."
+        )
+
+        Task { @MainActor in
+            defer { steamBrowsePreviewLookupsInFlight.remove(requestKey) }
+            var previews: [String: URL] = [:]
+            do {
+                previews = try await steamClient.fetchPreviewURLsFromSteamCM(
+                    publishedFileIDs: missingIDs,
+                    timeoutInterval: 12
+                )
+                SteamDiagnosticLog.shared.append(
+                    "Steam browse preview primary via Steam CM: requested=\(missingIDs.count), resolved=\(previews.count)."
+                )
+                applySteamBrowsePreviews(
+                    previews,
+                    requestedIDs: missingIDs,
+                    appID: expectedAppID,
+                    page: expectedPage,
+                    query: expectedQuery,
+                    sort: expectedSort
+                )
+            } catch {
+                SteamDiagnosticLog.shared.append(
+                    "Steam browse preview Steam CM unavailable: requested=\(missingIDs.count), error=\(SteamDiagnosticLog.describe(error)); trying Steam Web API for missing IDs."
+                )
+            }
+
+            guard discoverySource == .steam,
+                  appID.trimmingCharacters(in: .whitespacesAndNewlines) == expectedAppID,
+                  browsePage == expectedPage,
+                  browseQuery.trimmingCharacters(in: .whitespacesAndNewlines) == expectedQuery,
+                  browseSort == expectedSort else {
+                SteamDiagnosticLog.shared.append(
+                    "Steam browse preview fallback stopped: reason=result_set_changed, page=\(expectedPage)."
+                )
+                return
+            }
+
+            let stillMissingIDs = missingIDs.filter { previews[$0] == nil }
+            if !stillMissingIDs.isEmpty {
+                do {
+                    let apiPreviews = try await steamClient.fetchPreviewURLs(
+                        appID: numericAppID,
+                        publishedFileIDs: stillMissingIDs
+                    )
+                    previews = SteamWorkshopClient.mergePreviewURLs(
+                        primary: previews,
+                        fallback: apiPreviews,
+                        requestedIDs: missingIDs
+                    )
+                    applySteamBrowsePreviews(
+                        previews,
+                        requestedIDs: missingIDs,
+                        appID: expectedAppID,
+                        page: expectedPage,
+                        query: expectedQuery,
+                        sort: expectedSort
+                    )
+                    SteamDiagnosticLog.shared.append(
+                        "Steam browse preview fallback via Steam Web API: requestedMissing=\(stillMissingIDs.count), resolved=\(apiPreviews.count), totalResolved=\(previews.count)."
+                    )
+                } catch {
+                    SteamDiagnosticLog.shared.append(
+                        "Steam browse preview Steam Web API fallback unavailable: missing=\(stillMissingIDs.count), error=\(SteamDiagnosticLog.describe(error))."
+                    )
+                }
+            }
+            SteamDiagnosticLog.shared.append(
+                "Steam browse preview fallback completed: requested=\(missingIDs.count), resolved=\(previews.count), primary=steamCM."
+            )
+        }
+    }
+
+    @MainActor
+    private func applySteamBrowsePreviews(
+        _ previews: [String: URL],
+        requestedIDs: [String],
+        appID expectedAppID: String,
+        page expectedPage: Int,
+        query expectedQuery: String,
+        sort expectedSort: SteamWorkshopBrowseSort
+    ) {
+        guard !previews.isEmpty,
+              discoverySource == .steam,
+              appID.trimmingCharacters(in: .whitespacesAndNewlines) == expectedAppID,
+              browsePage == expectedPage,
+              browseQuery.trimmingCharacters(in: .whitespacesAndNewlines) == expectedQuery,
+              browseSort == expectedSort else {
+            return
+        }
+        let requested = Set(requestedIDs)
+        browseItems = browseItems.map { item in
+            guard requested.contains(item.publishedFileID),
+                  item.previewURLs.isEmpty,
+                  let preview = previews[item.publishedFileID] else {
+                return item
+            }
+            var updated = item
+            updated.previewURL = preview
+            return updated
+        }
+        SteamDiagnosticLog.shared.append(
+            "Steam browse preview state applied: requested=\(requested.count), resolved=\(previews.count), page=\(expectedPage)."
+        )
     }
 
     @MainActor
@@ -4048,10 +4190,11 @@ private struct WorkshopPlainTextView: View {
     }
 }
 
-private struct SupplyStationPreviewImage: View {
+private struct WorkshopPreviewImage: View {
     let publishedFileID: String
     let urls: [URL]
     let contentMode: ContentMode
+    let sourceName: String
 
     @State private var image: UIImage?
     @State private var isLoading = false
@@ -4060,11 +4203,11 @@ private struct SupplyStationPreviewImage: View {
         let configuration = URLSessionConfiguration.default
         configuration.timeoutIntervalForRequest = 8
         configuration.timeoutIntervalForResource = 12
-        configuration.httpMaximumConnectionsPerHost = 4
+        configuration.httpMaximumConnectionsPerHost = 6
         configuration.urlCache = URLCache(
-            memoryCapacity: 8 * 1024 * 1024,
-            diskCapacity: 32 * 1024 * 1024,
-            diskPath: "WorkshopDownloaderSupplyStationPreviews"
+            memoryCapacity: 16 * 1024 * 1024,
+            diskCapacity: 64 * 1024 * 1024,
+            diskPath: "WorkshopDownloaderPreviews"
         )
         configuration.requestCachePolicy = .returnCacheDataElseLoad
         return URLSession(configuration: configuration)
@@ -4083,22 +4226,22 @@ private struct SupplyStationPreviewImage: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task(id: urls.map { $0.absoluteString }) {
+        .task(id: urls.map { $0.absoluteString }.joined(separator: "|")) {
             await loadCandidates()
         }
         .onAppear {
             SteamDiagnosticLog.shared.append(
-                "Supply Station preview view appeared: PublishedFileID=\(publishedFileID), imagePresent=\(image != nil), candidateCount=\(urls.count)."
+                "Workshop preview view appeared: source=\(sourceName), PublishedFileID=\(publishedFileID), imagePresent=\(image != nil), candidateCount=\(urls.count)."
             )
         }
         .onChange(of: image != nil) { isPresent in
             SteamDiagnosticLog.shared.append(
-                "Supply Station preview view state changed: PublishedFileID=\(publishedFileID), imagePresent=\(isPresent)."
+                "Workshop preview view state changed: source=\(sourceName), PublishedFileID=\(publishedFileID), imagePresent=\(isPresent)."
             )
         }
         .onDisappear {
             SteamDiagnosticLog.shared.append(
-                "Supply Station preview view disappeared: PublishedFileID=\(publishedFileID), imagePresent=\(image != nil), isLoading=\(isLoading), candidateCount=\(urls.count)."
+                "Workshop preview view disappeared: source=\(sourceName), PublishedFileID=\(publishedFileID), imagePresent=\(image != nil), isLoading=\(isLoading), candidateCount=\(urls.count)."
             )
         }
     }
@@ -4107,12 +4250,12 @@ private struct SupplyStationPreviewImage: View {
     private func loadCandidates() async {
         image = nil
         SteamDiagnosticLog.shared.append(
-            "Supply Station preview load started: PublishedFileID=\(publishedFileID), candidateCount=\(urls.count)."
+            "Workshop preview load started: source=\(sourceName), PublishedFileID=\(publishedFileID), candidateCount=\(urls.count)."
         )
         guard !urls.isEmpty else {
             isLoading = false
             SteamDiagnosticLog.shared.append(
-                "Supply Station preview unavailable: PublishedFileID=\(publishedFileID), reason=no_image_candidates."
+                "Workshop preview unavailable: source=\(sourceName), PublishedFileID=\(publishedFileID), reason=no_image_candidates."
             )
             return
         }
@@ -4133,47 +4276,71 @@ private struct SupplyStationPreviewImage: View {
             )
             request.setValue("image/avif,image/webp,image/*,*/*", forHTTPHeaderField: "Accept")
 
-            do {
-                let (data, response) = try await Self.imageSession.data(for: request)
-                try Task.checkCancellation()
-                guard let http = response as? HTTPURLResponse,
-                      (200..<300).contains(http.statusCode),
-                      !data.isEmpty,
-                      data.count <= 12 * 1024 * 1024,
-                      let decodedImage = UIImage(data: data) else {
-                    let status = (response as? HTTPURLResponse).map { String($0.statusCode) } ?? "non_http"
-                    SteamDiagnosticLog.shared.append(
-                        "Supply Station preview failed: PublishedFileID=\(publishedFileID), host=\(host), candidate=\(index + 1)/\(urls.count), httpStatus=\(status), reason=invalid_image_response."
-                    )
-                    continue
-                }
+            var attempt = 0
+            while attempt < 2 {
+                attempt += 1
+                do {
+                    let (data, response) = try await Self.imageSession.data(for: request)
+                    try Task.checkCancellation()
+                    guard let http = response as? HTTPURLResponse else {
+                        SteamDiagnosticLog.shared.append(
+                            "Workshop preview failed: source=\(sourceName), PublishedFileID=\(publishedFileID), host=\(host), candidate=\(index + 1)/\(urls.count), reason=non_http_response."
+                        )
+                        break
+                    }
+                    if (500..<600).contains(http.statusCode) || http.statusCode == 429 {
+                        if attempt < 2 {
+                            try? await Task.sleep(nanoseconds: 250_000_000)
+                            continue
+                        }
+                    }
+                    guard (200..<300).contains(http.statusCode),
+                          !data.isEmpty,
+                          data.count <= 12 * 1024 * 1024,
+                          let decodedImage = UIImage(data: data) else {
+                        SteamDiagnosticLog.shared.append(
+                            "Workshop preview failed: source=\(sourceName), PublishedFileID=\(publishedFileID), host=\(host), candidate=\(index + 1)/\(urls.count), attempt=\(attempt), httpStatus=\(http.statusCode), reason=invalid_image_response."
+                        )
+                        break
+                    }
 
-                image = decodedImage
-                let imageStateAssigned = image != nil
-                isLoading = false
-                SteamDiagnosticLog.shared.append(
-                    "Supply Station preview loaded: PublishedFileID=\(publishedFileID), host=\(host), candidate=\(index + 1)/\(urls.count), bytes=\(data.count), imageStateAssigned=\(imageStateAssigned), isLoading=\(isLoading)."
-                )
-                return
-            } catch is CancellationError {
-                return
-            } catch let error as URLError {
-                guard !Task.isCancelled else { return }
-                SteamDiagnosticLog.shared.append(
-                    "Supply Station preview failed: PublishedFileID=\(publishedFileID), host=\(host), candidate=\(index + 1)/\(urls.count), urlErrorCode=\(error.code.rawValue)."
-                )
-            } catch {
-                guard !Task.isCancelled else { return }
-                SteamDiagnosticLog.shared.append(
-                    "Supply Station preview failed: PublishedFileID=\(publishedFileID), host=\(host), candidate=\(index + 1)/\(urls.count), errorType=\(String(describing: type(of: error)))."
-                )
+                    image = decodedImage
+                    let imageStateAssigned = image != nil
+                    isLoading = false
+                    SteamDiagnosticLog.shared.append(
+                        "Workshop preview loaded: source=\(sourceName), PublishedFileID=\(publishedFileID), host=\(host), candidate=\(index + 1)/\(urls.count), attempt=\(attempt), bytes=\(data.count), imageStateAssigned=\(imageStateAssigned), isLoading=\(isLoading)."
+                    )
+                    return
+                } catch is CancellationError {
+                    return
+                } catch let error as URLError {
+                    guard !Task.isCancelled else { return }
+                    let retryable: Set<URLError.Code> = [
+                        .timedOut, .cannotFindHost, .cannotConnectToHost,
+                        .networkConnectionLost, .notConnectedToInternet, .dnsLookupFailed
+                    ]
+                    if attempt < 2 && retryable.contains(error.code) {
+                        try? await Task.sleep(nanoseconds: 250_000_000)
+                        continue
+                    }
+                    SteamDiagnosticLog.shared.append(
+                        "Workshop preview failed: source=\(sourceName), PublishedFileID=\(publishedFileID), host=\(host), candidate=\(index + 1)/\(urls.count), attempt=\(attempt), urlErrorCode=\(error.code.rawValue)."
+                    )
+                    break
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    SteamDiagnosticLog.shared.append(
+                        "Workshop preview failed: source=\(sourceName), PublishedFileID=\(publishedFileID), host=\(host), candidate=\(index + 1)/\(urls.count), attempt=\(attempt), errorType=\(String(describing: type(of: error)))."
+                    )
+                    break
+                }
             }
         }
 
         guard !Task.isCancelled else { return }
         isLoading = false
         SteamDiagnosticLog.shared.append(
-            "Supply Station preview exhausted: PublishedFileID=\(publishedFileID), candidateCount=\(urls.count), result=no_candidate_loaded."
+            "Workshop preview exhausted: source=\(sourceName), PublishedFileID=\(publishedFileID), candidateCount=\(urls.count), result=no_candidate_loaded."
         )
     }
 

@@ -78,10 +78,19 @@ struct SteamWorkshopBrowseItem: Identifiable, Equatable {
     let publishedFileID: String
     let title: String
     let authorName: String
-    let previewURL: URL?
+    var previewURL: URL?
     let description: String
     let tags: [String]
     var metrics: SteamWorkshopBrowseMetrics? = nil
+    var additionalPreviewURLs: [URL] = []
+
+    var previewURLs: [URL] {
+        var seen = Set<URL>()
+        return ([previewURL].compactMap { $0 } + additionalPreviewURLs)
+            .filter { seen.insert($0).inserted }
+            .prefix(5)
+            .map { $0 }
+    }
 }
 
 struct SteamWorkshopBrowsePage {

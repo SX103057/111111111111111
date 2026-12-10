@@ -274,7 +274,8 @@ enum SteamCMWorkshopQueryParser {
                 }
             }
             var seenPreviews = Set<URL>()
-            let previewURL = previewURLs.first { seenPreviews.insert($0).inserted }
+            let uniquePreviewURLs = previewURLs.filter { seenPreviews.insert($0).inserted }
+            let previewURL = uniquePreviewURLs.first
 
             var tags: [String] = []
             for tagField in detailFields where tagField.number == 52 {
@@ -325,7 +326,8 @@ enum SteamCMWorkshopQueryParser {
                     previewURL: previewURL,
                     description: description,
                     tags: tags,
-                    metrics: metrics
+                    metrics: metrics,
+                    additionalPreviewURLs: Array(uniquePreviewURLs.dropFirst().prefix(4))
                 )
             )
         }

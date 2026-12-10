@@ -135,6 +135,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testLiveProbeOutputCleanup") { try testLiveProbeOutputCleanup() }
         try runSmokeTest("testDownloadArchiveExporter") { try testDownloadArchiveExporter() }
         try runSmokeTest("testDownloadTaskStore") { try testDownloadTaskStore() }
+        try runSmokeTest("testCompletedTaskHistoryMatchesSource") { try testCompletedTaskHistoryMatchesSource() }
         try runSmokeTest("testPrerequisiteDownloadPlanStore") { try testPrerequisiteDownloadPlanStore() }
         try await runAsyncSmokeTest("testDownloadTaskExecutorRegistry") { try await testDownloadTaskExecutorRegistry() }
         try await runAsyncSmokeTest("testSteamHandlerRejectsInvalidTasksBeforeNetwork") { try await testSteamHandlerRejectsInvalidTasksBeforeNetwork() }
@@ -1863,6 +1864,74 @@ enum ManifestParserSmokeTests {
         } catch DownloadTaskStoreError.invalidRecord {
             // Expected.
         }
+    }
+
+    private static func testCompletedTaskHistoryMatchesSource() throws {
+        let now = Date(timeIntervalSince1970: 1_765_000_000)
+        let steamTask = DownloadTaskRecord(
+            id: UUID(),
+            queueOrder: 1,
+            source: .steamAnonymous,
+            sourceItemID: "123456",
+            title: "Same Workshop identity",
+            appID: "2868840",
+            publishedFileID: "123456",
+            method: .steamPipe,
+            createdAt: now,
+            updatedAt: now,
+            status: .completed,
+            attempt: 1,
+            errorMessage: nil,
+            failureKind: nil,
+            steamBranch: nil,
+            steamManifestID: nil
+        )
+        let supplyStationTask = DownloadTaskRecord(
+            id: UUID(),
+            queueOrder: 2,
+            source: .supplyStation,
+            sourceItemID: "123456",
+            title: "Same Workshop identity",
+            appID: "2868840",
+            publishedFileID: "123456",
+            method: .other,
+            createdAt: now,
+            updatedAt: now,
+            status: .completed,
+            attempt: 1,
+            errorMessage: nil,
+            failureKind: nil,
+            steamBranch: nil,
+            steamManifestID: nil
+        )
+        let steamHistory = DownloadHistoryEntry(
+            id: UUID(),
+            source: .steamAnonymous,
+            sourceItemID: "123456",
+            title: "Steam copy",
+            gameName: nil,
+            authorName: nil,
+            version: nil,
+            appID: "2868840",
+            publishedFileID: "123456",
+            method: .steamPipe,
+            relativePaths: ["Downloads/Steam-123456/mod.pck"],
+            totalBytes: 1,
+            completedAt: now
+        )
+
+        precondition(
+            DownloadTaskStore.hasMatchingHistory(for: steamTask, in: [steamHistory]),
+            "Steam task did not match its own source-qualified history"
+        )
+        precondition(
+            !DownloadTaskStore.hasMatchingHistory(for: supplyStationTask, in: [steamHistory]),
+            "Supply Station task incorrectly matched Steam history with the same AppID/PublishedFileID"
+        )
+        precondition(
+            !DownloadTaskStore.hasMatchingHistory(for: steamTask, in: []),
+            "completed task without matching history was not identified as orphaned"
+        )
     }
 
     private static func testPrerequisiteDownloadPlanStore() throws {

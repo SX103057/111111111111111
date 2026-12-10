@@ -1070,6 +1070,7 @@ enum SteamCMQRCodeAuthParser {
               let host = components.host?.lowercased(),
               components.user == nil,
               components.password == nil,
+              components.port == nil || components.port == 443,
               host == "s.team"
                 || host == "steamcommunity.com"
                 || host.hasSuffix(".steamcommunity.com")

@@ -110,3 +110,32 @@
 - PR #2 保持 Draft / Open / Unmerged。
 - main 未修改，未执行合并。
 - 本次没有改变 Steam 的访问控制，也没有绕过 STS2 Manifest 授权。
+
+## PR 代码审查补充 — Steam CDN 授权 host/vhost 修正（2026-12-10）
+
+### 发现与修正
+
+- Steam 内容服务器目录返回两个不同字段：物理服务器 `host` 与内容请求使用的虚拟主机 `vhost`。本项目构造 manifest/chunk URL 时使用 `vhost`，但先前请求 `ContentServerDirectory.GetCDNAuthToken#1` 时误传物理 `host`。
+- 当两个字段不同，token 请求所绑定的主机可能与实际下载 URL 不一致，导致需要 CDN token 的服务器无法通过授权重试。
+- 已改为两个请求都使用 `server.cdnAuthHostName`（当前映射为 `vhost`）。新增目录 fixture，明确令 `host=cache-b-edge.example.test`、`vhost=cache-b.example.test`，并断言 CDN 授权 host 选择 vhost。
+- 代码提交：`6be5f48c9a7d0cacc40bcf7cd9a2434cfd86c274`
+- 回归测试提交：`63354d2d56aea5f702bd2078d0a4d226f8efeff9`
+
+### CI #606 验证
+
+- [GitHub Actions Run #606](https://github.com/SX103057/q7m4v9c2-n8x5p1r6/actions/runs/48533554338) 成功，测试 head SHA：`63354d2d56aea5f702bd2078d0a4d226f8efeff9`。
+- iOS Release 编译成功；Smoke Tests 全部通过；本地 HTTP 下载进度/取消集成测试通过。
+- Steam 目录、PICS、匿名 CM UGC 授权、STS2 Manifest 授权、工坊查询/依赖及补给站目录/详情/descriptor 实时探测完成。
+- 手动 opt-in 的真实 Supply Station UGC 文件传输仍为 skipped，本次不声称新完成了一次真实文件传输。
+- unsigned IPA artifact：`16400830793`；ZIP 大小 1,579,043 bytes；SHA-256：`b0560645bbccfcb05b4133ab04e5a4383dbff88ded0a1be1e3993fa46d118e78`；过期时间 2026-12-17 11:19:53 UTC。
+
+### 凭证与文件边界审查摘要
+
+- Steam 显式 Manifest AccessDenied 不会退回未授权 CDN 请求；只有 transport/protocol unavailable 才尝试不带 request code 的公开路径。
+- Steam PICS token、depot key、Manifest Request Code 与 CDN token 均未发现被写入诊断日志的代码路径；日志对 URL query、常见 token/key/request-code 字段做脱敏。
+- Steam 与 Supply Station 任务 handler 按来源隔离。持久化任务记录只保存来源、条目 ID、状态和必要版本信息；含 URL scheme 的失败文本会在写入任务记录前替换为通用提示。
+- Supply Station descriptor 校验 HTTPS endpoint、token origin 与过期时间；CDN token 只在下载 session actor 中缓存；Supply Station 跨 origin 或非 HTTPS 重定向被拒绝。
+- Manifest 文件路径拒绝绝对路径、`.`/`..` 分量和符号链接条目；下载文件通过 staging 写入并在 SHA-1 校验成功后提交；失败会清理暂存与已发布文件。
+- 非阻塞优化观察：Steam CDN token 当前按每次 401/403 触发请求，未建立跨 chunk 的下载级 token cache。若以后有真实 Steam CDN token-auth 服务器导致每个 chunk 重复申请，再依据 expiry 实现有界缓存；当前未观察到该行为，也不作为本轮阻塞项。
+- Steam CDN 的 HTTP redirect 目前仍使用 URLSession 默认处理；没有证据表明临时授权参数被转发到第三方，也没有在不了解 Steam CDN 合法跳转行为前强行收紧。若后续出现跨主机 redirect 日志，再针对具体行为验证。
+

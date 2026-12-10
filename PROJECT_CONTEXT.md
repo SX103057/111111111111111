@@ -116,9 +116,10 @@
 - 功能分支：`feat/pics-workshop-depot-integrated`。最新应用代码测试 SHA 为 `63354d2d56aea5f702bd2078d0a4d226f8efeff9`；此后只有文档更新。分支 HEAD 会随文档提交移动，改代码前必须读取 GitHub 当前 branch ref。
 - CI #606 成功：iOS Release build、全部 Smoke Tests、本地 HTTP 进度/取消集成测试、Steam / PICS / CM / STS2 / 补给站在线探测通过。手动真实 Supply Station UGC 文件传输被跳过。
 - iPad 已验收：Steam 7 / 30 / 365 天排序和分页；补给站第 1、2 页预览图 Steam CM fallback 30/30；大型 STS2 Mod `3829924471`（用户此前测试）；前置依赖 UI 下载流程（用户此前测试）。这些项目不得因旧文档记录而重复列为必测。Steam QR 登录协议和版本候选解析有 CI 覆盖，但尚未把真实账号登录、登录后授权下载及历史版本选择的完整设备表现标为实机通过。
-- **已知待处理的数据管理问题：** `DownloadHistoryStore` 默认只保留 100 条；`record()` 超限时只保存最新 100 条，不会同步清理或归档被移除条目的下载文件。旧文件可能仍占用 Documents/Downloads，但失去历史页管理入口。发布前需决定保留、归档或显式清理策略；不得自动删除用户文件。
+- **历史容量策略（当前 SHA `212ce101`，等待 CI #623）：** `DownloadHistoryStore` 默认仍为 100 条；到达上限会在下载前以明确错误阻止新任务，`load()` 保留并显示已有所有记录，不再 `.prefix(maximumEntries)` 隐藏旧索引，`record()` 不再替换最旧条目。用户删除历史时才会删除该条目追踪的本地文件。旧版本已经丢失索引的目录无法从旧 JSON 自动恢复；不能自动清理这些未知归属的文件。
 - **已由 CI #614 验证：** 已完成任务与历史记录核对现在同时比较来源、AppID 和 PublishedFileID；Steam QR 挑战 URL 拒绝非默认 HTTPS 端口；Steam 账号会话 Vault 将 Keychain 读取、写入和清除串行化，避免清除后旧读取结果重新缓存。
-- **等待 CI #619：** Steam 下载失败时仅尝试删除空的 app-owned 输出目录；先用 `lstat` 排除符号链接和非目录，再用 POSIX `rmdir`，不会递归删除非空目录。85 项 smoke suite 新增了空/非空/目录越界/符号链接清理测试。CI #618 首次失败是调用签名不一致，已经修复；不把 #618 计作逻辑测试失败。
+- **已由 CI #619 验证：** Steam 下载失败时仅尝试删除空的 app-owned 输出目录；先用 `lstat` 排除符号链接和非目录，再用 POSIX `rmdir`，不会递归删除非空目录。
+- **等待 CI #623：** Steam 直链会为本次任务分配唯一目录，避免失败清理误删此前已有的空目录。历史达到 100 条时，在下载前阻止新任务，不丢旧索引；新增容量和目录冲突回归测试。
 - PR #2 仍为 Draft / Open / Unmerged；`main` 未修改。未经用户明确授权不得合并。
 - 最近一次成功构建的 unsigned IPA Artifact #16404165737：<https://github.com/SX103057/q7m4v9c2-n8x5p1r6/actions/runs/48540855718/artifacts/16404165737>；SHA-256 `a5a318a0dd3d28d09c3c9061ca4a3f975e52ea38b79d73e6791a3d1b6b5122a4`；到期时间 2026-12-17 12:02:25 UTC。该产物不包含等待 #618 验证的 Steam 下载目录清理变更；安装前必须签名。
 - 仓库当前为 Public；项目许可证尚未指定。提交前检查密钥、账号凭据和私人数据。

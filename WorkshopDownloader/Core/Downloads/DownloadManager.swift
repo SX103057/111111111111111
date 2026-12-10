@@ -128,7 +128,16 @@ enum DownloadRedirectPolicy: Sendable {
     }
 
     private static func isHTTPS(_ url: URL) -> Bool {
-        url.scheme?.lowercased() == "https" && url.host?.isEmpty == false
+        guard let components = URLComponents(
+            url: url,
+            resolvingAgainstBaseURL: false
+        ) else {
+            return false
+        }
+        return components.scheme?.lowercased() == "https"
+            && components.host?.isEmpty == false
+            && components.user == nil
+            && components.password == nil
     }
 
     private static func effectivePort(_ url: URL) -> Int {

@@ -30,7 +30,7 @@
 7. 输出未签名 IPA 只是构建产物；安装前仍需由用户通过自己的合法签名方式签名。
 
 非目标和明确边界：
-- 不要求、收集或保存 Steam 密码、Cookie、刷新令牌或其他账号凭据。
+- 不收集 Steam 密码或 Cookie。Steam 浏览默认匿名；应用提供用户主动发起的官方二维码登录。二维码登录返回的刷新令牌默认仅保存在应用进程内；只有用户明确启用“在此设备记住 Steam 登录”时才保存在系统 Keychain，访问级别为 `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`。用户可清除本应用保存的会话。该登录仅提供账号会话，不保证 Steam 会授权访问任意具体工坊内容。
 - 不尝试访问私有、付费、已删除、被限制或用户无权访问的项目。
 - 不绕过 Steam 访问控制、加密、速率限制或补给站的访问限制。
 - 不能假定所有 Steam 工坊条目都可匿名下载。
@@ -90,7 +90,9 @@
 - SteamPipe 路径包含内容服务器目录、Manifest 获取与解析、Depot key 获取、Chunk 下载/解密/解压、Adler32 / SHA-1 校验、磁盘暂存和事务式文件组装。
 - CDN 授权请求对齐实际内容 URL 使用的虚拟主机 `vhost`；避免把物理 `host` 误传给 token 请求。该修复及回归测试已通过 CI #606。
 - Steam 的明确 Manifest `AccessDenied` 必须原样作为授权拒绝处理；不能将它降级为普通网络错误，也不能绕过 Steam 访问控制。
-- STS2 匿名 Manifest 样本曾有 5 个请求返回 `EResult=15 (AccessDenied)`。这说明部分 STS2 内容不能通过当前匿名路径下载，不代表 Steam Workshop 详情、PICS 或所有其他游戏的公开内容均不可用。
+- Steam 官方二维码登录已实现：BeginAuthSessionViaQR / PollAuthSessionStatus、挑战 URL 白名单校验、账号 CM Logon 验证和可选 Keychain 记住会话。刷新令牌不写入任务记录或诊断日志；真实账号登录和登录后 STS2 内容访问授权尚无 iPad 实机验收结论。
+- Steam Workshop 版本选择已实现：读取 AuthorSnapshot 和 Saved Change History，与当前 PICS Workshop Depot 分支 Manifest 进行精确匹配，候选项显示来源、Manifest ID、游戏兼容范围和日期。没有匹配的历史快照会排除，不会猜测分支；选择后将准确的 branch / Manifest ID 固定进下载任务。
+- - STS2 匿名 Manifest 样本曾有 5 个请求返回 `EResult=15 (AccessDenied)`。这说明部分 STS2 内容不能通过当前匿名路径下载，不代表 Steam Workshop 详情、PICS 或所有其他游戏的公开内容均不可用。
 
 ### 尖塔补给站
 
@@ -111,9 +113,9 @@
 ### 当前验证与仓库状态
 
 - 工作仓库：`https://github.com/SX103057/q7m4v9c2-n8x5p1r6`；默认分支 `main` 当前 SHA 为 `f01900b5d8be74e34fc3ac2f611a430ef0d77e97`。
-- 功能分支：`feat/pics-workshop-depot-integrated`。截至本次文档更新，分支 HEAD 为 `890aef1a2d5db9f07ecd8d0502514b3b03e4f6ee`；该提交仅更新文档。最新应用代码测试 SHA 为 `63354d2d56aea5f702bd2078d0a4d226f8efeff9`。
+- 功能分支：`feat/pics-workshop-depot-integrated`。最新应用代码测试 SHA 为 `63354d2d56aea5f702bd2078d0a4d226f8efeff9`；此后只有文档更新。分支 HEAD 会随文档提交移动，改代码前必须读取 GitHub 当前 branch ref。
 - CI #606 成功：iOS Release build、全部 Smoke Tests、本地 HTTP 进度/取消集成测试、Steam / PICS / CM / STS2 / 补给站在线探测通过。手动真实 Supply Station UGC 文件传输被跳过。
-- iPad 已验收：Steam 7 / 30 / 365 天排序和分页；补给站第 1、2 页预览图 Steam CM fallback 30/30；大型 STS2 Mod `3829924471`（用户此前测试）；前置依赖 UI 下载流程（用户此前测试）。这些项目不得因旧文档记录而重复列为必测。
+- iPad 已验收：Steam 7 / 30 / 365 天排序和分页；补给站第 1、2 页预览图 Steam CM fallback 30/30；大型 STS2 Mod `3829924471`（用户此前测试）；前置依赖 UI 下载流程（用户此前测试）。这些项目不得因旧文档记录而重复列为必测。Steam QR 登录协议和版本候选解析有 CI 覆盖，但尚未把真实账号登录、登录后授权下载及历史版本选择的完整设备表现标为实机通过。
 - PR #2 仍为 Draft / Open / Unmerged；`main` 未修改。未经用户明确授权不得合并。
 - 最新 unsigned IPA Artifact #16400830793：<https://github.com/SX103057/q7m4v9c2-n8x5p1r6/actions/runs/48533554338/artifacts/16400830793>；SHA-256 `b0560645bbccfcb05b4133ab04e5a4383dbff88ded0a1be1e3993fa46d118e78`；到期时间 2026-12-17 11:19:53 UTC。安装前必须签名。
 - 仓库当前为 Public；项目许可证尚未指定。提交前检查密钥、账号凭据和私人数据。

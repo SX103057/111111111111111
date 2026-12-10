@@ -62,6 +62,11 @@ struct SteamCDNServer: Decodable, Hashable, Sendable {
         allowedAppIDs.isEmpty || allowedAppIDs.contains(appID)
     }
 
+    /// Steam's CDN auth token is bound to the virtual host used for the content URL.
+    /// This is intentionally distinct from the physical server host when the directory
+    /// returns different values for `host` and `vhost`.
+    var cdnAuthHostName: String { vHost }
+
     var directRequestEndpoints: [(scheme: String, port: Int)] {
         switch httpsSupport.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "mandatory":
@@ -424,7 +429,7 @@ struct SteamContentDirectoryClient {
                     authTokenRequested = true
 
                     do {
-                        let query = try await cdnAuthTokenProvider(server.host)
+                        let query = try await cdnAuthTokenProvider(server.cdnAuthHostName)
                         guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                             throw SteamContentDirectoryError.invalidRequest
                         }
@@ -569,7 +574,7 @@ struct SteamContentDirectoryClient {
                     authTokenRequested = true
 
                     do {
-                        let query = try await cdnAuthTokenProvider(server.host)
+                        let query = try await cdnAuthTokenProvider(server.cdnAuthHostName)
                         let authenticatedURLs = Self.chunkCandidateURLs(
                             server: server,
                             depotID: depotID,

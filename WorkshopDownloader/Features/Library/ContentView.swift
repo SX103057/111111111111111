@@ -638,7 +638,7 @@ struct ContentView: View {
                 }
 
                 if discoverySource == .supplyStation && !supplyStationItems.isEmpty {
-                    supplyStationResultsSection
+                    supplyStationResultsSection(scrollProxy: scrollProxy)
                 }
 
                 if discoverySource == .supplyStation && supplyStationItems.isEmpty && !isBrowsingSupplyStation && supplyStationError == nil {
@@ -687,8 +687,8 @@ struct ContentView: View {
         }
     }
 
-    private var supplyStationResultsSection: some View {
-        LazyVStack(alignment: .leading, spacing: 10) {
+    private func supplyStationResultsSection(scrollProxy: ScrollViewProxy) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(supplyStationResultsAreStale
                     ? "上次成功结果 · 第 \(supplyStationPage) 页（本次请求失败）"
@@ -697,65 +697,68 @@ struct ContentView: View {
                 Spacer()
                 if isBrowsingSupplyStation { ProgressView() }
             }
+            .id("supply-station-results-top")
 
-            ForEach(supplyStationItems) { item in
-                HStack(alignment: .top, spacing: 10) {
-                    WorkshopPreviewImage(publishedFileID: item.publishedFileID, urls: item.previewURLs, contentMode: .fill, sourceName: "补给站")
-                        .frame(width: 76, height: 58)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(item.title)
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(2)
-                        Text("补给站提供 · AppID " + (item.appID.map { String($0) } ?? "未知") + " · ID " + item.publishedFileID)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                        if item.steamPreviewURL != nil {
-                            Text("预览图来自 Steam；条目介绍与下载仍来自补给站")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                        if !item.description.isEmpty {
-                            WorkshopPlainTextView(
-                                source: item.description,
-                                font: .caption2,
-                                lineLimit: 2,
-                                isSelectable: false
-                            )
-                            .foregroundStyle(.secondary)
-                        }
-                        if !item.tags.isEmpty {
-                            Text(item.tags.joined(separator: " · "))
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
+            LazyVStack(alignment: .leading, spacing: 10) {
+                    ForEach(supplyStationItems) { item in
+                    HStack(alignment: .top, spacing: 10) {
+                        WorkshopPreviewImage(publishedFileID: item.publishedFileID, urls: item.previewURLs, contentMode: .fill, sourceName: "补给站")
+                            .frame(width: 76, height: 58)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+    
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(item.title)
+                                .font(.subheadline.weight(.semibold))
                                 .lineLimit(2)
-                        }
-                        let metrics = [
-                            item.lifetimeSubscriptions.map { "累计订阅 \(NumberFormatter.localizedString(from: NSNumber(value: $0), number: .decimal))" },
-                            item.subscriptions.map { "订阅 \(NumberFormatter.localizedString(from: NSNumber(value: $0), number: .decimal))" },
-                            item.views.map { "浏览 \(NumberFormatter.localizedString(from: NSNumber(value: $0), number: .decimal))" }
-                        ].compactMap { $0 }
-                        if !metrics.isEmpty {
-                            Text(metrics.joined(separator: " · "))
+                            Text("补给站提供 · AppID " + (item.appID.map { String($0) } ?? "未知") + " · ID " + item.publishedFileID)
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
+                            if item.steamPreviewURL != nil {
+                                Text("预览图来自 Steam；条目介绍与下载仍来自补给站")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            if !item.description.isEmpty {
+                                WorkshopPlainTextView(
+                                    source: item.description,
+                                    font: .caption2,
+                                    lineLimit: 2,
+                                    isSelectable: false
+                                )
+                                .foregroundStyle(.secondary)
+                            }
+                            if !item.tags.isEmpty {
+                                Text(item.tags.joined(separator: " · "))
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(2)
+                            }
+                            let metrics = [
+                                item.lifetimeSubscriptions.map { "累计订阅 \(NumberFormatter.localizedString(from: NSNumber(value: $0), number: .decimal))" },
+                                item.subscriptions.map { "订阅 \(NumberFormatter.localizedString(from: NSNumber(value: $0), number: .decimal))" },
+                                item.views.map { "浏览 \(NumberFormatter.localizedString(from: NSNumber(value: $0), number: .decimal))" }
+                            ].compactMap { $0 }
+                            if !metrics.isEmpty {
+                                Text(metrics.joined(separator: " · "))
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
+    
+                        Spacer(minLength: 4)
+                        Button("查看") {
+                            Task { await lookupSupplyStationItem(item) }
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(isBrowsingSupplyStation || isLookingUpSupplyStation)
                     }
-
-                    Spacer(minLength: 4)
-                    Button("查看") {
-                        Task { await lookupSupplyStationItem(item) }
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(isBrowsingSupplyStation || isLookingUpSupplyStation)
+                    .padding(.vertical, 4)
                 }
-                .padding(.vertical, 4)
             }
 
             HStack(spacing: 12) {
                 Button {
-                    Task { await searchSupplyStation(page: supplyStationPage - 1) }
+                    browseSupplyStationToPage(supplyStationPage - 1, scrollProxy: scrollProxy)
                 } label: {
                     Label("上一页", systemImage: "chevron.left")
                 }
@@ -769,7 +772,7 @@ struct ContentView: View {
                 Spacer(minLength: 8)
 
                 Button {
-                    Task { await searchSupplyStation(page: supplyStationPage + 1) }
+                    browseSupplyStationToPage(supplyStationPage + 1, scrollProxy: scrollProxy)
                 } label: {
                     HStack(spacing: 4) {
                         Text(isBrowsingSupplyStation ? "加载中" : "下一页")
@@ -2099,6 +2102,29 @@ struct ContentView: View {
             }
             SteamDiagnosticLog.shared.append(
                 "Workshop pagination scroll request issued: page=\(browsePage), target=steam-workshop-results-top."
+            )
+        }
+    }
+
+    @MainActor
+    private func browseSupplyStationToPage(_ targetPage: Int, scrollProxy: ScrollViewProxy) {
+        let previousPage = supplyStationPage
+        Task { @MainActor in
+            await searchSupplyStation(page: targetPage)
+            guard discoverySource == .supplyStation,
+                  supplyStationPage == targetPage,
+                  supplyStationPage != previousPage,
+                  !supplyStationItems.isEmpty else {
+                return
+            }
+
+            // Wait for SwiftUI to apply the new catalog page before resolving the stable header anchor.
+            await Task.yield()
+            withAnimation(.easeInOut(duration: 0.25)) {
+                scrollProxy.scrollTo("supply-station-results-top", anchor: .top)
+            }
+            SteamDiagnosticLog.shared.append(
+                "Workshop pagination scroll request issued: source=supplyStation, page=\\(supplyStationPage), target=supply-station-results-top."
             )
         }
     }

@@ -798,6 +798,22 @@ enum ManifestParserSmokeTests {
         precondition(reloaded[1].relativePaths.count == 2, "Steam file list did not survive reload")
         precondition(reloaded[0].version == supplyStationVersion, "Supply Station wrev2 token did not survive history reload")
         precondition(reloaded[1].version == steamVersion, "Steam revision token did not survive history reload")
+
+        // A lower configured limit must not hide existing records from the user.
+        let restrictiveReload = DownloadHistoryStore(
+            fileManager: fileManager,
+            directoryURL: support,
+            maximumEntries: 1
+        )
+        let allPreservedEntries = try restrictiveReload.load()
+        precondition(allPreservedEntries.count == 2, "loading with a lower limit silently hid old history entries")
+        do {
+            try restrictiveReload.ensureCanRecord()
+            preconditionFailure("restrictive history store allowed an extra download")
+        } catch DownloadHistoryStoreError.capacityReached(let maximum) {
+            precondition(maximum == 1, "restrictive history store reported an incorrect limit")
+        }
+
         precondition(
             DownloadHistoryRevisionToken.compare(
                 saved: reloaded[0].version,
@@ -835,18 +851,35 @@ enum ManifestParserSmokeTests {
             documentsDirectory: documents,
             completedAt: Date(timeIntervalSince1970: 100)
         )
-        let limited = try limitedStore.record(
-            source: .steamAnonymous,
-            sourceItemID: "3677098410",
-            title: "Second",
-            appID: "646570",
-            publishedFileID: "3677098410",
-            method: .directFile,
-            fileURLs: [steamManifestFile],
-            documentsDirectory: documents,
-            completedAt: Date(timeIntervalSince1970: 200)
+        do {
+            try limitedStore.ensureCanRecord()
+            preconditionFailure("history capacity preflight allowed a download after reaching its limit")
+        } catch DownloadHistoryStoreError.capacityReached(let maximum) {
+            precondition(maximum == 1, "history capacity error reported the wrong configured limit")
+        }
+        do {
+            _ = try limitedStore.record(
+                source: .steamAnonymous,
+                sourceItemID: "3677098410",
+                title: "Second",
+                appID: "646570",
+                publishedFileID: "3677098410",
+                method: .directFile,
+                fileURLs: [steamManifestFile],
+                documentsDirectory: documents,
+                completedAt: Date(timeIntervalSince1970: 200)
+            )
+            preconditionFailure("history record silently replaced an older entry at capacity")
+        } catch DownloadHistoryStoreError.capacityReached(let maximum) {
+            precondition(maximum == 1, "history record reported the wrong configured limit")
+        }
+        let limited = try limitedStore.load()
+        precondition(limited.count == 1 && limited[0].title == "First", "history capacity discarded the previously stored entry")
+        precondition(
+            fileManager.fileExists(atPath: supplyStationArchiveFile.path)
+                && fileManager.fileExists(atPath: steamManifestFile.path),
+            "history capacity handling deleted a previously downloaded file"
         )
-        precondition(limited.count == 1 && limited[0].title == "Second", "history retention limit was not enforced")
 
         let removed = try store.remove(
             id: supplyStationEntries[0].id,
@@ -1943,10 +1976,27 @@ enum ManifestParserSmokeTests {
         try fileManager.createDirectory(at: downloads, withIntermediateDirectories: true)
         defer { try? fileManager.removeItem(at: root) }
 
+        let freeBaseName = "new-mod"
+        precondition(
+            DownloadOutputDirectoryCleanup.uniqueDirectoryName(baseName: freeBaseName, under: downloads) == freeBaseName,
+            "unused output directory name was not retained"
+        )
+
         let emptyDirectory = downloads.appendingPathComponent("empty-mod", isDirectory: true)
         try fileManager.createDirectory(at: emptyDirectory, withIntermediateDirectories: false)
-        DownloadOutputDirectoryCleanup.removeIfEmpty(emptyDirectory, under: downloads)
-        precondition(!fileManager.fileExists(atPath: emptyDirectory.path), "empty app-owned output directory was not removed")
+        let collisionName = DownloadOutputDirectoryCleanup.uniqueDirectoryName(
+            baseName: "empty-mod",
+            under: downloads
+        )
+        precondition(collisionName != "empty-mod" && collisionName.hasPrefix("empty-mod-"), "existing empty folder was reused")
+        DownloadOutputDirectoryCleanup.removeIfEmpty(
+            downloads.appendingPathComponent(collisionName, isDirectory: true),
+            under: downloads
+        )
+        precondition(
+            fileManager.fileExists(atPath: emptyDirectory.path),
+            "failed-download cleanup could remove a pre-existing empty user folder"
+        )
 
         let nonEmptyDirectory = downloads.appendingPathComponent("non-empty-mod", isDirectory: true)
         try fileManager.createDirectory(at: nonEmptyDirectory, withIntermediateDirectories: false)

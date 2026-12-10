@@ -129,7 +129,7 @@ struct SupplyStationDownloadTaskHandler: DownloadTaskSourceHandler {
             )
             let resourceSource = try await session.makeResourceSource()
             try Task.checkCancellation()
-            let (_, outputDirectory) = try createUniqueOutputDirectory(
+            let (outputDirectoryName, outputDirectory) = try createUniqueOutputDirectory(
                 title: title,
                 publishedFileID: publishedFileID
             )

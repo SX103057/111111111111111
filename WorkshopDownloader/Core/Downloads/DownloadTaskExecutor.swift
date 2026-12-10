@@ -257,8 +257,7 @@ struct SteamAnonymousDownloadTaskHandler: DownloadTaskSourceHandler {
         let directory = downloads.appendingPathComponent(name, isDirectory: true)
         DownloadOutputDirectoryCleanup.removeIfEmpty(
             directory,
-            under: downloads,
-            fileManager: fileManager
+            under: downloads
         )
     }
 
@@ -274,8 +273,7 @@ struct SteamAnonymousDownloadTaskHandler: DownloadTaskSourceHandler {
         let downloads = documents.appendingPathComponent("Downloads", isDirectory: true)
         DownloadOutputDirectoryCleanup.removeIfEmpty(
             directory,
-            under: downloads,
-            fileManager: fileManager
+            under: downloads
         )
     }
 

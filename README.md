@@ -1,6 +1,6 @@
 # Workshop Downloader for iOS
 
-面向 iPhone / iPad 的原生 SwiftUI Steam Workshop 下载器。首要应用场景是《Slay the Spire 2》（STS2，AppID `2868840`），下载协议保持通用。应用只处理所选来源实际允许访问的内容，不要求用户输入 Steam 登录凭据，不绕过访问控制、不伪造授权。
+面向 iPhone / iPad 的原生 SwiftUI Steam Workshop 下载器。首要应用场景是《Slay the Spire 2》（STS2，AppID `2868840`），下载协议保持通用。Steam 浏览默认无需登录；应用另提供用户主动发起的 Steam 官方二维码登录，不收集 Steam 密码或 Cookie。刷新令牌默认仅保存在应用进程内；用户明确选择“在此设备记住”后才写入本机 Keychain，也可随时清除。是否能下载具体内容仍由 Steam 服务端授权决定；应用不绕过访问控制、不伪造授权。
 
 ## 当前开发状态
 
@@ -13,6 +13,7 @@
 - 大型 STS2 Mod `3829924471` 已由用户此前实机测试；前置依赖下载与继续主 Mod 的 UI 流程也已在此前验收。二者都不属于当前强制重测项。
 - 补给站 UGC 已有真实文件下载成功记录，包括此前 iPad 对条目 `3851660845` 的 4 文件 / 53 分块 / 约 51.6 MB 下载与完整性验证。不能把 #606 的 skipped 误写成 UGC 链路未验证。
 - 最近代码审查修复了 Steam CDN 授权的 `host` / `vhost` 不一致问题；Manifest 与 Chunk 的 CDN token 请求现在使用内容 URL 对应的虚拟主机，新增回归 fixture，已由 #606 验证。
+- Steam 官方二维码登录和按作者快照 / 保存的更新历史选择 Workshop Manifest 版本的代码已接入，并有协议解析与版本匹配 smoke tests。真实账号扫码登录、登录后具体 STS2 内容是否获 Steam 授权，尚无当前 PR 的 iPad 实机验收结论；登录不保证突破 Steam 对具体内容的权限限制。
 - 最新未签名 IPA：[Artifact #16400830793](https://github.com/SX103057/q7m4v9c2-n8x5p1r6/actions/runs/48533554338/artifacts/16400830793)，SHA-256：`b0560645bbccfcb05b4133ab04e5a4383dbff88ded0a1be1e3993fa46d118e78`，于 2026-12-17 11:19:53 UTC 到期。安装前必须使用自己的合法签名方式签名。
 - 仓库目前为 **Public**，尚未指定项目许可证。公开仓库提交前继续检查密钥、账号凭据和私人数据。
 
@@ -35,10 +36,11 @@
 
 - Steam 公开工坊条目详情查询（AppID + PublishedFileID）。
 - Steam PICS AppInfo 解析 `depots.workshopdepot`。
-- 匿名 Steam CM 会话、manifest request code、CDN token 与 depot key 请求。
+- 匿名 Steam CM 会话、manifest request code、CDN token 与 depot key 请求；可选 Steam 官方二维码登录，登录后用刷新令牌建立账号 CM 会话。密码和 Cookie 不由应用收集；令牌默认仅存内存，只有用户显式选择记住时才保存到本机 Keychain。
 - Steam Depot Manifest 解析、chunk 解密/解压、Adler32 / SHA-1 校验及事务式文件组装。
 - 普通公开直链下载，应用自有 staging 文件默认上限 256 MiB。
 - Steam Manifest 明确返回 AccessDenied 时，持久化为独立失败类型并展示授权拒绝说明；不把普通网络错误误标为授权问题，也不尝试未授权 CDN 回退。
+- 支持从 Steam 作者快照或保存的更新历史中解析版本候选，并与当前 Workshop Depot 的真实分支 Manifest 映射匹配后供用户选择；未匹配的快照不会猜测分支。协议和匹配逻辑有 CI 测试，设备端版本选择与下载验收仍需单独确认。
 
 ### Spire Supply Station（尖塔补给站）
 

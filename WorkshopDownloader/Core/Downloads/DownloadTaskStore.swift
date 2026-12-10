@@ -190,7 +190,20 @@ struct DownloadTaskStore {
         var records = try load()
         while records.count >= maximumEntries {
             guard let removableIndex = records.indices
-                .filter({ records[$0].status.isTerminal })
+                .filter({ index in
+                    let record = records[index]
+                    switch record.status {
+                    case .failed, .cancelled, .interrupted:
+                        return true
+                    case .completed:
+                        // A completed task with a history-write warning is the only
+                        // remaining in-app pointer to downloaded files. Keep it until
+                        // the user explicitly dismisses the warning.
+                        return record.errorMessage == nil
+                    case .queued, .running:
+                        return false
+                    }
+                })
                 .min(by: { records[$0].updatedAt < records[$1].updatedAt }) else {
                 throw DownloadTaskStoreError.capacityReached
             }
@@ -373,6 +386,20 @@ struct DownloadTaskStore {
                 && entry.appID == appID
                 && entry.publishedFileID == publishedFileID
         }
+    }
+
+    /// Only completed tasks with a matching history row can be silently reconciled away.
+    /// A completed task carrying an error message represents a downloaded file whose
+    /// history write failed; it must remain visible until the user dismisses that warning.
+    static func shouldRemoveCompletedTaskWithoutHistory(
+        _ record: DownloadTaskRecord,
+        in entries: [DownloadHistoryEntry]
+    ) -> Bool {
+        guard record.status == .completed,
+              record.errorMessage == nil else {
+            return false
+        }
+        return !hasMatchingHistory(for: record, in: entries)
     }
 
     private static func nextQueueOrder(after records: [DownloadTaskRecord]) throws -> Int64 {

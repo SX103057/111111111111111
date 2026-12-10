@@ -136,6 +136,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testDownloadArchiveExporter") { try testDownloadArchiveExporter() }
         try runSmokeTest("testDownloadTaskStore") { try testDownloadTaskStore() }
         try runSmokeTest("testCompletedTaskHistoryMatchesSource") { try testCompletedTaskHistoryMatchesSource() }
+        try runSmokeTest("testDownloadOutputDirectoryCleanup") { try testDownloadOutputDirectoryCleanup() }
         try runSmokeTest("testPrerequisiteDownloadPlanStore") { try testPrerequisiteDownloadPlanStore() }
         try await runAsyncSmokeTest("testDownloadTaskExecutorRegistry") { try await testDownloadTaskExecutorRegistry() }
         try await runAsyncSmokeTest("testSteamHandlerRejectsInvalidTasksBeforeNetwork") { try await testSteamHandlerRejectsInvalidTasksBeforeNetwork() }
@@ -1932,6 +1933,45 @@ enum ManifestParserSmokeTests {
             !DownloadTaskStore.hasMatchingHistory(for: steamTask, in: []),
             "completed task without matching history was not identified as orphaned"
         )
+    }
+
+    private static func testDownloadOutputDirectoryCleanup() throws {
+        let fileManager = FileManager.default
+        let root = fileManager.temporaryDirectory
+            .appendingPathComponent("WorkshopDownloader-DirectoryCleanup-\(UUID().uuidString)", isDirectory: true)
+        let downloads = root.appendingPathComponent("Downloads", isDirectory: true)
+        try fileManager.createDirectory(at: downloads, withIntermediateDirectories: true)
+        defer { try? fileManager.removeItem(at: root) }
+
+        let emptyDirectory = downloads.appendingPathComponent("empty-mod", isDirectory: true)
+        try fileManager.createDirectory(at: emptyDirectory, withIntermediateDirectories: false)
+        DownloadOutputDirectoryCleanup.removeIfEmpty(emptyDirectory, under: downloads, fileManager: fileManager)
+        precondition(!fileManager.fileExists(atPath: emptyDirectory.path), "empty app-owned output directory was not removed")
+
+        let nonEmptyDirectory = downloads.appendingPathComponent("non-empty-mod", isDirectory: true)
+        try fileManager.createDirectory(at: nonEmptyDirectory, withIntermediateDirectories: false)
+        let keepFile = nonEmptyDirectory.appendingPathComponent("untracked.txt")
+        try Data("keep".utf8).write(to: keepFile)
+        DownloadOutputDirectoryCleanup.removeIfEmpty(nonEmptyDirectory, under: downloads, fileManager: fileManager)
+        precondition(fileManager.fileExists(atPath: keepFile.path), "cleanup deleted an untracked file")
+        precondition(fileManager.fileExists(atPath: nonEmptyDirectory.path), "cleanup deleted a non-empty folder")
+
+        let outsideDirectory = root.appendingPathComponent("outside", isDirectory: true)
+        try fileManager.createDirectory(at: outsideDirectory, withIntermediateDirectories: false)
+        DownloadOutputDirectoryCleanup.removeIfEmpty(outsideDirectory, under: downloads, fileManager: fileManager)
+        precondition(fileManager.fileExists(atPath: outsideDirectory.path), "cleanup removed a folder outside Downloads")
+
+        let symlinkTarget = downloads.appendingPathComponent("symlink-target", isDirectory: true)
+        try fileManager.createDirectory(at: symlinkTarget, withIntermediateDirectories: false)
+        let symlink = downloads.appendingPathComponent("symlink-mod", isDirectory: true)
+        try fileManager.createSymbolicLink(at: symlink, withDestinationURL: symlinkTarget)
+        DownloadOutputDirectoryCleanup.removeIfEmpty(symlink, under: downloads, fileManager: fileManager)
+        let symlinkAttributes = try fileManager.attributesOfItem(atPath: symlink.path)
+        precondition(
+            symlinkAttributes[.type] as? FileAttributeType == .typeSymbolicLink,
+            "cleanup followed or removed a symbolic-link output directory"
+        )
+        precondition(fileManager.fileExists(atPath: symlinkTarget.path), "cleanup removed a symlink target")
     }
 
     private static func testPrerequisiteDownloadPlanStore() throws {

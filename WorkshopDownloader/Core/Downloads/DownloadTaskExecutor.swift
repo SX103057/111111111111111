@@ -169,6 +169,7 @@ struct SteamAnonymousDownloadTaskHandler: DownloadTaskSourceHandler {
                     suggestedFileName: item.fileName,
                     outputDirectoryName: outputDirectoryName,
                     expectedFileSizeBytes: item.fileSize,
+                    redirectPolicy: .httpsOnly,
                     progress: progress
                 )
             } catch {

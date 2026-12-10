@@ -529,6 +529,7 @@ enum DownloadHistoryStoreError: LocalizedError {
     case fileDeletionFailed
     case directoryCleanupFailed
     case invalidRecord
+    case capacityReached(Int)
     case storeTooLarge
 
     var errorDescription: String? {
@@ -545,6 +546,8 @@ enum DownloadHistoryStoreError: LocalizedError {
             return "清理下载文件夹失败；历史记录已保留，请重试。"
         case .invalidRecord:
             return "下载历史记录格式无效。"
+        case .capacityReached(let maximum):
+            return "下载历史已达到上限（\(maximum) 条）。请先删除不再需要的历史记录；删除记录会同时删除对应的本地文件。"
         case .storeTooLarge:
             return "下载历史文件超过允许大小，未覆盖原记录。"
         }
@@ -603,10 +606,23 @@ struct DownloadHistoryStore {
             throw DownloadHistoryStoreError.invalidRecord
         }
 
-        return Array(
-            entries.sorted { $0.completedAt > $1.completedAt }
-                .prefix(maximumEntries)
-        )
+        // Preserve every stored entry even when a caller configures a lower
+        // maximumEntries value. Capacity limits may block new downloads, but must
+        // never hide or silently discard previously recorded downloads.
+        return entries.sorted { $0.completedAt > $1.completedAt }
+    }
+
+    /// Fail before network transfer when the completed-download index is full.
+    /// Deleting a history entry also deletes its tracked local files, so the user
+    /// must make that decision explicitly in the history UI.
+    func ensureCanRecord() throws {
+        try ensureCapacity(try load().count)
+    }
+
+    private func ensureCapacity(_ currentCount: Int) throws {
+        guard currentCount < maximumEntries else {
+            throw DownloadHistoryStoreError.capacityReached(maximumEntries)
+        }
     }
 
     @discardableResult
@@ -642,6 +658,11 @@ struct DownloadHistoryStore {
         if source == .steamAnonymous, appID == nil || publishedFileID == nil {
             throw DownloadHistoryStoreError.invalidRecord
         }
+
+        // Check capacity before inspecting output files. Callers also preflight
+        // this before starting a network request; this is the final race-safe guard.
+        var entries = try load()
+        try ensureCapacity(entries.count)
 
         var relativePaths: [String] = []
         var totalBytes: Int64 = 0
@@ -682,14 +703,10 @@ struct DownloadHistoryStore {
             throw DownloadHistoryStoreError.invalidRecord
         }
 
-        var entries = try load()
         entries.insert(entry, at: 0)
-        let boundedEntries = Array(
-            entries.sorted { $0.completedAt > $1.completedAt }
-                .prefix(maximumEntries)
-        )
-        try save(boundedEntries)
-        return boundedEntries
+        let sortedEntries = entries.sorted { $0.completedAt > $1.completedAt }
+        try save(sortedEntries)
+        return sortedEntries
     }
 
     /// Deletes the entry's app-owned regular files before removing its history record.

@@ -485,12 +485,7 @@ struct SteamWorkshopClient: Sendable {
         }
 
         let rawFileURL = stringValue(item["file_url"])
-        let resolvedFileURL = rawFileURL.flatMap { URL(string: $0) }.flatMap { url -> URL? in
-            guard let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" else {
-                return nil
-            }
-            return url
-        }
+        let resolvedFileURL = rawFileURL.flatMap(Self.validatedDownloadURL)
 
         let rawPreviewURL = stringValue(item["preview_url"])
         let previewURL = rawPreviewURL.flatMap(URL.init(string:))
@@ -519,6 +514,18 @@ struct SteamWorkshopClient: Sendable {
             timeUpdated: int64Value(item["time_updated"]),
             requiredItems: nil
         )
+    }
+
+    static func validatedDownloadURL(_ value: String) -> URL? {
+        guard let components = URLComponents(string: value),
+              components.scheme?.lowercased() == "https",
+              let host = components.host, !host.isEmpty,
+              components.user == nil,
+              components.password == nil,
+              let url = components.url else {
+            return nil
+        }
+        return url
     }
 
     /// Fetches display-only preview images for a page of externally sourced Workshop items.

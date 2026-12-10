@@ -375,7 +375,8 @@ struct ContentView: View {
     private var discoveryContent: some View {
         ScrollViewReader { scrollProxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 18) {
+                // Keep section-level scroll anchors mounted. Lazy result rows remain lazy below.
+                VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("STS2 工坊下载")
                         .font(.headline)
@@ -517,7 +518,9 @@ struct ContentView: View {
                         .foregroundStyle(.red)
                 }
                 if discoverySource == .steam && !browseItems.isEmpty {
-                    LazyVStack(alignment: .leading, spacing: 10) {
+                    // Keep the heading/scroll target in a regular stack so LazyVStack
+                    // cannot recycle it while the user is near the pagination controls.
+                    VStack(alignment: .leading, spacing: 10) {
                         HStack {
                             Text(browseResultsAreStale
                                 ? (isBrowsing
@@ -525,11 +528,13 @@ struct ContentView: View {
                                     : "上次成功结果 · 第 \(browsePage) 页（本次搜索失败）")
                                 : "公开工坊结果 · 第 \(browsePage) 页")
                                 .font(.headline)
-                                .id("steam-workshop-results-top")
                             Spacer()
                             if isBrowsing { ProgressView() }
                         }
-                        ForEach(browseItems) { item in
+                        .id("steam-workshop-results-top")
+
+                        LazyVStack(alignment: .leading, spacing: 10) {
+                            ForEach(browseItems) { item in
                             HStack(spacing: 10) {
                                 WorkshopPreviewImage(
                                     publishedFileID: item.publishedFileID,
@@ -581,6 +586,7 @@ struct ContentView: View {
                                 .disabled(isBrowsing || isLookingUp)
                             }
                             .padding(.vertical, 4)
+                            }
                         }
                         HStack(spacing: 12) {
                             Button {
@@ -2092,7 +2098,7 @@ struct ContentView: View {
                 scrollProxy.scrollTo("steam-workshop-results-top", anchor: .top)
             }
             SteamDiagnosticLog.shared.append(
-                "Workshop pagination scrolled to results top: page=\(browsePage)."
+                "Workshop pagination scroll request issued: page=\(browsePage), target=steam-workshop-results-top."
             )
         }
     }

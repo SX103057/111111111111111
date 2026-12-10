@@ -138,7 +138,10 @@ struct SupplyStationDownloadTaskHandler: DownloadTaskSourceHandler {
                     progress: progress
                 )
             } catch {
-                try? fileManager.removeItem(at: outputDirectory)
+                DownloadOutputDirectoryCleanup.removeIfEmpty(
+                    outputDirectory,
+                    under: outputDirectory.deletingLastPathComponent()
+                )
                 throw error
             }
             completionMessage = "补给站 UGC 下载完成，已保存 \(fileURLs.count) 个文件。目录：Downloads/\(outputDirectoryName)"
@@ -212,9 +215,10 @@ struct SupplyStationDownloadTaskHandler: DownloadTaskSourceHandler {
         )
         let downloads = documents.appendingPathComponent("Downloads", isDirectory: true)
         try fileManager.createDirectory(at: downloads, withIntermediateDirectories: true)
-        let candidate = downloads.appendingPathComponent(base, isDirectory: true)
-        guard fileManager.fileExists(atPath: candidate.path) else { return base }
-        return "\(base)-\(UUID().uuidString)"
+        return DownloadOutputDirectoryCleanup.uniqueDirectoryName(
+            baseName: base,
+            under: downloads
+        )
     }
 
     private func removeEmptyOutputDirectory(named name: String) {
@@ -228,11 +232,10 @@ struct SupplyStationDownloadTaskHandler: DownloadTaskSourceHandler {
         }
         let downloads = documents.appendingPathComponent("Downloads", isDirectory: true)
         let directory = downloads.appendingPathComponent(name, isDirectory: true)
-        guard let entries = try? fileManager.contentsOfDirectory(atPath: directory.path),
-              entries.isEmpty else {
-            return
-        }
-        try? fileManager.removeItem(at: directory)
+        DownloadOutputDirectoryCleanup.removeIfEmpty(
+            directory,
+            under: downloads
+        )
     }
 
     private func createOutputDirectory(named name: String) throws -> URL {

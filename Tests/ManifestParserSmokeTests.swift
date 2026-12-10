@@ -3762,7 +3762,7 @@ enum ManifestParserSmokeTests {
                 "type": "SteamCache",
                 "source_id": 2,
                 "cell_id": 10,
-                "host": "cache-b.example.test",
+                "host": "cache-b-edge.example.test",
                 "vhost": "cache-b.example.test",
                 "weighted_load": 0.10,
                 "https_support": "optional",
@@ -3824,6 +3824,8 @@ enum ManifestParserSmokeTests {
         )
         precondition(selected.count == 2)
         precondition(selected.map(\.vHost) == ["cache-b.example.test", "cache-a.example.test"])
+        precondition(selected[0].host == "cache-b-edge.example.test")
+        precondition(selected[0].cdnAuthHostName == "cache-b.example.test")
         precondition(selected[0].directRequestEndpoints.map(\.scheme) == ["https", "http"])
         precondition(selected[1].directRequestEndpoints.map(\.scheme) == ["https"])
 
@@ -4728,10 +4730,11 @@ enum ManifestParserSmokeTests {
     private static func testCDNAuthQueryPreserved() throws {
         let server = SteamCDNServer(
             type: "SteamCache",
-            host: "cache.example.invalid",
-            vHost: "cache.example.invalid",
+            host: "physical-cache.example.invalid",
+            vHost: "virtual-cache.example.invalid",
             httpsSupport: "mandatory"
         )
+        precondition(server.cdnAuthHostName == "virtual-cache.example.invalid")
         let urls = SteamContentDirectoryClient.manifestCandidateURLs(
             server: server,
             depotID: 456,

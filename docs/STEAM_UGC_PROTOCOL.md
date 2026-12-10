@@ -7,7 +7,7 @@
 ### 1.1 直接文件 URL
 
 \`ISteamRemoteStorage/GetPublishedFileDetails/v1/\` 响应中的 \`file_url\` 非空时：
-- 用普通 HTTPS/HTTP GET 下载；
+- 只接受 HTTPS GET；初始 URL 必须有有效主机且不能包含 userinfo。重定向可以跨 CDN 主机，但每一跳都必须继续使用 HTTPS，禁止 HTTPS→HTTP 降级和 URL userinfo；
 - 校验 HTTP 状态码；
 - 有返回大小时校验文件大小；
 - 保存到应用内部下载目录；

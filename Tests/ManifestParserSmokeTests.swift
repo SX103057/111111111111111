@@ -1740,6 +1740,66 @@ enum ManifestParserSmokeTests {
         let limitedRecords = try limitedStore.load()
         precondition(limitedRecords.count == 1 && afterEviction.title == "Replacement", "terminal task was not pruned at the retention limit")
 
+        let warningCapacityStore = DownloadTaskStore(
+            fileManager: fileManager,
+            directoryURL: root.appendingPathComponent("CompletedWarning", isDirectory: true),
+            maximumEntries: 1
+        )
+        let downloadedButUnindexed = try warningCapacityStore.enqueue(
+            source: .steamAnonymous,
+            sourceItemID: "9001",
+            title: "Downloaded but history write failed",
+            appID: "646570",
+            publishedFileID: "9001",
+            method: .directFile
+        )
+        _ = try warningCapacityStore.transition(id: downloadedButUnindexed.id, to: .running)
+        let completedWithWarning = try warningCapacityStore.transition(
+            id: downloadedButUnindexed.id,
+            to: .completed,
+            errorMessage: "下载已完成，但历史记录保存失败；文件位于 Documents/Downloads/Downloaded-9001/"
+        )
+        precondition(
+            completedWithWarning.status == .completed && completedWithWarning.errorMessage != nil,
+            "completed task did not preserve its history-write warning"
+        )
+        do {
+            _ = try warningCapacityStore.enqueue(
+                source: .steamAnonymous,
+                sourceItemID: "9002",
+                title: "Second download",
+                appID: "646570",
+                publishedFileID: "9002",
+                method: .directFile
+            )
+            preconditionFailure("task capacity pruning discarded a completed task with a history warning")
+        } catch DownloadTaskStoreError.capacityReached {
+            // Expected: the warning task is the remaining in-app pointer to downloaded files.
+        }
+        let retainedWarning = try warningCapacityStore.load()
+        precondition(
+            retainedWarning.count == 1
+                && retainedWarning[0].id == downloadedButUnindexed.id
+                && retainedWarning[0].errorMessage == completedWithWarning.errorMessage,
+            "completed warning task was not preserved at the task-store capacity limit"
+        )
+        let dismissedWarning = try warningCapacityStore.removeCompleted(id: downloadedButUnindexed.id)
+        precondition(
+            dismissedWarning.isEmpty,
+            "explicitly dismissing the warning did not remove only the task record"
+        )
+        let enqueueAfterDismissal = try warningCapacityStore.enqueue(
+            source: .steamAnonymous,
+            sourceItemID: "9002",
+            title: "Second download",
+            appID: "646570",
+            publishedFileID: "9002",
+            method: .directFile
+        )
+        precondition(
+            enqueueAfterDismissal.title == "Second download",
+            "task capacity did not become available after explicit warning dismissal"
+        )
 
         let fifoStore = DownloadTaskStore(
             fileManager: fileManager,
@@ -1965,6 +2025,20 @@ enum ManifestParserSmokeTests {
         precondition(
             !DownloadTaskStore.hasMatchingHistory(for: steamTask, in: []),
             "completed task without matching history was not identified as orphaned"
+        )
+        precondition(
+            !DownloadTaskStore.shouldRemoveCompletedTaskWithoutHistory(steamTask, in: []),
+            "completed task without history should be identified as orphaned"
+        )
+        var completedWithHistoryWarning = steamTask
+        completedWithHistoryWarning.errorMessage = "下载已完成，但历史记录保存失败；文件位于 Documents/Downloads/Mod-123456/"
+        precondition(
+            !DownloadTaskStore.shouldRemoveCompletedTaskWithoutHistory(completedWithHistoryWarning, in: []),
+            "completed download with a history persistence warning was incorrectly reconciled away"
+        )
+        precondition(
+            !DownloadTaskStore.shouldRemoveCompletedTaskWithoutHistory(completedWithHistoryWarning, in: [steamHistory]),
+            "completed warning task should remain available until its warning is explicitly dismissed"
         )
     }
 

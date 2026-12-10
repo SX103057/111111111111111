@@ -2045,8 +2045,9 @@ enum ManifestParserSmokeTests {
         } catch DirectDownloadError.invalidOutputDirectory {
             // Expected: the Downloads root itself must be a real directory.
         }
+        let linkedRootTargetContents = try fileManager.contentsOfDirectory(atPath: linkedRootTarget.path)
         precondition(
-            (try fileManager.contentsOfDirectory(atPath: linkedRootTarget.path)).isEmpty,
+            linkedRootTargetContents.isEmpty,
             "atomic directory allocation wrote through a symlinked Downloads root"
         )
 

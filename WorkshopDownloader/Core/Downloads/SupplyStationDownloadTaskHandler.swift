@@ -67,10 +67,6 @@ struct SupplyStationDownloadTaskHandler: DownloadTaskSourceHandler {
         try Task.checkCancellation()
 
         let title = descriptor.source.title.isEmpty ? record.title : descriptor.source.title
-        let outputDirectoryName = try uniqueOutputDirectoryName(
-            title: title,
-            publishedFileID: publishedFileID
-        )
         let documentsDirectory = try fileManager.url(
             for: .documentDirectory,
             in: .userDomainMask,
@@ -89,6 +85,10 @@ struct SupplyStationDownloadTaskHandler: DownloadTaskSourceHandler {
             }
             method = .directFile
             progress(.init(phase: .downloadingDirectFile))
+            let (outputDirectoryName, outputDirectory) = try createUniqueOutputDirectory(
+                title: title,
+                publishedFileID: publishedFileID
+            )
             let savedURL: URL
             do {
                 savedURL = try await downloadManager.download(
@@ -100,7 +100,10 @@ struct SupplyStationDownloadTaskHandler: DownloadTaskSourceHandler {
                     progress: progress
                 )
             } catch {
-                removeEmptyOutputDirectory(named: outputDirectoryName)
+                DownloadOutputDirectoryCleanup.removeIfEmpty(
+                    outputDirectory,
+                    under: outputDirectory.deletingLastPathComponent()
+                )
                 throw error
             }
             fileURLs = [savedURL]
@@ -126,7 +129,10 @@ struct SupplyStationDownloadTaskHandler: DownloadTaskSourceHandler {
             )
             let resourceSource = try await session.makeResourceSource()
             try Task.checkCancellation()
-            let outputDirectory = try createOutputDirectory(named: outputDirectoryName)
+            let (_, outputDirectory) = try createUniqueOutputDirectory(
+                title: title,
+                publishedFileID: publishedFileID
+            )
             progress(.init(phase: .resolvingWorkshopDepot))
             do {
                 fileURLs = try await SteamContentDirectoryClient().downloadAndSaveDepot(
@@ -199,14 +205,10 @@ struct SupplyStationDownloadTaskHandler: DownloadTaskSourceHandler {
         return (appID, publishedFileID)
     }
 
-    private func uniqueOutputDirectoryName(
+    private func createUniqueOutputDirectory(
         title: String,
         publishedFileID: String
-    ) throws -> String {
-        let base = WorkshopOutputDirectoryName.make(
-            title: title,
-            publishedFileID: publishedFileID
-        )
+    ) throws -> (name: String, url: URL) {
         let documents = try fileManager.url(
             for: .documentDirectory,
             in: .userDomainMask,
@@ -214,41 +216,13 @@ struct SupplyStationDownloadTaskHandler: DownloadTaskSourceHandler {
             create: true
         )
         let downloads = documents.appendingPathComponent("Downloads", isDirectory: true)
-        try fileManager.createDirectory(at: downloads, withIntermediateDirectories: true)
-        return DownloadOutputDirectoryCleanup.uniqueDirectoryName(
-            baseName: base,
-            under: downloads
+        return try DownloadOutputDirectoryCleanup.createUniqueDirectory(
+            baseName: WorkshopOutputDirectoryName.make(
+                title: title,
+                publishedFileID: publishedFileID
+            ),
+            under: downloads,
+            fileManager: fileManager
         )
-    }
-
-    private func removeEmptyOutputDirectory(named name: String) {
-        guard let documents = try? fileManager.url(
-            for: .documentDirectory,
-            in: .userDomainMask,
-            appropriateFor: nil,
-            create: false
-        ) else {
-            return
-        }
-        let downloads = documents.appendingPathComponent("Downloads", isDirectory: true)
-        let directory = downloads.appendingPathComponent(name, isDirectory: true)
-        DownloadOutputDirectoryCleanup.removeIfEmpty(
-            directory,
-            under: downloads
-        )
-    }
-
-    private func createOutputDirectory(named name: String) throws -> URL {
-        let documents = try fileManager.url(
-            for: .documentDirectory,
-            in: .userDomainMask,
-            appropriateFor: nil,
-            create: true
-        )
-        let downloads = documents.appendingPathComponent("Downloads", isDirectory: true)
-        try fileManager.createDirectory(at: downloads, withIntermediateDirectories: true)
-        let output = downloads.appendingPathComponent(name, isDirectory: true)
-        try fileManager.createDirectory(at: output, withIntermediateDirectories: false)
-        return output
     }
 }

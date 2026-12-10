@@ -117,9 +117,10 @@
 - CI #606 成功：iOS Release build、全部 Smoke Tests、本地 HTTP 进度/取消集成测试、Steam / PICS / CM / STS2 / 补给站在线探测通过。手动真实 Supply Station UGC 文件传输被跳过。
 - iPad 已验收：Steam 7 / 30 / 365 天排序和分页；补给站第 1、2 页预览图 Steam CM fallback 30/30；大型 STS2 Mod `3829924471`（用户此前测试）；前置依赖 UI 下载流程（用户此前测试）。这些项目不得因旧文档记录而重复列为必测。Steam QR 登录协议和版本候选解析有 CI 覆盖，但尚未把真实账号登录、登录后授权下载及历史版本选择的完整设备表现标为实机通过。
 - **已知待处理的数据管理问题：** `DownloadHistoryStore` 默认只保留 100 条；`record()` 超限时只保存最新 100 条，不会同步清理或归档被移除条目的下载文件。旧文件可能仍占用 Documents/Downloads，但失去历史页管理入口。发布前需决定保留、归档或显式清理策略；不得自动删除用户文件。
-- **本轮代码审查修复（等待 CI #614）：** 已完成任务与历史记录核对现在同时比较来源、AppID 和 PublishedFileID；Steam QR 挑战 URL 拒绝非默认 HTTPS 端口；Steam 账号会话 Vault 将 Keychain 读取、写入和清除串行化，避免清除后旧读取结果重新缓存。
+- **已由 CI #614 验证：** 已完成任务与历史记录核对现在同时比较来源、AppID 和 PublishedFileID；Steam QR 挑战 URL 拒绝非默认 HTTPS 端口；Steam 账号会话 Vault 将 Keychain 读取、写入和清除串行化，避免清除后旧读取结果重新缓存。
+- **等待 CI #618：** Steam 下载失败时仅尝试删除空的 app-owned 输出目录；先用 `lstat` 排除符号链接和非目录，再用 POSIX `rmdir`，不会递归删除非空目录。85 项 smoke suite 新增了空/非空/目录越界/符号链接清理测试。
 - PR #2 仍为 Draft / Open / Unmerged；`main` 未修改。未经用户明确授权不得合并。
-- 最新 unsigned IPA Artifact #16400830793：<https://github.com/SX103057/q7m4v9c2-n8x5p1r6/actions/runs/48533554338/artifacts/16400830793>；SHA-256 `b0560645bbccfcb05b4133ab04e5a4383dbff88ded0a1be1e3993fa46d118e78`；到期时间 2026-12-17 11:19:53 UTC。安装前必须签名。
+- 最近一次成功构建的 unsigned IPA Artifact #16404165737：<https://github.com/SX103057/q7m4v9c2-n8x5p1r6/actions/runs/48540855718/artifacts/16404165737>；SHA-256 `a5a318a0dd3d28d09c3c9061ca4a3f975e52ea38b79d73e6791a3d1b6b5122a4`；到期时间 2026-12-17 12:02:25 UTC。该产物不包含等待 #618 验证的 Steam 下载目录清理变更；安装前必须签名。
 - 仓库当前为 Public；项目许可证尚未指定。提交前检查密钥、账号凭据和私人数据。
 
 ## 6. Steam UGC 下载的已知真实流程

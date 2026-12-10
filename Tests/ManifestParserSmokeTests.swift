@@ -196,7 +196,7 @@ enum ManifestParserSmokeTests {
         try runSmokeTest("testManifestZIPRejectsCorruptCRC") { try testManifestZIPRejectsCorruptCRC() }
         try runSmokeTest("testManifestZIPRejectsMultipleEntries") { try testManifestZIPRejectsMultipleEntries() }
 
-        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Steam browse relevance/sort, recursive Workshop prerequisites with total-deadline bounds, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, in-flight cancellation, diagnostic redaction, contextual Steam transport errors and ZIP: 84 smoke tests passed")
+        print("Steam depot parsing, AppInfo/PICS fixtures, chunk decoding, disk-backed cancellable writers, download progress, persistent multi-source history, persistent FIFO task selection and removal, localized Workshop descriptions, CDN/CM protocol, Steam browse relevance/sort, recursive Workshop prerequisites with total-deadline bounds, Supply Station catalog, UGC CDN token refresh, end-to-end file assembly and content-version refresh protection, in-flight cancellation, diagnostic redaction, contextual Steam transport errors and ZIP: 85 smoke tests passed")
 
         if CommandLine.arguments.contains("--live-directory-probe") {
             try await runLiveDirectoryProbe()
@@ -1945,27 +1945,27 @@ enum ManifestParserSmokeTests {
 
         let emptyDirectory = downloads.appendingPathComponent("empty-mod", isDirectory: true)
         try fileManager.createDirectory(at: emptyDirectory, withIntermediateDirectories: false)
-        DownloadOutputDirectoryCleanup.removeIfEmpty(emptyDirectory, under: downloads, fileManager: fileManager)
+        DownloadOutputDirectoryCleanup.removeIfEmpty(emptyDirectory, under: downloads)
         precondition(!fileManager.fileExists(atPath: emptyDirectory.path), "empty app-owned output directory was not removed")
 
         let nonEmptyDirectory = downloads.appendingPathComponent("non-empty-mod", isDirectory: true)
         try fileManager.createDirectory(at: nonEmptyDirectory, withIntermediateDirectories: false)
         let keepFile = nonEmptyDirectory.appendingPathComponent("untracked.txt")
         try Data("keep".utf8).write(to: keepFile)
-        DownloadOutputDirectoryCleanup.removeIfEmpty(nonEmptyDirectory, under: downloads, fileManager: fileManager)
+        DownloadOutputDirectoryCleanup.removeIfEmpty(nonEmptyDirectory, under: downloads)
         precondition(fileManager.fileExists(atPath: keepFile.path), "cleanup deleted an untracked file")
         precondition(fileManager.fileExists(atPath: nonEmptyDirectory.path), "cleanup deleted a non-empty folder")
 
         let outsideDirectory = root.appendingPathComponent("outside", isDirectory: true)
         try fileManager.createDirectory(at: outsideDirectory, withIntermediateDirectories: false)
-        DownloadOutputDirectoryCleanup.removeIfEmpty(outsideDirectory, under: downloads, fileManager: fileManager)
+        DownloadOutputDirectoryCleanup.removeIfEmpty(outsideDirectory, under: downloads)
         precondition(fileManager.fileExists(atPath: outsideDirectory.path), "cleanup removed a folder outside Downloads")
 
         let symlinkTarget = downloads.appendingPathComponent("symlink-target", isDirectory: true)
         try fileManager.createDirectory(at: symlinkTarget, withIntermediateDirectories: false)
         let symlink = downloads.appendingPathComponent("symlink-mod", isDirectory: true)
         try fileManager.createSymbolicLink(at: symlink, withDestinationURL: symlinkTarget)
-        DownloadOutputDirectoryCleanup.removeIfEmpty(symlink, under: downloads, fileManager: fileManager)
+        DownloadOutputDirectoryCleanup.removeIfEmpty(symlink, under: downloads)
         let symlinkAttributes = try fileManager.attributesOfItem(atPath: symlink.path)
         precondition(
             symlinkAttributes[.type] as? FileAttributeType == .typeSymbolicLink,

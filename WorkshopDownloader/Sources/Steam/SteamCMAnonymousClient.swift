@@ -1939,19 +1939,18 @@ final class SteamAccountSessionVault: @unchecked Sendable {
     private init() {}
 
     func current() -> SteamCMAccountSession? {
+        // Serialize Keychain reads with store/clear. Otherwise a read that started
+        // before clear() could publish the old session into memory after clear returns.
         lock.lock()
+        defer { lock.unlock() }
+
         if let cachedSession {
-            lock.unlock()
             return cachedSession
         }
-        lock.unlock()
-
         guard let session = loadFromKeychain() else {
             return nil
         }
-        lock.lock()
         cachedSession = session
-        lock.unlock()
         return session
     }
 
@@ -1961,24 +1960,27 @@ final class SteamAccountSessionVault: @unchecked Sendable {
             throw SteamCMProtocolError.malformedProtobuf
         }
 
-        // Commit the requested persistence policy before publishing the session to
-        // the rest of the app. A Keychain failure must not leave a half-saved login.
+        // Keep the Keychain write/delete and memory publication in one critical
+        // section so current() and clear() cannot observe or restore an older session.
+        lock.lock()
+        defer { lock.unlock() }
+
         if rememberOnThisDevice {
             try saveToKeychain(session)
         } else {
             try deleteFromKeychain()
         }
-
-        lock.lock()
         cachedSession = session
-        lock.unlock()
     }
 
     func clear() throws {
-        try deleteFromKeychain()
+        // Do not expose a successful clear until both persistent and in-memory
+        // session state have been cleared under the same lock.
         lock.lock()
+        defer { lock.unlock() }
+
+        try deleteFromKeychain()
         cachedSession = nil
-        lock.unlock()
     }
 
     private func keychainQuery() -> [String: Any] {

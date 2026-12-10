@@ -700,7 +700,7 @@ struct ContentView: View {
             .id("supply-station-results-top")
 
             LazyVStack(alignment: .leading, spacing: 10) {
-                    ForEach(supplyStationItems) { item in
+                ForEach(supplyStationItems) { item in
                     HStack(alignment: .top, spacing: 10) {
                         WorkshopPreviewImage(publishedFileID: item.publishedFileID, urls: item.previewURLs, contentMode: .fill, sourceName: "补给站")
                             .frame(width: 76, height: 58)
@@ -2124,7 +2124,7 @@ struct ContentView: View {
                 scrollProxy.scrollTo("supply-station-results-top", anchor: .top)
             }
             SteamDiagnosticLog.shared.append(
-                "Workshop pagination scroll request issued: source=supplyStation, page=\\(supplyStationPage), target=supply-station-results-top."
+                "Workshop pagination scroll request issued: source=supplyStation, page=\(supplyStationPage), target=supply-station-results-top."
             )
         }
     }

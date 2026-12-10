@@ -1258,9 +1258,21 @@ struct ContentView: View {
                 .font(.footnote)
                 .foregroundStyle(.green)
         case .completed:
-            Label("下载任务已完成", systemImage: "checkmark.circle.fill")
-                .font(.footnote)
-                .foregroundStyle(.green)
+            if let warning = task.errorMessage {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("下载已完成，但历史记录未保存", systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.orange)
+                    Text(warning)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+            } else {
+                Label("下载任务已完成", systemImage: "checkmark.circle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(.green)
+            }
         case .failed:
             VStack(alignment: .leading, spacing: 4) {
                 if task.failureKind == .steamAuthorizationDenied {
@@ -1372,7 +1384,9 @@ struct ContentView: View {
                     Label("任务状态读取失败：\(taskStoreError)", systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.secondary)
                 }
-                let visibleTasks = downloadTasks.filter { $0.status != .completed }
+                let visibleTasks = downloadTasks.filter {
+                    $0.status != .completed || $0.errorMessage != nil
+                }
                 if visibleTasks.isEmpty {
                     Text("暂无未完成任务。应用退出后未结束的任务会显示为已中断。")
                         .font(.footnote)
@@ -1385,9 +1399,19 @@ struct ContentView: View {
                                     .font(.headline)
                                     .lineLimit(2)
                                 Spacer(minLength: 8)
-                                Text(task.failureKind == .steamAuthorizationDenied ? "Steam 拒绝匿名授权" : task.status.title)
-                                    .font(.caption)
-                                    .foregroundColor(task.status == .failed ? .red : .secondary)
+                                Text(
+                                    task.failureKind == .steamAuthorizationDenied
+                                        ? "Steam 拒绝匿名授权"
+                                        : (task.status == .completed && task.errorMessage != nil
+                                            ? "已下载，历史未保存"
+                                            : task.status.title)
+                                )
+                                .font(.caption)
+                                .foregroundColor(
+                                    task.status == .failed
+                                        ? .red
+                                        : (task.status == .completed && task.errorMessage != nil ? .orange : .secondary)
+                                )
                             }
                             Text("\(task.source.displayName) · 第 \(task.attempt) 次")
                                 .font(.caption)
@@ -1408,7 +1432,13 @@ struct ContentView: View {
                                     .font(.footnote)
                                     .foregroundStyle(.secondary)
                             }
-                            if task.status == .failed || task.status == .cancelled || task.status == .interrupted {
+                            if task.status == .completed && task.errorMessage != nil {
+                                Button("仅移除提示（保留文件）", role: .destructive) {
+                                    dismissCompletedTaskWarning(task)
+                                }
+                                .font(.caption)
+                                .buttonStyle(.borderless)
+                            } else if task.status == .failed || task.status == .cancelled || task.status == .interrupted {
                                 HStack(spacing: 16) {
                                     if taskExecutor.supports(source: task.source) {
                                         Button(task.failureKind == .steamAuthorizationDenied ? "重新检查授权" : "从头重试") {
@@ -1428,7 +1458,13 @@ struct ContentView: View {
                         }
                         .padding(.vertical, 4)
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            if task.status == .failed || task.status == .cancelled || task.status == .interrupted {
+                            if task.status == .completed && task.errorMessage != nil {
+                                Button(role: .destructive) {
+                                    dismissCompletedTaskWarning(task)
+                                } label: {
+                                    Label("仅移除提示", systemImage: "xmark.circle")
+                                }
+                            } else if task.status == .failed || task.status == .cancelled || task.status == .interrupted {
                                 Button(role: .destructive) {
                                     deleteDownloadTask(task)
                                 } label: {
@@ -1680,8 +1716,10 @@ struct ContentView: View {
     private func reconcileCompletedTasksWithHistory() {
         guard historyLoadError == nil else { return }
         let orphaned = downloadTasks.filter { record in
-            record.status == .completed
-                && !DownloadTaskStore.hasMatchingHistory(for: record, in: downloadHistory)
+            DownloadTaskStore.shouldRemoveCompletedTaskWithoutHistory(
+                record,
+                in: downloadHistory
+            )
         }
         do {
             for record in orphaned {
@@ -1698,6 +1736,17 @@ struct ContentView: View {
             downloadTasks = try taskStore.remove(id: record.id)
             taskStoreError = nil
             statusMessage = "已删除失败任务：\(record.title)"
+        } catch {
+            taskStoreError = error.localizedDescription
+        }
+    }
+
+    private func dismissCompletedTaskWarning(_ record: DownloadTaskRecord) {
+        guard record.status == .completed, record.errorMessage != nil else { return }
+        do {
+            downloadTasks = try taskStore.removeCompleted(id: record.id)
+            taskStoreError = nil
+            statusMessage = "已移除任务提示；下载文件仍保留在 Documents/Downloads，未删除。"
         } catch {
             taskStoreError = error.localizedDescription
         }
@@ -1782,7 +1831,11 @@ struct ContentView: View {
                 downloadedURL = nil
                 downloadedDepotURLs = result.fileURLs
             }
-            updateDownloadTask(record.id, status: .completed)
+            updateDownloadTask(
+                record.id,
+                status: .completed,
+                errorMessage: result.historyPersistenceWarning
+            )
             loadDownloadHistory()
             statusMessage = result.statusMessage
 

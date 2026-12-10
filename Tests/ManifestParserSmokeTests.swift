@@ -5769,6 +5769,14 @@ enum ManifestParserSmokeTests {
         precondition(parsed[0].declaredChildCount == 2)
         precondition(parsed[0].childPublishedFileIDs == [111, 222])
 
+        var insecureParent = Data()
+        insecureParent.append(SteamProtobufMessage.fieldVarint(2, 1_000))
+        insecureParent.append(SteamProtobufMessage.fieldString(10, "http://download.example.invalid/mod.pck"))
+        let insecureParsed = try SteamCMPublishedFileDetailsParser.parse(
+            SteamProtobufMessage.fieldBytes(1, insecureParent)
+        )
+        precondition(insecureParsed.count == 1 && insecureParsed[0].fileURL == nil, "Steam CM parser accepted a plaintext HTTP file URL")
+
         let request = SteamCMMessageBuilder.publishedFileDetailsRequestBody(
             publishedFileIDs: [999],
             includeChildren: true
@@ -6106,7 +6114,18 @@ enum ManifestParserSmokeTests {
         precondition(!policy.allowsRedirect(from: source, to: downgrade))
         precondition(!policy.allowsRedirect(from: source, to: alternatePort))
         precondition(!policy.acceptsInitialURL(downgrade))
+
+        let steamPolicy = DownloadRedirectPolicy.httpsOnly
+        precondition(steamPolicy.acceptsInitialURL(source))
+        precondition(steamPolicy.allowsRedirect(from: source, to: crossOrigin), "Steam HTTPS CDN redirects must remain available")
+        precondition(!steamPolicy.allowsRedirect(from: source, to: downgrade), "Steam redirects must not downgrade to HTTP")
+        precondition(!steamPolicy.acceptsInitialURL(downgrade), "Steam direct URLs must start on HTTPS")
+
         precondition(DownloadRedirectPolicy.allowAny.allowsRedirect(from: source, to: crossOrigin))
+        precondition(SteamWorkshopClient.validatedDownloadURL("https://cdn.example.invalid/mod.pck") != nil)
+        precondition(SteamWorkshopClient.validatedDownloadURL("http://cdn.example.invalid/mod.pck") == nil)
+        precondition(SteamWorkshopClient.validatedDownloadURL("ftp://cdn.example.invalid/mod.pck") == nil)
+        precondition(SteamWorkshopClient.validatedDownloadURL("https://user:pass@cdn.example.invalid/mod.pck") == nil)
     }
 
 

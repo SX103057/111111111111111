@@ -7,7 +7,7 @@
 - 当前工作仓库：<https://github.com/SX103057/q7m4v9c2-n8x5p1r6>；默认分支为 `main`。
 - 当前开发分支：`feat/pics-workshop-depot-integrated`。PR [#2](https://github.com/SX103057/q7m4v9c2-n8x5p1r6/pull/2) 仍为 Draft / Open / Unmerged；未经明确授权不合并、不修改 `main`。
 - 当前 `main` HEAD：`f01900b5d8be74e34fc3ac2f611a430ef0d77e97`。
-- 最新分支 HEAD：`890aef1a2d5db9f07ecd8d0502514b3b03e4f6ee`。该提交仅更新项目上下文文档；最新应用代码及回归测试提交为 `63354d2d56aea5f702bd2078d0a4d226f8efeff9`。
+- 最新应用代码及回归测试提交为 `63354d2d56aea5f702bd2078d0a4d226f8efeff9`；此后的分支提交只更新项目文档。分支 HEAD 以 GitHub 当前 ref 为准，不在文档中重复维护容易过期的文档提交 SHA。
 - 最新成功 CI：[Run #606](https://github.com/SX103057/q7m4v9c2-n8x5p1r6/actions/runs/48533554338)。iOS Release 构建、Smoke Tests、本地 HTTP 下载进度/取消集成测试，以及 Steam / PICS / CM / STS2 / 补给站在线探测均通过。该次运行的手动真实 Supply Station UGC 文件传输为 skipped，不应记作新一次真实文件传输。
 - Steam 7 天、30 天和 365 天排序及分页已在 iPad 验证；30 天和 365 天的第 1、2 页均返回 30 条，滚动锚点验证通过。补给站第 1、2 页的 Steam CM 图片补全均为 30/30，图片成功加载。
 - 大型 STS2 Mod `3829924471` 已由用户此前实机测试；前置依赖下载与继续主 Mod 的 UI 流程也已在此前验收。二者都不属于当前强制重测项。

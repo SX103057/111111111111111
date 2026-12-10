@@ -85,24 +85,19 @@ enum DownloadOutputDirectoryCleanup {
                 name,
                 isDirectory: true
             )
-            do {
-                try fileManager.createDirectory(
-                    at: directory,
-                    withIntermediateDirectories: false
-                )
-                return (name, directory)
-            } catch {
-                // A concurrent creator or pre-existing file/symlink owns this name.
-                // Retry with a new random suffix; never inspect or remove the occupant.
-                var candidateMetadata = stat()
-                let candidateResult = directory.path.withCString {
-                    Darwin.lstat($0, &candidateMetadata)
-                }
-                if candidateResult == 0 {
-                    continue
-                }
-                throw error
+            // POSIX mkdir is atomic: EEXIST means another entry already owns the name.
+            // Do not use a check-then-create sequence or follow a colliding symlink.
+            let result = directory.path.withCString {
+                Darwin.mkdir($0, mode_t(0o755))
             }
+            if result == 0 {
+                return (name, directory)
+            }
+            let errorCode = errno
+            if errorCode == EEXIST {
+                continue
+            }
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errorCode))
         }
 
         throw CocoaError(.fileWriteFileExists)
